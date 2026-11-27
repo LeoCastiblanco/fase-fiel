@@ -419,7 +419,7 @@ void FaseFielEditor::paint (juce::Graphics& g)
     g.setColour (text);
     g.setFont (sans (30.0f, true));
     g.drawText ("FASE FIEL", juce::Rectangle<float> (98, 20, 300, 36), juce::Justification::centredLeft, false);
-    g.setColour (textDim);
+    g.setColour (text.withAlpha (0.75f));
     g.setFont (sans (11.5f));
     g.drawText (juce::String::fromUTF8 ("DRUM REPLACER  \xc2\xb7  SIEMPRE EN FASE  \xc2\xb7  arrastra tu sample sobre KICK SAMPLE"),
                 juce::Rectangle<float> (100, 54, 520, 18), juce::Justification::centredLeft, false);
@@ -433,7 +433,7 @@ void FaseFielEditor::paint (juce::Graphics& g)
     g.setColour (lcdAmber);
     g.setFont (mono (18.0f));
     g.drawText (juce::String (proc.getLatencySamples() * 1000.0 / sr, 1) + " ms", lat, juce::Justification::centred, false);
-    g.setColour (textDim);
+    g.setColour (text.withAlpha (0.75f));
     g.setFont (sans (10.0f, true));
     g.drawText ("LATENCIA", lat.translated (0, -18).withHeight (16), juce::Justification::centred, false);
     g.drawText ("tu DAW la compensa", lat.translated (0, 38).withHeight (14), juce::Justification::centred, false);

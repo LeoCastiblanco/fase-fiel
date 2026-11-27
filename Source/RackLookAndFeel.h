@@ -4,9 +4,9 @@
 
 namespace Theme
 {
-    // Modern dark rack: slate metal, black faceplates, white text, cool LEDs, purple accents.
-    const juce::Colour metalLight { 0xff4a5260 };
-    const juce::Colour metalDark  { 0xff2b313b };
+    // Modern rack: coloured metal, black faceplates, white text, cool LEDs, purple accents.
+    const juce::Colour metalLight { 0xff6a4fb0 };
+    const juce::Colour metalDark  { 0xff35255e };
     const juce::Colour face       { 0xff141619 };
     const juce::Colour faceLight  { 0xff1d2024 };
     const juce::Colour text       { 0xffe8eaee };
