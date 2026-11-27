@@ -23,6 +23,7 @@ RackLookAndFeel::RackLookAndFeel()
 {
     using namespace Theme;
     setColour (juce::Slider::textBoxTextColourId, text);
+    setColour (juce::Slider::rotarySliderFillColourId, purple);
     setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     setColour (juce::Slider::textBoxHighlightColourId, purple.withAlpha (0.4f));
@@ -37,9 +38,10 @@ RackLookAndFeel::RackLookAndFeel()
 
 //==============================================================================
 void RackLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
-                                        float startAngle, float endAngle, juce::Slider&)
+                                        float startAngle, float endAngle, juce::Slider& slider)
 {
     using namespace Theme;
+    const auto accent = slider.findColour (juce::Slider::rotarySliderFillColourId);
     const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (2.0f);
     const float outer = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
     const auto c = bounds.getCentre();
@@ -55,9 +57,9 @@ void RackLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
 
     juce::Path value;
     value.addCentredArc (c.x, c.y, arcR, arcR, 0.0f, startAngle, a, true);
-    g.setColour (purple.withAlpha (0.35f));
+    g.setColour (accent.withAlpha (0.35f));
     g.strokePath (value, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour (purple);
+    g.setColour (accent);
     g.strokePath (value, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     // Shadow.

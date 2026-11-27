@@ -69,6 +69,10 @@ SlotPanel::SlotPanel (FaseFielProcessor& p, int s)
     };
     builtInButton.onClick = [this] { proc.useBuiltInSample (slot); errorText = {}; refresh(); };
 
+    // The sample side uses green, like the sample on the waveform screen.
+    for (auto* k : { &dynamics, &level, &offset })
+        k->slider.setColour (juce::Slider::rotarySliderFillColourId, green);
+
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &power, &polarity, &loadButton, &builtInButton,
              &threshold, &hold, &focus, &dynamics, &level, &offset })
@@ -116,53 +120,77 @@ void SlotPanel::refresh()
     if (changed) repaint();
 }
 
+// The panel shows two faceplates side by side: KICK ORIGINAL (what the detector
+// listens to) and KICK SAMPLE (the sound that gets added).
+namespace
+{
+    juce::Rectangle<int> originalPlate (juce::Rectangle<int> b) { return b.withWidth (276); }
+    juce::Rectangle<int> samplePlate (juce::Rectangle<int> b)   { return b.withTrimmedLeft (288); }
+}
+
 void SlotPanel::resized()
 {
-    auto r = getLocalBounds().reduced (24, 12);
+    // KICK ORIGINAL: title, hit LED and ON; then the three detection knobs.
+    {
+        auto r = originalPlate (getLocalBounds()).reduced (20, 12);
+        auto header = r.removeFromTop (34);
+        power.setBounds (header.removeFromRight (54).reduced (0, 6));
+        header.removeFromRight (6);
+        lampArea = header.removeFromRight (24).withSizeKeepingCentre (18, 18);
+        r.removeFromTop (54);
+        const int colW = r.getWidth() / 3;
+        for (auto* k : { &threshold, &hold, &focus })
+            k->setBounds (r.removeFromLeft (colW));
+    }
 
-    // Header: title on the left, then hit LED, FASE AUTO and ON on the right.
-    auto header = r.removeFromTop (34);
-    power.setBounds (header.removeFromRight (56).reduced (0, 6));
-    header.removeFromRight (12);
-    polarity.setBounds (header.removeFromRight (108).reduced (0, 6));
-    header.removeFromRight (12);
-    lampArea = header.removeFromRight (26).withSizeKeepingCentre (20, 20);
-
-    r.removeFromTop (8);
-    auto sampleRow = r.removeFromTop (40);
-    auto buttons = sampleRow.removeFromRight (230);
-    tapeArea = sampleRow.withTrimmedRight (12);
-    loadButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (3, 7));
-    builtInButton.setBounds (buttons.reduced (3, 7));
-
-    r.removeFromTop (14);
-    const int colW = r.getWidth() / 6;
-    for (auto* k : { &threshold, &hold, &focus, &dynamics, &level, &offset })
-        k->setBounds (r.removeFromLeft (colW));
+    // KICK SAMPLE: title with CARGAR / INTERNO; the sample name and FASE AUTO; then three knobs.
+    {
+        auto r = samplePlate (getLocalBounds()).reduced (20, 12);
+        auto header = r.removeFromTop (34);
+        builtInButton.setBounds (header.removeFromRight (80).reduced (2, 5));
+        loadButton.setBounds (header.removeFromRight (80).reduced (2, 5));
+        r.removeFromTop (8);
+        auto row = r.removeFromTop (40);
+        polarity.setBounds (row.removeFromRight (108).reduced (0, 9));
+        tapeArea = row.withTrimmedRight (10);
+        r.removeFromTop (6);
+        const int colW = r.getWidth() / 3;
+        for (auto* k : { &dynamics, &level, &offset })
+            k->setBounds (r.removeFromLeft (colW));
+    }
 }
 
 void SlotPanel::paint (juce::Graphics& g)
 {
-    auto b = getLocalBounds().toFloat();
-    RackLookAndFeel::drawFaceplate (g, b);
+    const auto orig = originalPlate (getLocalBounds()).toFloat();
+    const auto smp  = samplePlate (getLocalBounds()).toFloat();
+    RackLookAndFeel::drawFaceplate (g, orig);
+    RackLookAndFeel::drawFaceplate (g, smp);
 
     if (dragOver)
     {
         g.setColour (purple.withAlpha (0.15f));
-        g.fillRoundedRectangle (b.reduced (4.0f), 7.0f);
+        g.fillRoundedRectangle (smp.reduced (4.0f), 7.0f);
         g.setColour (purple);
-        g.drawRoundedRectangle (b.reduced (4.0f), 7.0f, 2.0f);
+        g.drawRoundedRectangle (smp.reduced (4.0f), 7.0f, 2.0f);
     }
 
-    // Title.
-    auto header = getLocalBounds().reduced (24, 12).removeFromTop (34);
-    g.setColour (text);
-    g.setFont (sans (22.0f, true));
-    g.drawText (slot == 0 ? "KICK" : "SNARE", header, juce::Justification::centredLeft, false);
-    g.setColour (textDim);
-    g.setFont (sans (11.0f));
-    g.drawText (juce::String::fromUTF8 ("tu bombo original + el bombo del sample"), header.withTrimmedLeft (62),
-                juce::Justification::centredLeft, false);
+    auto title = [&g] (juce::Rectangle<float> plate, const juce::String& t, const juce::String& sub, juce::Colour accent)
+    {
+        auto r = plate.reduced (20.0f, 12.0f);
+        auto header = r.removeFromTop (34.0f);
+        g.setColour (accent);
+        g.fillRoundedRectangle (header.removeFromLeft (4.0f).reduced (0.0f, 8.0f), 2.0f);
+        header.removeFromLeft (8.0f);
+        g.setColour (text);
+        g.setFont (sans (17.0f, true));
+        g.drawText (t, header, juce::Justification::centredLeft, false);
+        g.setColour (textDim);
+        g.setFont (sans (11.0f));
+        g.drawText (sub, r.removeFromTop (22.0f).withTrimmedLeft (12.0f), juce::Justification::centredLeft, false);
+    };
+    title (orig, "KICK ORIGINAL", juce::String::fromUTF8 ("Así se detectan los golpes de tu bombo"), purple);
+    title (smp, "KICK SAMPLE", {}, green);
 
     RackLookAndFeel::drawLed (g, lampArea.toFloat(), lampGlow);
 
@@ -176,7 +204,7 @@ void SlotPanel::paint (juce::Graphics& g)
     g.setFont (sans (9.0f, true));
     g.drawText ("SAMPLE", lcd.reduced (8.0f, 4.0f), juce::Justification::topLeft, false);
     g.setColour (errorText.isNotEmpty() ? juce::Colour (0xffff5a4a) : lcdAmber);
-    g.setFont (mono (15.0f));
+    g.setFont (mono (14.0f));
     g.drawFittedText ((errorText.isNotEmpty() ? errorText : sampleName).toUpperCase(),
                       lcd.reduced (8.0f, 2.0f).withTrimmedTop (11.0f).toNearestInt(),
                       juce::Justification::centredLeft, 1, 0.7f);
@@ -393,7 +421,7 @@ void FaseFielEditor::paint (juce::Graphics& g)
     g.drawText ("FASE FIEL", juce::Rectangle<float> (98, 20, 300, 36), juce::Justification::centredLeft, false);
     g.setColour (textDim);
     g.setFont (sans (11.5f));
-    g.drawText (juce::String::fromUTF8 ("DRUM REPLACER  \xc2\xb7  SIEMPRE EN FASE  \xc2\xb7  arrastra tu sample de bombo sobre el panel"),
+    g.drawText (juce::String::fromUTF8 ("DRUM REPLACER  \xc2\xb7  SIEMPRE EN FASE  \xc2\xb7  arrastra tu sample sobre KICK SAMPLE"),
                 juce::Rectangle<float> (100, 54, 520, 18), juce::Justification::centredLeft, false);
 
     const double sr = proc.getSampleRate() > 0 ? proc.getSampleRate() : 44100.0;
