@@ -175,7 +175,8 @@ float DrumSlot::filterSample (float x) noexcept
 }
 
 //==============================================================================
-void DrumSlot::process (const float* monoIn, float* outL, float* outR, int numSamples, juce::int64 blockStart) noexcept
+void DrumSlot::process (const float* monoIn, float* outL, float* outR, int numSamples, juce::int64 blockStart,
+                        juce::uint8* hitMarks, juce::uint8 markBit) noexcept
 {
     updateFilters();
 
@@ -263,6 +264,9 @@ void DrumSlot::process (const float* monoIn, float* outL, float* outR, int numSa
             {
                 if (! v.active || t < v.startTime)
                     continue;
+
+                if (t == v.startTime && hitMarks != nullptr)
+                    hitMarks[i] |= markBit;
 
                 const double pos = (double) (t - v.startTime) - v.frac;
                 const auto idx = (int) std::floor (pos);

@@ -74,8 +74,10 @@ public:
     void setSettings (const SlotSettings& s) noexcept { settings = s; }
 
     /** Audio thread: analyse monoIn and ADD the replacement to outL/outR.
-        'blockStart' is the running sample counter of the first sample. */
-    void process (const float* monoIn, float* outL, float* outR, int numSamples, juce::int64 blockStart) noexcept;
+        'blockStart' is the running sample counter of the first sample.
+        If hitMarks is given, markBit is set at every sample where a replacement hit starts sounding. */
+    void process (const float* monoIn, float* outL, float* outR, int numSamples, juce::int64 blockStart,
+                  juce::uint8* hitMarks = nullptr, juce::uint8 markBit = 1) noexcept;
 
     /** True once after every detected hit (for the LED in the interface). */
     bool consumeHitFlag() noexcept { return hitFlag.exchange (false); }

@@ -4,6 +4,13 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "DrumSlot.h"
 
+/** One column of the waveform screen: the original and the replacement, as heard at the output. */
+struct DisplayColumn
+{
+    float dryMin = 0.0f, dryMax = 0.0f, wetMin = 0.0f, wetMax = 0.0f;
+    juce::uint8 hits = 0; // bit 1 = kick hit starts here, bit 2 = snare hit
+};
+
 class FaseFielProcessor : public juce::AudioProcessor
 {
 public:
@@ -47,6 +54,12 @@ public:
 
     static juce::String slotPrefix (int slot) { return slot == 0 ? "kick_" : "snare_"; }
 
+    /** Waveform screen: columns covering this many seconds across the screen. */
+    static constexpr int displayColumns = 848;
+    static constexpr double displaySeconds = 3.0;
+    /** Message thread: take the newest columns (returns how many were copied). */
+    int popDisplayColumns (DisplayColumn* dest, int maxColumns);
+
     juce::AudioProcessorValueTreeState apvts;
 
 private:
@@ -79,6 +92,13 @@ private:
     juce::AudioBuffer<float> wetBuffer;
     std::vector<float> mono;
     juce::SmoothedValue<float> mixSmooth, outSmooth;
+
+    std::vector<juce::uint8> hitMarks;
+    std::array<DisplayColumn, 8192> displayBuffer;
+    juce::AbstractFifo displayFifo { 8192 };
+    DisplayColumn currentColumn;
+    int columnLength = 1, columnFill = 0;
+    void pushDisplay (float dry, float wet, juce::uint8 hits) noexcept;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FaseFielProcessor)
 };

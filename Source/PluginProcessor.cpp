@@ -109,6 +109,10 @@ void FaseFielProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dryWritePos = 0;
     wetBuffer.setSize (2, samplesPerBlock);
     mono.assign ((size_t) samplesPerBlock, 0.0f);
+    hitMarks.assign ((size_t) samplesPerBlock, 0);
+    columnLength = juce::jmax (1, juce::roundToInt (sampleRate * displaySeconds / displayColumns));
+    columnFill = 0;
+    currentColumn = {};
     sampleCounter = 0;
 
     mixSmooth.reset (sampleRate, 0.03);
@@ -129,6 +133,7 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if ((int) mono.size() < n)        // host sent a bigger block than announced
     {
         mono.resize ((size_t) n);
+        hitMarks.resize ((size_t) n);
         wetBuffer.setSize (2, n, false, false, true);
     }
 
@@ -142,6 +147,7 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     // Replacement drums.
     wetBuffer.clear (0, n);
+    std::fill (hitMarks.begin(), hitMarks.begin() + n, (juce::uint8) 0);
     for (int s = 0; s < numSlots; ++s)
     {
         const auto& sp = slotParams[(size_t) s];
@@ -155,7 +161,8 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         st.offsetMs     = sp.offset->load();
         st.autoPolarity = sp.polarity->load() > 0.5f;
         slots[(size_t) s]->setSettings (st);
-        slots[(size_t) s]->process (mono.data(), wetBuffer.getWritePointer (0), wetBuffer.getWritePointer (1), n, sampleCounter);
+        slots[(size_t) s]->process (mono.data(), wetBuffer.getWritePointer (0), wetBuffer.getWritePointer (1), n, sampleCounter,
+                                       hitMarks.data(), (juce::uint8) (1 << s));
     }
     sampleCounter += n;
 
@@ -168,6 +175,7 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     {
         const float mix = mixSmooth.getNextValue();
         const float out = outSmooth.getNextValue();
+        float dryMono = 0.0f, wetMono = 0.0f;
         for (int c = 0; c < chans; ++c)
         {
             float* d = dryDelay.getWritePointer (c);
@@ -176,12 +184,45 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             d[dryWritePos] = in;
             const float wet = wetBuffer.getSample (chans == 1 ? 0 : c, i);
             buffer.setSample (c, i, out * (dry * (1.0f - mix) + wet * mix));
+            dryMono += dry;
+            wetMono += wet;
         }
+        pushDisplay (dryMono / (float) chans, wetMono / (float) chans, hitMarks[(size_t) i]);
         if (++dryWritePos >= delayLen) dryWritePos = 0;
     }
 
     for (int c = chans; c < buffer.getNumChannels(); ++c)
         buffer.clear (c, 0, n);
+}
+
+void FaseFielProcessor::pushDisplay (float dry, float wet, juce::uint8 hits) noexcept
+{
+    auto& col = currentColumn;
+    if (columnFill == 0)
+    {
+        col.dryMin = col.dryMax = dry;
+        col.wetMin = col.wetMax = wet;
+        col.hits = 0;
+    }
+    col.dryMin = juce::jmin (col.dryMin, dry); col.dryMax = juce::jmax (col.dryMax, dry);
+    col.wetMin = juce::jmin (col.wetMin, wet); col.wetMax = juce::jmax (col.wetMax, wet);
+    col.hits |= hits;
+
+    if (++columnFill >= columnLength)
+    {
+        columnFill = 0;
+        const auto scope = displayFifo.write (1); // if the screen isn't open and the buffer is full, drop it
+        if (scope.blockSize1 > 0) displayBuffer[(size_t) scope.startIndex1] = col;
+        else if (scope.blockSize2 > 0) displayBuffer[(size_t) scope.startIndex2] = col;
+    }
+}
+
+int FaseFielProcessor::popDisplayColumns (DisplayColumn* dest, int maxColumns)
+{
+    const auto scope = displayFifo.read (juce::jmin (maxColumns, displayFifo.getNumReady()));
+    for (int i = 0; i < scope.blockSize1; ++i) dest[i] = displayBuffer[(size_t) (scope.startIndex1 + i)];
+    for (int i = 0; i < scope.blockSize2; ++i) dest[scope.blockSize1 + i] = displayBuffer[(size_t) (scope.startIndex2 + i)];
+    return scope.blockSize1 + scope.blockSize2;
 }
 
 //==============================================================================

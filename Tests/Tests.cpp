@@ -6,6 +6,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/DefaultSamples.h"
+#include "../Source/PluginEditor.h"
 
 namespace
 {
@@ -269,6 +270,17 @@ namespace
         p.setRateAndBufferSizeDetails (48000.0, 512);
         p.prepareToPlay (48000.0, 512);
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+
+        // Play a drum track (kick + snare) so the waveform screen has something to show.
+        setParam (p, "kick_threshold", -18.0f);
+        setParam (p, "snare_threshold", -20.0f);
+        auto kick = DefaultSamples::makeKick (48000.0);
+        std::vector<TrueHit> truth;
+        auto track = makeTrack (48000.0, kick, truth, true);
+        track.applyGain (0.8f);
+        runBlocks (p, track, 512);
+        if (auto* fe = dynamic_cast<FaseFielEditor*> (ed.get()))
+            fe->refreshNow();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
         juce::PNGImageFormat png;
         file.deleteFile();

@@ -54,6 +54,22 @@ private:
 };
 
 //==============================================================================
+/** Screen with the original (light blue), the replacement (green) and a green
+    marker where every replacement hit starts, so you can see they line up. */
+class WaveformDisplay : public juce::Component
+{
+public:
+    explicit WaveformDisplay (FaseFielProcessor& p);
+    void update();  // called by the editor's timer
+    void paint (juce::Graphics&) override;
+
+private:
+    FaseFielProcessor& proc;
+    std::vector<DisplayColumn> history, incoming;
+    int writePos = 0;
+};
+
+//==============================================================================
 class FaseFielEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -63,11 +79,15 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    /** Refresh the screen and lights right away (used by the tests). */
+    void refreshNow() { timerCallback(); }
+
 private:
     void timerCallback() override;
 
     VintageLookAndFeel lnf;
     FaseFielProcessor& proc;
+    WaveformDisplay display;
     SlotPanel kick, snare;
     LabelledKnob mix, output;
     juce::TooltipWindow tooltips { this, 600 };

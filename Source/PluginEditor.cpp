@@ -197,18 +197,139 @@ void SlotPanel::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+WaveformDisplay::WaveformDisplay (FaseFielProcessor& p)
+    : proc (p),
+      history ((size_t) FaseFielProcessor::displayColumns),
+      incoming (8192)
+{
+    setOpaque (false);
+}
+
+void WaveformDisplay::update()
+{
+    const int n = proc.popDisplayColumns (incoming.data(), (int) incoming.size());
+    if (n == 0)
+        return;
+
+    for (int i = 0; i < n; ++i)
+    {
+        history[(size_t) writePos] = incoming[(size_t) i];
+        writePos = (writePos + 1) % (int) history.size();
+    }
+    repaint();
+}
+
+void WaveformDisplay::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+
+    // Bezel and screen.
+    g.setColour (juce::Colours::black.withAlpha (0.5f));
+    g.fillRoundedRectangle (bounds.translated (0.0f, 2.0f), 6.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff8a8178), 0, bounds.getY(),
+                                             juce::Colour (0xff3e3833), 0, bounds.getBottom(), false));
+    g.fillRoundedRectangle (bounds, 6.0f);
+
+    const auto screen = bounds.reduced (7.0f);
+    g.setColour (juce::Colour (0xff0b0c0d));
+    g.fillRoundedRectangle (screen, 4.0f);
+
+    const float midY = screen.getCentreY();
+    const float halfH = screen.getHeight() * 0.46f;
+    auto yOf = [&] (float v)
+    {
+        return midY - juce::jlimit (-1.0f, 1.0f, v) * halfH;
+    };
+
+    // Guide lines.
+    g.setColour (juce::Colours::white.withAlpha (0.55f));
+    g.drawHorizontalLine ((int) (midY - halfH * 0.5f), screen.getX(), screen.getRight());
+    g.drawHorizontalLine ((int) (midY + halfH * 0.5f), screen.getX(), screen.getRight());
+
+    const auto lightBlue = juce::Colour (0xff9fdcff);
+    const auto green     = juce::Colour (0xff3ee07a);
+    const auto orange    = juce::Colour (0xffff9a3c);
+
+    const int numCols = (int) history.size();
+    const float colW = screen.getWidth() / (float) numCols;
+
+    g.saveState();
+    g.reduceClipRegion (screen.toNearestInt());
+
+    // Waveforms: oldest on the left, newest on the right.
+    for (int i = 0; i < numCols; ++i)
+    {
+        const auto& c = history[(size_t) ((writePos + i) % numCols)];
+        const float x = screen.getX() + (float) i * colW;
+
+        g.setColour (lightBlue);
+        g.fillRect (x, yOf (c.dryMax), juce::jmax (1.0f, colW), juce::jmax (1.0f, yOf (c.dryMin) - yOf (c.dryMax)));
+
+        if (c.wetMax - c.wetMin > 1.0e-4f)
+        {
+            g.setColour (green.withAlpha (0.28f));
+            g.fillRect (x, yOf (c.wetMax), juce::jmax (1.0f, colW), juce::jmax (1.0f, yOf (c.wetMin) - yOf (c.wetMax)));
+        }
+    }
+
+    // Hit markers.
+    for (int i = 0; i < numCols; ++i)
+    {
+        const auto& c = history[(size_t) ((writePos + i) % numCols)];
+        if (c.hits == 0)
+            continue;
+
+        const float x = screen.getX() + ((float) i + 0.5f) * colW;
+        g.setColour (green.withAlpha (0.25f));
+        g.fillRect (x - 2.5f, screen.getY(), 5.0f, screen.getHeight());
+        g.setColour (green);
+        g.fillRect (x - 1.0f, screen.getY(), 2.0f, screen.getHeight());
+
+        // Orange arrows at the top and bottom, like a tape-edit mark.
+        juce::Path tri;
+        tri.addTriangle (x, screen.getY() + 10.0f, x - 6.0f, screen.getY() + 2.0f, x + 6.0f, screen.getY() + 2.0f);
+        tri.addTriangle (x, screen.getBottom() - 10.0f, x - 6.0f, screen.getBottom() - 2.0f, x + 6.0f, screen.getBottom() - 2.0f);
+        g.setColour (orange);
+        g.fillPath (tri);
+
+        g.setFont (serif (10.0f, true));
+        const juce::String tag = (c.hits & 1) && (c.hits & 2) ? "K S" : ((c.hits & 1) ? "K" : "S");
+        g.drawText (tag, juce::Rectangle<float> (x + 4.0f, screen.getY() + 10.0f, 24.0f, 12.0f), juce::Justification::centredLeft, false);
+    }
+    g.restoreState();
+
+    // Legend.
+    auto legend = screen.reduced (10.0f, 6.0f).removeFromBottom (14.0f).removeFromRight (200.0f);
+    g.setColour (juce::Colour (0xff0b0c0d).withAlpha (0.85f));
+    g.fillRoundedRectangle (legend.expanded (6.0f, 3.0f), 3.0f);
+    g.setFont (serif (11.0f));
+    g.setColour (lightBlue);
+    g.fillRect (legend.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 3.0f));
+    g.drawText ("  ORIGINAL", legend.removeFromLeft (80.0f), juce::Justification::centredLeft, false);
+    g.setColour (green);
+    g.fillRect (legend.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 3.0f));
+    g.drawText ("  SAMPLE", legend, juce::Justification::centredLeft, false);
+
+    // Glass reflection.
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.06f), 0, screen.getY(),
+                                             juce::Colours::transparentWhite, 0, screen.getCentreY(), false));
+    g.fillRoundedRectangle (screen, 4.0f);
+}
+
+//==============================================================================
 FaseFielEditor::FaseFielEditor (FaseFielProcessor& p)
-    : AudioProcessorEditor (p), proc (p), kick (p, 0), snare (p, 1),
+    : AudioProcessorEditor (p), proc (p), display (p), kick (p, 0), snare (p, 1),
       mix    (p.apvts, "mix", "WET / DRY",
               "0 %: solo la pista original. 100 %: solo los samples. En medio: mezcla de los dos, siempre en fase."),
       output (p.apvts, "output", "SALIDA", "Volumen final del plugin.")
 {
     setLookAndFeel (&lnf);
+    addAndMakeVisible (display);
     addAndMakeVisible (kick);
     addAndMakeVisible (snare);
     addAndMakeVisible (mix);
     addAndMakeVisible (output);
-    setSize (920, 570);
+    setSize (920, 740);
     startTimerHz (30);
 }
 
@@ -219,16 +340,19 @@ FaseFielEditor::~FaseFielEditor()
 
 void FaseFielEditor::timerCallback()
 {
+    display.update();
     kick.refresh();
     snare.refresh();
 }
 
 void FaseFielEditor::resized()
 {
-    kick.setBounds  (36, 96, 330, 440);
-    snare.setBounds (378, 96, 330, 440);
-    mix.setBounds    (724, 150, 156, 170);
-    output.setBounds (744, 360, 116, 125);
+    display.setBounds (36, 96, 848, 160);
+    const int y = 270;
+    kick.setBounds  (36, y, 330, 440);
+    snare.setBounds (378, y, 330, 440);
+    mix.setBounds    (724, y + 54, 156, 170);
+    output.setBounds (744, y + 264, 116, 125);
 }
 
 void FaseFielEditor::paint (juce::Graphics& g)
@@ -298,7 +422,8 @@ void FaseFielEditor::paint (juce::Graphics& g)
     g.drawHorizontalLine (84, 36.0f, b.getRight() - 36.0f);
 
     // Master section.
-    auto master = juce::Rectangle<float> (720, 96, 164, 440);
+    const float y = 270.0f;
+    auto master = juce::Rectangle<float> (720, y, 164, 440);
     g.setColour (juce::Colours::black.withAlpha (0.25f));
     g.fillRoundedRectangle (master, 6.0f);
     g.setColour (brass.withAlpha (0.35f));
@@ -310,19 +435,19 @@ void FaseFielEditor::paint (juce::Graphics& g)
     // DRY / WET marks at the ends of the big knob's scale.
     g.setColour (ivoryDark);
     g.setFont (serif (11.0f, true));
-    g.drawText ("DRY", juce::Rectangle<float> (728, 284, 40, 14), juce::Justification::centredLeft, false);
-    g.drawText ("WET", juce::Rectangle<float> (836, 284, 40, 14), juce::Justification::centredRight, false);
+    g.drawText ("DRY", juce::Rectangle<float> (728, y + 188, 40, 14), juce::Justification::centredLeft, false);
+    g.drawText ("WET", juce::Rectangle<float> (836, y + 188, 40, 14), juce::Justification::centredRight, false);
 
     const double sr = proc.getSampleRate() > 0 ? proc.getSampleRate() : 44100.0;
     g.setColour (ivoryDark.withAlpha (0.7f));
     g.setFont (serif (11.0f));
     g.drawFittedText ("Latencia " + juce::String (proc.getLatencySamples() * 1000.0 / sr, 1)
                           + " ms\n(tu DAW la compensa)",
-                      juce::Rectangle<int> (724, 494, 156, 34), juce::Justification::centred, 2);
+                      juce::Rectangle<int> (724, (int) y + 398, 156, 34), juce::Justification::centred, 2);
 
     // Footer hint.
     g.setColour (ivoryDark.withAlpha (0.6f));
     g.setFont (serif (12.0f));
     g.drawText (juce::String::fromUTF8 ("Arrastra tu sample (WAV / AIFF) sobre KICK o SNARE  \xc2\xb7  doble clic en un mando = valor inicial"),
-                juce::Rectangle<float> (36, 540, 848, 24), juce::Justification::centred, false);
+                juce::Rectangle<float> (36, y + 444, 848, 24), juce::Justification::centred, false);
 }
