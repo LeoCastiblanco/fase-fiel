@@ -1,2 +1,60 @@
-# fase-fiel
-Plugin Sample Replacement
+# Fase Fiel · Drum replacer vintage
+
+Plugin (VST3 y AU) que reemplaza o refuerza el **bombo (kick)** y la **caja (snare)** de una pista de batería con tus propios samples, **siempre en fase** con la grabación original.
+
+![Interfaz](docs/interfaz.png)
+
+## Qué hace
+
+1. **Escucha** la pista y detecta cada golpe (aunque el golpe anterior siga sonando).
+2. **Alinea** cada sample con el golpe original con precisión de una fracción de muestra: compara la forma de onda del sample con la del original y lo coloca donde mejor coinciden. Si el sample está con la polaridad al revés, lo da vuelta solo (FASE AUTO).
+3. **Mezcla** el sample con la pista original (WET / DRY). Como los dos están en fase, al mezclarlos no se pierde grave ni aparece ese sonido "hueco" de cancelación.
+
+El plugin trabaja con una latencia fija de 35 ms que tu DAW compensa sola (no la vas a notar al mezclar).
+
+## Controles
+
+| Control | Para qué sirve |
+| --- | --- |
+| **ON** | Activa o apaga el canal (kick o snare). |
+| **Luz ámbar** | Parpadea con cada golpe detectado. |
+| **CARGAR** | Carga tu propio sample (WAV, AIFF, FLAC, MP3). También puedes **arrastrar el archivo** sobre el módulo. |
+| **INTERNO** | Vuelve al sonido interno. |
+| **UMBRAL** | Desde qué volumen se considera un golpe. Bájalo si se escapan golpes suaves, súbelo si se disparan golpes que no son. |
+| **RETRIGGER** | Tiempo mínimo entre golpes. Súbelo si salen golpes dobles. |
+| **FOCO** | Frecuencia que escucha el detector. En el kick ayuda a ignorar la caja y los platos; en la snare, a ignorar el bombo. |
+| **DINÁMICA** | 0 %: todos los golpes iguales. 100 %: el sample sigue la fuerza del baterista. |
+| **NIVEL** | Volumen del sample. |
+| **OFFSET** | Ajuste fino a mano. Déjalo en 0 para fase perfecta. |
+| **FASE AUTO** | Invierte el sample si su polaridad está al revés respecto al original. |
+| **WET / DRY** | 0 %: solo la pista original. 100 %: solo los samples. |
+| **SALIDA** | Volumen final. |
+
+**Consejo:** pon el plugin en la pista del micrófono de bombo (o de caja). Si lo pones en una pista con toda la batería, usa UMBRAL y FOCO para que solo detecte lo que quieres.
+
+## Cómo conseguir el plugin
+
+Cada vez que se sube código a GitHub, GitHub Actions compila el plugin para **Mac** (VST3 + AU, Intel y Apple Silicon), **Windows** (VST3) y Linux. Los archivos aparecen en la pestaña **Actions** → la última ejecución → **Artifacts**.
+
+### Instalar
+
+- **Mac:** copia `Fase Fiel.vst3` a `/Library/Audio/Plug-Ins/VST3/` y `Fase Fiel.component` a `/Library/Audio/Plug-Ins/Components/`. Como el plugin no está firmado por Apple, la primera vez abre la Terminal y ejecuta:
+  `xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Fase Fiel.vst3" "/Library/Audio/Plug-Ins/Components/Fase Fiel.component"`
+- **Windows:** copia `Fase Fiel.vst3` a `C:\Program Files\Common Files\VST3\`.
+
+Luego vuelve a escanear plugins en tu DAW.
+
+## Compilar en tu computadora (opcional)
+
+Necesitas CMake y un compilador (Xcode en Mac, Visual Studio en Windows):
+
+```
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+JUCE se descarga solo. El programa de pruebas (`FaseFielTests`) comprueba que los samples caen en fase con el original.
+
+## Licencia
+
+Construido con [JUCE](https://juce.com). Para uso personal no hay problema. Si algún día quieres vender el plugin, revisa antes las condiciones de licencia de JUCE en juce.com (tiene una opción gratuita para ingresos pequeños y licencias de pago).
