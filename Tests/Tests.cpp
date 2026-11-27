@@ -1,4 +1,4 @@
-// Test program for Fase Fiel.
+// Test program for Pimp My Sound.
 //  1. Replaced hits land at the exact position (and polarity) of the original hits.
 //  2. With WET/DRY at 0 % the plugin output is the original, just delayed by the reported latency.
 //  3. Renders a picture of the interface (optional argument: output PNG path).

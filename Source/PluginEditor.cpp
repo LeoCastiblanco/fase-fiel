@@ -418,7 +418,7 @@ void FaseFielEditor::paint (juce::Graphics& g)
 
     g.setColour (text);
     g.setFont (sans (30.0f, true));
-    g.drawText ("FASE FIEL", juce::Rectangle<float> (98, 20, 300, 36), juce::Justification::centredLeft, false);
+    g.drawText ("PIMP MY SOUND", juce::Rectangle<float> (98, 20, 460, 36), juce::Justification::centredLeft, false);
     g.setColour (text.withAlpha (0.75f));
     g.setFont (sans (11.5f));
     g.drawText (juce::String::fromUTF8 ("DRUM REPLACER  \xc2\xb7  SIEMPRE EN FASE  \xc2\xb7  arrastra tu sample sobre KICK SAMPLE"),

@@ -59,13 +59,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp -R "build/FaseFiel_artefacts/Release/VST3/Fase Fiel.vst3" dist/
-          if [ -d "build/FaseFiel_artefacts/Release/AU/Fase Fiel.component" ]; then
-            cp -R "build/FaseFiel_artefacts/Release/AU/Fase Fiel.component" dist/
+          cp -R "build/FaseFiel_artefacts/Release/VST3/Pimp My Sound.vst3" dist/
+          if [ -d "build/FaseFiel_artefacts/Release/AU/Pimp My Sound.component" ]; then
+            cp -R "build/FaseFiel_artefacts/Release/AU/Pimp My Sound.component" dist/
           fi
           cp README.md dist/LEEME.md
 
       - uses: actions/upload-artifact@v4
         with:
-          name: FaseFiel-${{ matrix.name }}
+          name: PimpMySound-${{ matrix.name }}
           path: dist
