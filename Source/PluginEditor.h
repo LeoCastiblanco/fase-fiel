@@ -2,7 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
-#include "VintageLookAndFeel.h"
+#include "RackLookAndFeel.h"
 
 //==============================================================================
 /** A labelled knob attached to a parameter. */
@@ -85,7 +85,7 @@ public:
 private:
     void timerCallback() override;
 
-    VintageLookAndFeel lnf;
+    RackLookAndFeel lnf;
     FaseFielProcessor& proc;
     WaveformDisplay display;
     SlotPanel kick, snare;

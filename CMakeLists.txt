@@ -45,7 +45,7 @@ set(FASEFIEL_SOURCES
     Source/DefaultSamples.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/VintageLookAndFeel.cpp)
+    Source/RackLookAndFeel.cpp)
 
 target_sources(FaseFiel PRIVATE ${FASEFIEL_SOURCES})
 

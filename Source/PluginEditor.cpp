@@ -1,6 +1,6 @@
 #include "PluginEditor.h"
 
-using namespace Vintage;
+using namespace Theme;
 
 //==============================================================================
 LabelledKnob::LabelledKnob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
@@ -12,9 +12,9 @@ LabelledKnob::LabelledKnob (juce::AudioProcessorValueTreeState& state, const juc
     slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f,
                                 juce::MathConstants<float>::pi * 2.75f, true);
     slider.setTooltip (tooltip);
-    slider.setColour (juce::Slider::textBoxOutlineColourId, brass.withAlpha (0.3f));
-    slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::black.withAlpha (0.35f));
-    slider.setColour (juce::Slider::textBoxTextColourId, ivory);
+    slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::white.withAlpha (0.08f));
+    slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::black.withAlpha (0.5f));
+    slider.setColour (juce::Slider::textBoxTextColourId, text);
     addAndMakeVisible (slider);
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
     slider.setDoubleClickReturnValue (true, state.getParameterRange (paramId).convertFrom0to1 (
@@ -28,8 +28,8 @@ void LabelledKnob::resized()
 
 void LabelledKnob::paint (juce::Graphics& g)
 {
-    g.setColour (ivory);
-    g.setFont (serif (13.0f, true));
+    g.setColour (textDim);
+    g.setFont (sans (11.5f, true));
     g.drawText (title, getLocalBounds().removeFromTop (18), juce::Justification::centred, false);
 }
 
@@ -118,7 +118,7 @@ void SlotPanel::refresh()
 
 void SlotPanel::resized()
 {
-    auto r = getLocalBounds().reduced (14, 10);
+    auto r = getLocalBounds().reduced (22, 10);
     auto header = r.removeFromTop (34);
     power.setBounds (header.removeFromRight (62).reduced (0, 6));
     header.removeFromRight (8);
@@ -151,49 +151,42 @@ void SlotPanel::resized()
 void SlotPanel::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-
-    // Recessed module plate.
-    g.setGradientFill (juce::ColourGradient (panelLight, 0, 0, panel.darker (0.25f), 0, b.getHeight(), false));
-    g.fillRoundedRectangle (b, 6.0f);
-    g.setColour (juce::Colours::black.withAlpha (0.6f));
-    g.drawRoundedRectangle (b.reduced (0.5f), 6.0f, 1.0f);
-    g.setColour (brass.withAlpha (0.35f));
-    g.drawRoundedRectangle (b.reduced (3.5f), 4.0f, 1.0f);
+    RackLookAndFeel::drawFaceplate (g, b);
 
     if (dragOver)
     {
-        g.setColour (amber.withAlpha (0.18f));
-        g.fillRoundedRectangle (b.reduced (4.0f), 4.0f);
-        g.setColour (amber);
-        g.drawRoundedRectangle (b.reduced (4.0f), 4.0f, 2.0f);
+        g.setColour (purple.withAlpha (0.15f));
+        g.fillRoundedRectangle (b.reduced (4.0f), 7.0f);
+        g.setColour (purple);
+        g.drawRoundedRectangle (b.reduced (4.0f), 7.0f, 2.0f);
     }
 
     // Title.
-    auto header = getLocalBounds().reduced (14, 10).removeFromTop (34);
-    g.setColour (brass);
-    g.setFont (serif (24.0f, true));
+    auto header = getLocalBounds().reduced (24, 10).removeFromTop (34);
+    g.setColour (text);
+    g.setFont (sans (22.0f, true));
     g.drawText (slot == 0 ? "KICK" : "SNARE", header, juce::Justification::centredLeft, false);
-    g.setColour (ivoryDark.withAlpha (0.7f));
-    g.setFont (serif (12.0f));
-    g.drawText (slot == 0 ? "bombo" : "caja", header.withTrimmedLeft (slot == 0 ? 66 : 88),
+    g.setColour (textDim);
+    g.setFont (sans (11.0f));
+    g.drawText (slot == 0 ? "bombo" : "caja", header.withTrimmedLeft (slot == 0 ? 62 : 84),
                 juce::Justification::centredLeft, false);
 
-    VintageLookAndFeel::drawLamp (g, lampArea.toFloat(), lampGlow);
+    RackLookAndFeel::drawLed (g, lampArea.toFloat(), lampGlow);
 
-    // Ivory "masking tape" label with the sample name.
-    auto tape = tapeArea.toFloat();
-    g.setColour (juce::Colours::black.withAlpha (0.35f));
-    g.fillRect (tape.translated (1.5f, 2.0f));
-    g.setGradientFill (juce::ColourGradient (ivory, tape.getX(), tape.getY(), ivoryDark, tape.getRight(), tape.getBottom(), false));
-    g.fillRect (tape);
-    g.setColour (ink.withAlpha (0.45f));
-    g.setFont (serif (10.0f));
-    g.drawText ("SAMPLE", tape.reduced (6.0f, 3.0f), juce::Justification::topLeft, false);
-    g.setColour (errorText.isNotEmpty() ? juce::Colour (0xff9a2a1a) : ink);
-    g.setFont (serif (16.0f, true));
-    g.drawFittedText (errorText.isNotEmpty() ? errorText : sampleName,
-                      tape.reduced (8.0f, 2.0f).withTrimmedTop (10.0f).toNearestInt(),
-                      juce::Justification::centredLeft, 1, 0.8f);
+    // Amber display with the sample name.
+    auto lcd = tapeArea.toFloat();
+    g.setColour (juce::Colour (0xff0a0806));
+    g.fillRoundedRectangle (lcd, 4.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawRoundedRectangle (lcd, 4.0f, 1.0f);
+    g.setColour (lcdAmber.withAlpha (0.55f));
+    g.setFont (sans (9.0f, true));
+    g.drawText ("SAMPLE", lcd.reduced (8.0f, 4.0f), juce::Justification::topLeft, false);
+    g.setColour (errorText.isNotEmpty() ? juce::Colour (0xffff5a4a) : lcdAmber);
+    g.setFont (mono (15.0f));
+    g.drawFittedText ((errorText.isNotEmpty() ? errorText : sampleName).toUpperCase(),
+                      lcd.reduced (8.0f, 2.0f).withTrimmedTop (11.0f).toNearestInt(),
+                      juce::Justification::centredLeft, 1, 0.7f);
 }
 
 //==============================================================================
@@ -226,12 +219,13 @@ void WaveformDisplay::paint (juce::Graphics& g)
     // Bezel and screen.
     g.setColour (juce::Colours::black.withAlpha (0.5f));
     g.fillRoundedRectangle (bounds.translated (0.0f, 2.0f), 6.0f);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff8a8178), 0, bounds.getY(),
-                                             juce::Colour (0xff3e3833), 0, bounds.getBottom(), false));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff23272d), 0, bounds.getY(),
+                                             juce::Colour (0xff0e1013), 0, bounds.getBottom(), false));
     g.fillRoundedRectangle (bounds, 6.0f);
 
     const auto screen = bounds.reduced (7.0f);
-    g.setColour (juce::Colour (0xff0b0c0d));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff12131a), 0, screen.getY(),
+                                             juce::Colour (0xff07080b), 0, screen.getBottom(), false));
     g.fillRoundedRectangle (screen, 4.0f);
 
     const float midY = screen.getCentreY();
@@ -242,11 +236,11 @@ void WaveformDisplay::paint (juce::Graphics& g)
     };
 
     // Guide lines.
-    g.setColour (juce::Colours::white.withAlpha (0.55f));
+    g.setColour (juce::Colours::white.withAlpha (0.18f));
     g.drawHorizontalLine ((int) (midY - halfH * 0.5f), screen.getX(), screen.getRight());
     g.drawHorizontalLine ((int) (midY + halfH * 0.5f), screen.getX(), screen.getRight());
 
-    const auto lightBlue = juce::Colour (0xff9fdcff);
+    const auto waveColour = purple;
     const auto green     = juce::Colour (0xff3ee07a);
     const auto orange    = juce::Colour (0xffff9a3c);
 
@@ -262,7 +256,7 @@ void WaveformDisplay::paint (juce::Graphics& g)
         const auto& c = history[(size_t) ((writePos + i) % numCols)];
         const float x = screen.getX() + (float) i * colW;
 
-        g.setColour (lightBlue);
+        g.setColour (waveColour);
         g.fillRect (x, yOf (c.dryMax), juce::jmax (1.0f, colW), juce::jmax (1.0f, yOf (c.dryMin) - yOf (c.dryMax)));
 
         if (c.wetMax - c.wetMin > 1.0e-4f)
@@ -292,7 +286,7 @@ void WaveformDisplay::paint (juce::Graphics& g)
         g.setColour (orange);
         g.fillPath (tri);
 
-        g.setFont (serif (10.0f, true));
+        g.setFont (sans (10.0f, true));
         const juce::String tag = (c.hits & 1) && (c.hits & 2) ? "K S" : ((c.hits & 1) ? "K" : "S");
         g.drawText (tag, juce::Rectangle<float> (x + 4.0f, screen.getY() + 10.0f, 24.0f, 12.0f), juce::Justification::centredLeft, false);
     }
@@ -302,8 +296,8 @@ void WaveformDisplay::paint (juce::Graphics& g)
     auto legend = screen.reduced (10.0f, 6.0f).removeFromBottom (14.0f).removeFromRight (200.0f);
     g.setColour (juce::Colour (0xff0b0c0d).withAlpha (0.85f));
     g.fillRoundedRectangle (legend.expanded (6.0f, 3.0f), 3.0f);
-    g.setFont (serif (11.0f));
-    g.setColour (lightBlue);
+    g.setFont (sans (11.0f));
+    g.setColour (waveColour);
     g.fillRect (legend.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 3.0f));
     g.drawText ("  ORIGINAL", legend.removeFromLeft (80.0f), juce::Justification::centredLeft, false);
     g.setColour (green);
@@ -347,107 +341,98 @@ void FaseFielEditor::timerCallback()
 
 void FaseFielEditor::resized()
 {
-    display.setBounds (36, 96, 848, 160);
-    const int y = 270;
-    kick.setBounds  (36, y, 330, 440);
-    snare.setBounds (378, y, 330, 440);
-    mix.setBounds    (724, y + 54, 156, 170);
-    output.setBounds (744, y + 264, 116, 125);
+    const int y = 108;
+    kick.setBounds  (36, y, 330, 420);
+    snare.setBounds (378, y, 330, 420);
+    mix.setBounds    (724, y + 56, 156, 170);
+    output.setBounds (744, y + 262, 116, 125);
+    display.setBounds (36, 552, 848, 172);
 }
 
 void FaseFielEditor::paint (juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
 
-    // Walnut side cheeks.
-    auto drawWood = [&g] (juce::Rectangle<float> r)
-    {
-        g.setGradientFill (juce::ColourGradient (woodLight, r.getX(), 0, woodDark, r.getRight(), 0, false));
-        g.fillRect (r);
-        juce::Random rng (7);
-        for (int i = 0; i < 40; ++i)
-        {
-            const float x = r.getX() + rng.nextFloat() * r.getWidth();
-            g.setColour (juce::Colours::black.withAlpha (0.08f + 0.1f * rng.nextFloat()));
-            juce::Path grain;
-            grain.startNewSubPath (x, 0);
-            for (float y = 0; y < r.getBottom(); y += 40.0f)
-                grain.lineTo (x + 2.0f * std::sin (y * 0.02f + (float) i), y);
-            g.strokePath (grain, juce::PathStrokeType (0.8f + rng.nextFloat()));
-        }
-    };
-    drawWood (b.withWidth (18.0f));
-    drawWood (b.withLeft (b.getRight() - 18.0f));
-
-    // Main faceplate.
-    const auto face = b.reduced (18.0f, 0.0f);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a2f29), face.getX(), face.getY(),
-                                             juce::Colour (0xff1c1714), face.getX(), face.getBottom(), false));
-    g.fillRect (face);
-
-    // Subtle brushed texture.
+    // Rack metal with a fine brushed texture.
+    g.setGradientFill (juce::ColourGradient (metalLight, 0, 0, metalDark, 0, b.getBottom(), false));
+    g.fillAll();
     juce::Random rng (42);
-    for (int i = 0; i < 260; ++i)
+    for (int i = 0; i < 400; ++i)
     {
-        const float y = face.getY() + rng.nextFloat() * face.getHeight();
-        g.setColour (juce::Colours::white.withAlpha (0.012f + 0.015f * rng.nextFloat()));
-        g.drawHorizontalLine ((int) y, face.getX(), face.getRight());
+        const float yy = rng.nextFloat() * b.getHeight();
+        g.setColour (juce::Colours::white.withAlpha (0.01f + 0.02f * rng.nextFloat()));
+        g.drawHorizontalLine ((int) yy, 0.0f, b.getRight());
     }
 
-    // Screws.
-    for (auto pt : { juce::Point<float> (32, 16), { b.getRight() - 32, 16 },
-                     { 32, b.getBottom() - 16 }, { b.getRight() - 32, b.getBottom() - 16 } })
-        VintageLookAndFeel::drawScrew (g, pt, 6.0f, pt.x * 0.7f);
+    // Three rack units separated by seams, with rack ears and screws.
+    const float seams[] = { 96.0f, 540.0f };
+    for (float sy : seams)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.6f));
+        g.fillRect (0.0f, sy, b.getWidth(), 2.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.1f));
+        g.fillRect (0.0f, sy + 2.0f, b.getWidth(), 1.0f);
+    }
+    for (float unitTop : { 0.0f, 98.0f, 542.0f })
+    {
+        const float unitBottom = unitTop == 0.0f ? 96.0f : (unitTop == 98.0f ? 540.0f : b.getBottom());
+        for (float sx : { 14.0f, b.getRight() - 14.0f })
+        {
+            RackLookAndFeel::drawScrew (g, { sx, unitTop + 18.0f }, 5.0f);
+            RackLookAndFeel::drawScrew (g, { sx, unitBottom - 18.0f }, 5.0f);
+        }
+    }
 
-    // Header: name plate.
-    g.setColour (brass);
-    g.setFont (serif (40.0f, true));
-    g.drawText ("Fase Fiel", juce::Rectangle<float> (48, 18, 400, 50), juce::Justification::centredLeft, false);
-    g.setColour (ivoryDark);
-    g.setFont (serif (13.0f));
-    g.drawText (juce::String::fromUTF8 ("DRUM REPLACER  \xc2\xb7  SIEMPRE EN FASE"), juce::Rectangle<float> (240, 32, 400, 30),
-                juce::Justification::centredLeft, false);
+    // Header: logo, name and latency readout.
+    auto logo = juce::Rectangle<float> (40, 26, 44, 44);
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.fillEllipse (logo.translated (0, 1.5f));
+    g.setColour (juce::Colour (0xff1b1e23));
+    g.fillEllipse (logo);
+    {
+        juce::Path wave;
+        for (int i = 0; i <= 40; ++i)
+        {
+            const float t = (float) i / 40.0f;
+            const float px = logo.getX() + 8.0f + t * (logo.getWidth() - 16.0f);
+            const float py = logo.getCentreY() - std::sin (t * juce::MathConstants<float>::twoPi * 1.5f) * 9.0f * (1.0f - t * 0.6f);
+            if (i == 0) wave.startNewSubPath (px, py); else wave.lineTo (px, py);
+        }
+        g.setColour (purple);
+        g.strokePath (wave, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
 
-    auto badge = juce::Rectangle<float> (b.getRight() - 196, 26, 140, 34);
-    g.setColour (juce::Colours::black.withAlpha (0.4f));
-    g.fillRoundedRectangle (badge.translated (1, 2), 3.0f);
-    g.setGradientFill (juce::ColourGradient (brass.brighter (0.3f), badge.getX(), badge.getY(),
-                                             brassDark, badge.getX(), badge.getBottom(), false));
-    g.fillRoundedRectangle (badge, 3.0f);
-    g.setColour (ink);
-    g.setFont (serif (14.0f, true));
-    g.drawText ("MODELO 74", badge, juce::Justification::centred, false);
-
-    g.setColour (brass.withAlpha (0.5f));
-    g.drawHorizontalLine (84, 36.0f, b.getRight() - 36.0f);
-
-    // Master section.
-    const float y = 270.0f;
-    auto master = juce::Rectangle<float> (720, y, 164, 440);
-    g.setColour (juce::Colours::black.withAlpha (0.25f));
-    g.fillRoundedRectangle (master, 6.0f);
-    g.setColour (brass.withAlpha (0.35f));
-    g.drawRoundedRectangle (master.reduced (3.5f), 4.0f, 1.0f);
-    g.setColour (brass);
-    g.setFont (serif (20.0f, true));
-    g.drawText ("MEZCLA", master.withHeight (50.0f), juce::Justification::centred, false);
-
-    // DRY / WET marks at the ends of the big knob's scale.
-    g.setColour (ivoryDark);
-    g.setFont (serif (11.0f, true));
-    g.drawText ("DRY", juce::Rectangle<float> (728, y + 188, 40, 14), juce::Justification::centredLeft, false);
-    g.drawText ("WET", juce::Rectangle<float> (836, y + 188, 40, 14), juce::Justification::centredRight, false);
+    g.setColour (text);
+    g.setFont (sans (30.0f, true));
+    g.drawText ("FASE FIEL", juce::Rectangle<float> (98, 20, 300, 36), juce::Justification::centredLeft, false);
+    g.setColour (textDim);
+    g.setFont (sans (11.5f));
+    g.drawText (juce::String::fromUTF8 ("DRUM REPLACER  \xc2\xb7  SIEMPRE EN FASE  \xc2\xb7  arrastra tu sample sobre KICK o SNARE"),
+                juce::Rectangle<float> (100, 54, 520, 18), juce::Justification::centredLeft, false);
 
     const double sr = proc.getSampleRate() > 0 ? proc.getSampleRate() : 44100.0;
-    g.setColour (ivoryDark.withAlpha (0.7f));
-    g.setFont (serif (11.0f));
-    g.drawFittedText ("Latencia " + juce::String (proc.getLatencySamples() * 1000.0 / sr, 1)
-                          + " ms\n(tu DAW la compensa)",
-                      juce::Rectangle<int> (724, (int) y + 398, 156, 34), juce::Justification::centred, 2);
+    auto lat = juce::Rectangle<float> (b.getRight() - 196, 30, 120, 36);
+    g.setColour (juce::Colour (0xff0a0806));
+    g.fillRoundedRectangle (lat, 4.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawRoundedRectangle (lat, 4.0f, 1.0f);
+    g.setColour (lcdAmber);
+    g.setFont (mono (18.0f));
+    g.drawText (juce::String (proc.getLatencySamples() * 1000.0 / sr, 1) + " ms", lat, juce::Justification::centred, false);
+    g.setColour (textDim);
+    g.setFont (sans (10.0f, true));
+    g.drawText ("LATENCIA", lat.translated (0, -18).withHeight (16), juce::Justification::centred, false);
+    g.drawText ("tu DAW la compensa", lat.translated (0, 38).withHeight (14), juce::Justification::centred, false);
 
-    // Footer hint.
-    g.setColour (ivoryDark.withAlpha (0.6f));
-    g.setFont (serif (12.0f));
-    g.drawText (juce::String::fromUTF8 ("Arrastra tu sample (WAV / AIFF) sobre KICK o SNARE  \xc2\xb7  doble clic en un mando = valor inicial"),
-                juce::Rectangle<float> (36, y + 444, 848, 24), juce::Justification::centred, false);
+    // Master faceplate.
+    const float y = 108.0f;
+    auto master = juce::Rectangle<float> (720, y, 164, 420);
+    RackLookAndFeel::drawFaceplate (g, master);
+    g.setColour (text);
+    g.setFont (sans (18.0f, true));
+    g.drawText ("MEZCLA", master.withHeight (54.0f), juce::Justification::centred, false);
+    g.setColour (textDim);
+    g.setFont (sans (10.0f, true));
+    g.drawText ("DRY", juce::Rectangle<float> (734, y + 192, 40, 14), juce::Justification::centredLeft, false);
+    g.drawText ("WET", juce::Rectangle<float> (830, y + 192, 40, 14), juce::Justification::centredRight, false);
 }
