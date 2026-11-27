@@ -3,8 +3,12 @@ name: Build plugin
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write   # lets tagged builds publish a Release with the downloads
 
 jobs:
   build:
@@ -58,14 +62,26 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          mkdir -p dist
-          cp -R "build/FaseFiel_artefacts/Release/VST3/Pimp My Sound.vst3" dist/
+          mkdir -p PimpMySound
+          cp -R "build/FaseFiel_artefacts/Release/VST3/Pimp My Sound.vst3" PimpMySound/
           if [ -d "build/FaseFiel_artefacts/Release/AU/Pimp My Sound.component" ]; then
-            cp -R "build/FaseFiel_artefacts/Release/AU/Pimp My Sound.component" dist/
+            cp -R "build/FaseFiel_artefacts/Release/AU/Pimp My Sound.component" PimpMySound/
           fi
-          cp README.md dist/LEEME.md
+          cp README.md PimpMySound/LEEME.md
+          case "${{ runner.os }}" in
+            macOS)   ditto -c -k --keepParent PimpMySound "PimpMySound-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path PimpMySound -DestinationPath PimpMySound-Windows.zip" ;;
+            *)       zip -qr "PimpMySound-Linux.zip" PimpMySound ;;
+          esac
 
       - uses: actions/upload-artifact@v4
         with:
           name: PimpMySound-${{ matrix.name }}
-          path: dist
+          path: PimpMySound-${{ matrix.name }}.zip
+
+      - name: Publish release download
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: PimpMySound-${{ matrix.name }}.zip
+          name: Pimp My Sound ${{ github.ref_name }}
