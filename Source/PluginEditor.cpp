@@ -118,34 +118,27 @@ void SlotPanel::refresh()
 
 void SlotPanel::resized()
 {
-    auto r = getLocalBounds().reduced (22, 10);
+    auto r = getLocalBounds().reduced (24, 12);
+
+    // Header: title on the left, then hit LED, FASE AUTO and ON on the right.
     auto header = r.removeFromTop (34);
-    power.setBounds (header.removeFromRight (62).reduced (0, 6));
-    header.removeFromRight (8);
-    lampArea = header.removeFromRight (26).withSizeKeepingCentre (22, 22);
+    power.setBounds (header.removeFromRight (56).reduced (0, 6));
+    header.removeFromRight (12);
+    polarity.setBounds (header.removeFromRight (108).reduced (0, 6));
+    header.removeFromRight (12);
+    lampArea = header.removeFromRight (26).withSizeKeepingCentre (20, 20);
 
     r.removeFromTop (8);
-    tapeArea = r.removeFromTop (38);
-    r.removeFromTop (8);
-    auto buttons = r.removeFromTop (26);
-    loadButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (4, 0));
-    builtInButton.setBounds (buttons.reduced (4, 0));
+    auto sampleRow = r.removeFromTop (40);
+    auto buttons = sampleRow.removeFromRight (230);
+    tapeArea = sampleRow.withTrimmedRight (12);
+    loadButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (3, 7));
+    builtInButton.setBounds (buttons.reduced (3, 7));
 
-    r.removeFromTop (10);
-    auto bottom = r.removeFromBottom (24);
-    polarity.setBounds (bottom.withSizeKeepingCentre (130, 22));
-
-    const int rowH = (r.getHeight() - 10) / 2;
-    auto row1 = r.removeFromTop (rowH);
-    r.removeFromTop (10);
-    auto row2 = r;
-    const int colW = row1.getWidth() / 3;
-    threshold.setBounds (row1.removeFromLeft (colW));
-    hold.setBounds      (row1.removeFromLeft (colW));
-    focus.setBounds     (row1);
-    dynamics.setBounds  (row2.removeFromLeft (colW));
-    level.setBounds     (row2.removeFromLeft (colW));
-    offset.setBounds    (row2);
+    r.removeFromTop (14);
+    const int colW = r.getWidth() / 6;
+    for (auto* k : { &threshold, &hold, &focus, &dynamics, &level, &offset })
+        k->setBounds (r.removeFromLeft (colW));
 }
 
 void SlotPanel::paint (juce::Graphics& g)
@@ -162,13 +155,13 @@ void SlotPanel::paint (juce::Graphics& g)
     }
 
     // Title.
-    auto header = getLocalBounds().reduced (24, 10).removeFromTop (34);
+    auto header = getLocalBounds().reduced (24, 12).removeFromTop (34);
     g.setColour (text);
     g.setFont (sans (22.0f, true));
     g.drawText (slot == 0 ? "KICK" : "SNARE", header, juce::Justification::centredLeft, false);
     g.setColour (textDim);
     g.setFont (sans (11.0f));
-    g.drawText (slot == 0 ? "bombo" : "caja", header.withTrimmedLeft (slot == 0 ? 62 : 84),
+    g.drawText (juce::String::fromUTF8 ("tu bombo original + el bombo del sample"), header.withTrimmedLeft (62),
                 juce::Justification::centredLeft, false);
 
     RackLookAndFeel::drawLed (g, lampArea.toFloat(), lampGlow);
@@ -286,23 +279,20 @@ void WaveformDisplay::paint (juce::Graphics& g)
         g.setColour (orange);
         g.fillPath (tri);
 
-        g.setFont (sans (10.0f, true));
-        const juce::String tag = (c.hits & 1) && (c.hits & 2) ? "K S" : ((c.hits & 1) ? "K" : "S");
-        g.drawText (tag, juce::Rectangle<float> (x + 4.0f, screen.getY() + 10.0f, 24.0f, 12.0f), juce::Justification::centredLeft, false);
     }
     g.restoreState();
 
     // Legend.
-    auto legend = screen.reduced (10.0f, 6.0f).removeFromBottom (14.0f).removeFromRight (200.0f);
+    auto legend = screen.reduced (10.0f, 6.0f).removeFromBottom (14.0f).removeFromRight (250.0f);
     g.setColour (juce::Colour (0xff0b0c0d).withAlpha (0.85f));
     g.fillRoundedRectangle (legend.expanded (6.0f, 3.0f), 3.0f);
     g.setFont (sans (11.0f));
     g.setColour (waveColour);
     g.fillRect (legend.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 3.0f));
-    g.drawText ("  ORIGINAL", legend.removeFromLeft (80.0f), juce::Justification::centredLeft, false);
+    g.drawText ("  KICK ORIGINAL", legend.removeFromLeft (110.0f), juce::Justification::centredLeft, false);
     g.setColour (green);
     g.fillRect (legend.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 3.0f));
-    g.drawText ("  SAMPLE", legend, juce::Justification::centredLeft, false);
+    g.drawText ("  KICK SAMPLE", legend, juce::Justification::centredLeft, false);
 
     // Glass reflection.
     g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.06f), 0, screen.getY(),
@@ -312,7 +302,7 @@ void WaveformDisplay::paint (juce::Graphics& g)
 
 //==============================================================================
 FaseFielEditor::FaseFielEditor (FaseFielProcessor& p)
-    : AudioProcessorEditor (p), proc (p), display (p), kick (p, 0), snare (p, 1),
+    : AudioProcessorEditor (p), proc (p), display (p), kick (p, 0),
       mix    (p.apvts, "mix", "WET / DRY",
               "0 %: solo la pista original. 100 %: solo los samples. En medio: mezcla de los dos, siempre en fase."),
       output (p.apvts, "output", "SALIDA", "Volumen final del plugin.")
@@ -320,10 +310,9 @@ FaseFielEditor::FaseFielEditor (FaseFielProcessor& p)
     setLookAndFeel (&lnf);
     addAndMakeVisible (display);
     addAndMakeVisible (kick);
-    addAndMakeVisible (snare);
     addAndMakeVisible (mix);
     addAndMakeVisible (output);
-    setSize (920, 740);
+    setSize (920, 640);
     startTimerHz (30);
 }
 
@@ -336,17 +325,14 @@ void FaseFielEditor::timerCallback()
 {
     display.update();
     kick.refresh();
-    snare.refresh();
 }
 
 void FaseFielEditor::resized()
 {
-    const int y = 108;
-    kick.setBounds  (36, y, 330, 420);
-    snare.setBounds (378, y, 330, 420);
-    mix.setBounds    (724, y + 56, 156, 170);
-    output.setBounds (744, y + 262, 116, 125);
-    display.setBounds (36, 552, 848, 172);
+    kick.setBounds   (36, 110, 620, 280);
+    mix.setBounds    (676, 160, 108, 150);
+    output.setBounds (788, 178, 86, 120);
+    display.setBounds (36, 414, 848, 212);
 }
 
 void FaseFielEditor::paint (juce::Graphics& g)
@@ -365,7 +351,7 @@ void FaseFielEditor::paint (juce::Graphics& g)
     }
 
     // Three rack units separated by seams, with rack ears and screws.
-    const float seams[] = { 96.0f, 540.0f };
+    const float seams[] = { 96.0f, 400.0f };
     for (float sy : seams)
     {
         g.setColour (juce::Colours::black.withAlpha (0.6f));
@@ -373,9 +359,9 @@ void FaseFielEditor::paint (juce::Graphics& g)
         g.setColour (juce::Colours::white.withAlpha (0.1f));
         g.fillRect (0.0f, sy + 2.0f, b.getWidth(), 1.0f);
     }
-    for (float unitTop : { 0.0f, 98.0f, 542.0f })
+    for (float unitTop : { 0.0f, 98.0f, 402.0f })
     {
-        const float unitBottom = unitTop == 0.0f ? 96.0f : (unitTop == 98.0f ? 540.0f : b.getBottom());
+        const float unitBottom = unitTop == 0.0f ? 96.0f : (unitTop == 98.0f ? 400.0f : b.getBottom());
         for (float sx : { 14.0f, b.getRight() - 14.0f })
         {
             RackLookAndFeel::drawScrew (g, { sx, unitTop + 18.0f }, 5.0f);
@@ -407,7 +393,7 @@ void FaseFielEditor::paint (juce::Graphics& g)
     g.drawText ("FASE FIEL", juce::Rectangle<float> (98, 20, 300, 36), juce::Justification::centredLeft, false);
     g.setColour (textDim);
     g.setFont (sans (11.5f));
-    g.drawText (juce::String::fromUTF8 ("DRUM REPLACER  \xc2\xb7  SIEMPRE EN FASE  \xc2\xb7  arrastra tu sample sobre KICK o SNARE"),
+    g.drawText (juce::String::fromUTF8 ("DRUM REPLACER  \xc2\xb7  SIEMPRE EN FASE  \xc2\xb7  arrastra tu sample de bombo sobre el panel"),
                 juce::Rectangle<float> (100, 54, 520, 18), juce::Justification::centredLeft, false);
 
     const double sr = proc.getSampleRate() > 0 ? proc.getSampleRate() : 44100.0;
@@ -425,14 +411,13 @@ void FaseFielEditor::paint (juce::Graphics& g)
     g.drawText ("tu DAW la compensa", lat.translated (0, 38).withHeight (14), juce::Justification::centred, false);
 
     // Master faceplate.
-    const float y = 108.0f;
-    auto master = juce::Rectangle<float> (720, y, 164, 420);
+    auto master = juce::Rectangle<float> (666, 110, 218, 280);
     RackLookAndFeel::drawFaceplate (g, master);
     g.setColour (text);
     g.setFont (sans (18.0f, true));
-    g.drawText ("MEZCLA", master.withHeight (54.0f), juce::Justification::centred, false);
+    g.drawText ("MEZCLA", master.withHeight (50.0f), juce::Justification::centred, false);
     g.setColour (textDim);
     g.setFont (sans (10.0f, true));
-    g.drawText ("DRY", juce::Rectangle<float> (734, y + 192, 40, 14), juce::Justification::centredLeft, false);
-    g.drawText ("WET", juce::Rectangle<float> (830, y + 192, 40, 14), juce::Justification::centredRight, false);
+    g.drawText ("DRY", juce::Rectangle<float> (670, 270, 40, 14), juce::Justification::centredLeft, false);
+    g.drawText ("WET", juce::Rectangle<float> (750, 270, 40, 14), juce::Justification::centredRight, false);
 }

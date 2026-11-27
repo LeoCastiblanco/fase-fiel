@@ -8,13 +8,13 @@
 struct DisplayColumn
 {
     float dryMin = 0.0f, dryMax = 0.0f, wetMin = 0.0f, wetMax = 0.0f;
-    juce::uint8 hits = 0; // bit 1 = kick hit starts here, bit 2 = snare hit
+    juce::uint8 hits = 0; // bit 1 = a sample hit starts here
 };
 
 class FaseFielProcessor : public juce::AudioProcessor
 {
 public:
-    static constexpr int numSlots = 2; // 0 = kick, 1 = snare
+    static constexpr int numSlots = 1; // one lane: your kick + the sample kick
 
     FaseFielProcessor();
     ~FaseFielProcessor() override = default;

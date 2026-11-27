@@ -60,7 +60,6 @@ FaseFielProcessor::FaseFielProcessor()
     formatManager.registerBasicFormats();
 
     slots[0] = std::make_unique<DrumSlot> (DrumSlot::Kind::kick);
-    slots[1] = std::make_unique<DrumSlot> (DrumSlot::Kind::snare);
 
     for (int s = 0; s < numSlots; ++s)
     {

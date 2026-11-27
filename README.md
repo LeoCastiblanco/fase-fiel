@@ -1,6 +1,6 @@
 # Fase Fiel · Drum replacer vintage
 
-Plugin (VST3 y AU) que reemplaza o refuerza el **bombo (kick)** y la **caja (snare)** de una pista de batería con tus propios samples, **siempre en fase** con la grabación original.
+Plugin (VST3 y AU) que refuerza o reemplaza el **bombo (kick)** de tu pista con el sample de bombo que tú elijas, **siempre en fase** con el bombo original.
 
 ![Interfaz](docs/interfaz.png)
 
@@ -16,13 +16,13 @@ El plugin trabaja con una latencia fija de 35 ms que tu DAW compensa sola (no la
 
 | Control | Para qué sirve |
 | --- | --- |
-| **ON** | Activa o apaga el canal (kick o snare). |
-| **Luz ámbar** | Parpadea con cada golpe detectado. |
+| **ON** | Activa o apaga el reemplazo. |
+| **LED azul** | Parpadea con cada golpe detectado. |
 | **CARGAR** | Carga tu propio sample (WAV, AIFF, FLAC, MP3). También puedes **arrastrar el archivo** sobre el módulo. |
 | **INTERNO** | Vuelve al sonido interno. |
 | **UMBRAL** | Desde qué volumen se considera un golpe. Bájalo si se escapan golpes suaves, súbelo si se disparan golpes que no son. |
 | **RETRIGGER** | Tiempo mínimo entre golpes. Súbelo si salen golpes dobles. |
-| **FOCO** | Frecuencia que escucha el detector. En el kick ayuda a ignorar la caja y los platos; en la snare, a ignorar el bombo. |
+| **FOCO** | Frecuencia que escucha el detector. Ayuda a ignorar la caja y los platos. |
 | **DINÁMICA** | 0 %: todos los golpes iguales. 100 %: el sample sigue la fuerza del baterista. |
 | **NIVEL** | Volumen del sample. |
 | **OFFSET** | Ajuste fino a mano. Déjalo en 0 para fase perfecta. |
@@ -30,7 +30,9 @@ El plugin trabaja con una latencia fija de 35 ms que tu DAW compensa sola (no la
 | **WET / DRY** | 0 %: solo la pista original. 100 %: solo los samples. |
 | **SALIDA** | Volumen final. |
 
-**Consejo:** pon el plugin en la pista del micrófono de bombo (o de caja). Si lo pones en una pista con toda la batería, usa UMBRAL y FOCO para que solo detecte lo que quieres.
+**Pantalla:** abajo ves los últimos 3 segundos: tu bombo original en morado, el sample en verde y una línea verde donde entra cada golpe del sample.
+
+**Consejo:** pon el plugin en la pista del micrófono de bombo. Si lo pones en una pista con toda la batería, usa UMBRAL y FOCO para que solo detecte el bombo.
 
 ## Cómo conseguir el plugin
 

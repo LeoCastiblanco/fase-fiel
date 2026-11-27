@@ -103,7 +103,6 @@ namespace
         FaseFielProcessor p;
         p.setRateAndBufferSizeDetails (sr, 512);
         p.prepareToPlay (sr, 512);
-        setParam (p, "snare_enabled", 0.0f);
         // With snare bleed the threshold is set above the bleed, as you would in a session.
         setParam (p, "kick_threshold", withBleed ? -18.0f : -30.0f);
         setParam (p, "mix", 1.0f);
@@ -160,7 +159,6 @@ namespace
         FaseFielProcessor p;
         p.setRateAndBufferSizeDetails (sr, 256);
         p.prepareToPlay (sr, 256);
-        setParam (p, "snare_enabled", 0.0f);
         setParam (p, "kick_threshold", -30.0f);
         p.getSlot (0).enableHitLog (true);
 
@@ -228,7 +226,6 @@ namespace
         FaseFielProcessor p;
         p.setRateAndBufferSizeDetails (sr, 512);
         p.prepareToPlay (sr, 512);
-        setParam (p, "snare_enabled", 0.0f);
         setParam (p, "kick_dynamics", 0.0f);
         setParam (p, "kick_threshold", -30.0f);
         setParam (p, "mix", 1.0f);
@@ -271,9 +268,8 @@ namespace
         p.prepareToPlay (48000.0, 512);
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
 
-        // Play a drum track (kick + snare) so the waveform screen has something to show.
+        // Play a drum track (kick with some snare bleed) so the waveform screen has something to show.
         setParam (p, "kick_threshold", -18.0f);
-        setParam (p, "snare_threshold", -20.0f);
         auto kick = DefaultSamples::makeKick (48000.0);
         std::vector<TrueHit> truth;
         auto track = makeTrack (48000.0, kick, truth, true);

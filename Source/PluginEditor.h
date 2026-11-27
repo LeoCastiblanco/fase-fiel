@@ -88,7 +88,7 @@ private:
     RackLookAndFeel lnf;
     FaseFielProcessor& proc;
     WaveformDisplay display;
-    SlotPanel kick, snare;
+    SlotPanel kick;
     LabelledKnob mix, output;
     juce::TooltipWindow tooltips { this, 600 };
 
