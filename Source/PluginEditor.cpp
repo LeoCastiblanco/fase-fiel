@@ -263,7 +263,7 @@ void WaveformDisplay::paint (juce::Graphics& g)
 
     const auto waveColour = purple;
     const auto green     = juce::Colour (0xff3ee07a);
-    const auto markerBlue = juce::Colour (0xff9fd8ff); // light sky blue
+    const auto markerPink = juce::Colour (0xffff7fc8); // pink
 
     const int numCols = (int) history.size();
     const float colW = screen.getWidth() / (float) numCols;
@@ -300,11 +300,11 @@ void WaveformDisplay::paint (juce::Graphics& g)
         g.setColour (green);
         g.fillRect (x - 1.0f, screen.getY(), 2.0f, screen.getHeight());
 
-        // Blue arrows at the top and bottom, like a tape-edit mark.
+        // Pink arrows at the top and bottom, like a tape-edit mark.
         juce::Path tri;
         tri.addTriangle (x, screen.getY() + 10.0f, x - 6.0f, screen.getY() + 2.0f, x + 6.0f, screen.getY() + 2.0f);
         tri.addTriangle (x, screen.getBottom() - 10.0f, x - 6.0f, screen.getBottom() - 2.0f, x + 6.0f, screen.getBottom() - 2.0f);
-        g.setColour (markerBlue);
+        g.setColour (markerPink);
         g.fillPath (tri);
 
     }
