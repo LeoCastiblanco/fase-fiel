@@ -263,7 +263,7 @@ void WaveformDisplay::paint (juce::Graphics& g)
 
     const auto waveColour = purple;
     const auto green     = juce::Colour (0xff3ee07a);
-    const auto markerBlue = ledBlue;
+    const auto markerBlue = juce::Colour (0xff9fd8ff); // light sky blue
 
     const int numCols = (int) history.size();
     const float colW = screen.getWidth() / (float) numCols;
