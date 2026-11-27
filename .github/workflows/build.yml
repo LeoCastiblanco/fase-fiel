@@ -3,7 +3,6 @@ name: Build plugin
 on:
   push:
     branches: [ main ]
-    tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
 
@@ -79,9 +78,16 @@ jobs:
           name: PimpMySound-${{ matrix.name }}
           path: PimpMySound-${{ matrix.name }}.zip
 
+      # Every build of main refreshes one Release, so the newest plugin is always at
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/latest/download/PimpMySound-macOS.zip
       - name: Publish release download
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: descarga
+          target_commitish: ${{ github.sha }}
+          name: Pimp My Sound (ultima version)
+          body: |
+            Descarga el zip de tu sistema (Mac: PimpMySound-macOS.zip), abrelo y sigue LEEME.md.
+          make_latest: true
           files: PimpMySound-${{ matrix.name }}.zip
-          name: Pimp My Sound ${{ github.ref_name }}
