@@ -104,6 +104,7 @@ private:
     void timerCallback() override;
 
     RackLookAndFeel lnf;
+    juce::Image brandLogo;
     FaseFielProcessor& proc;
     WaveformDisplay display;
     SlotPanel kick;

@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "BinaryData.h"
 
 using namespace Theme;
 
@@ -466,6 +467,7 @@ FaseFielEditor::FaseFielEditor (FaseFielProcessor& p)
       output (p.apvts, "output", "SALIDA", "Volumen final del plugin.")
 {
     setLookAndFeel (&lnf);
+    brandLogo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
     addAndMakeVisible (display);
     addAndMakeVisible (kick);
     addAndMakeVisible (mix);
@@ -527,7 +529,7 @@ void FaseFielEditor::paint (juce::Graphics& g)
         }
     }
 
-    // Header: logo, name and latency readout.
+    // Header: logo, name and LEO's brand.
     auto logo = juce::Rectangle<float> (40, 26, 44, 44);
     g.setColour (juce::Colours::black.withAlpha (0.35f));
     g.fillEllipse (logo.translated (0, 1.5f));
@@ -554,19 +556,14 @@ void FaseFielEditor::paint (juce::Graphics& g)
     g.drawText (juce::String::fromUTF8 ("DRUM REPLACER  \xc2\xb7  SIEMPRE EN FASE  \xc2\xb7  arrastra tu sample sobre KICK SAMPLE"),
                 juce::Rectangle<float> (100, 54, 520, 18), juce::Justification::centredLeft, false);
 
-    const double sr = proc.getSampleRate() > 0 ? proc.getSampleRate() : 44100.0;
-    auto lat = juce::Rectangle<float> (b.getRight() - 196, 30, 120, 36);
-    g.setColour (juce::Colour (0xff0a0806));
-    g.fillRoundedRectangle (lat, 4.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.08f));
-    g.drawRoundedRectangle (lat, 4.0f, 1.0f);
-    g.setColour (lcdAmber);
-    g.setFont (mono (18.0f));
-    g.drawText (juce::String (proc.getLatencySamples() * 1000.0 / sr, 1) + " ms", lat, juce::Justification::centred, false);
-    g.setColour (text.withAlpha (0.75f));
-    g.setFont (sans (10.0f, true));
-    g.drawText ("LATENCIA", lat.translated (0, -18).withHeight (16), juce::Justification::centred, false);
-    g.drawText ("tu DAW la compensa", lat.translated (0, 38).withHeight (14), juce::Justification::centred, false);
+    // LEO's brand logo (LACH music), white on the rack metal.
+    if (brandLogo.isValid())
+    {
+        auto brand = juce::Rectangle<float> (b.getRight() - 226, 26, 160, 50);
+        g.setOpacity (0.95f);
+        g.drawImage (brandLogo, brand, juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize);
+        g.setOpacity (1.0f);
+    }
 
     // Master faceplate.
     auto master = juce::Rectangle<float> (666, 110, 218, 280);

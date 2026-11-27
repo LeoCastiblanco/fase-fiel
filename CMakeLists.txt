@@ -49,6 +49,9 @@ set(FASEFIEL_SOURCES
 
 target_sources(FaseFiel PRIVATE ${FASEFIEL_SOURCES})
 
+# Images shown in the interface (LEO's LACH music logo).
+juce_add_binary_data(FaseFielAssets SOURCES Resources/lach_logo.png)
+
 target_compile_definitions(FaseFiel PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -57,6 +60,7 @@ target_compile_definitions(FaseFiel PUBLIC
 
 target_link_libraries(FaseFiel
     PRIVATE
+        FaseFielAssets
         juce::juce_audio_utils
         juce::juce_audio_formats
     PUBLIC
@@ -74,6 +78,7 @@ if(FASEFIEL_BUILD_TESTS)
     target_compile_definitions(FaseFielTests PRIVATE
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 FASEFIEL_TESTS=1)
     target_link_libraries(FaseFielTests PRIVATE
+        FaseFielAssets
         juce::juce_audio_utils juce::juce_audio_formats
         juce::juce_recommended_config_flags)
 endif()
