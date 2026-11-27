@@ -44,7 +44,7 @@ SlotPanel::SlotPanel (FaseFielProcessor& p, int s)
                  s == 0 ? "Frecuencia que escucha el detector (graves del bombo). Ayuda a ignorar la caja y los platos."
                         : "Frecuencia que escucha el detector (cuerpo de la caja). Ayuda a ignorar el bombo y los platos."),
       dynamics  (p.apvts, FaseFielProcessor::slotPrefix (s) + "dynamics", juce::String::fromUTF8 ("DIN\xc3\x81MICA"),
-                 "0 %: todos los golpes suenan igual. 100 %: el sample sigue la fuerza del baterista."),
+                 "100 %: cada golpe del sample suena tan fuerte como tu golpe original (los suaves suaves, los crescendos se notan). 0 %: todos los golpes suenan igual."),
       level     (p.apvts, FaseFielProcessor::slotPrefix (s) + "level", "NIVEL", "Volumen del sample."),
       offset    (p.apvts, FaseFielProcessor::slotPrefix (s) + "offset", "OFFSET",
                  "Ajuste fino a mano despues de la alineacion automatica. Dejalo en 0 para fase perfecta.")
@@ -217,10 +217,82 @@ WaveformDisplay::WaveformDisplay (FaseFielProcessor& p)
       incoming (8192)
 {
     setOpaque (false);
+    thresholdParam = proc.apvts.getParameter (FaseFielProcessor::slotPrefix (0) + "threshold");
+    setTooltip ("UMBRAL: arrastra la linea naranja hacia arriba o abajo. Solo los golpes cuya linea blanca "
+                "pasa por encima de ella disparan el sample. Bajala para que agarre las ghost notes, "
+                "subela para ignorarlas. Doble clic: valor inicial.");
+}
+
+float WaveformDisplay::levelOf (float v) noexcept
+{
+    const float db = juce::Decibels::gainToDecibels (std::abs (v), floorDb);
+    const float l = (db - floorDb) / -floorDb;
+    return v < 0.0f ? -l : l;
+}
+
+juce::Rectangle<float> WaveformDisplay::screenArea() const { return getLocalBounds().toFloat().reduced (7.0f); }
+
+float WaveformDisplay::thresholdDb() const
+{
+    return thresholdParam != nullptr ? thresholdParam->convertFrom0to1 (thresholdParam->getValue()) : -24.0f;
+}
+
+float WaveformDisplay::dbAtY (float y) const
+{
+    const auto screen = screenArea();
+    const float halfH = screen.getHeight() * 0.46f;
+    const float l = juce::jlimit (0.0f, 1.0f, std::abs (screen.getCentreY() - y) / halfH);
+    return floorDb + l * -floorDb;
+}
+
+void WaveformDisplay::setThresholdFromY (float y)
+{
+    if (thresholdParam != nullptr)
+        thresholdParam->setValueNotifyingHost (thresholdParam->convertTo0to1 (dbAtY (y)));
+    repaint();
+}
+
+void WaveformDisplay::mouseMove (const juce::MouseEvent&)
+{
+    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+}
+
+void WaveformDisplay::mouseDown (const juce::MouseEvent& e)
+{
+    if (thresholdParam == nullptr) return;
+    dragging = true;
+    thresholdParam->beginChangeGesture();
+    setThresholdFromY (e.position.y);
+}
+
+void WaveformDisplay::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging) setThresholdFromY (e.position.y);
+}
+
+void WaveformDisplay::mouseUp (const juce::MouseEvent&)
+{
+    if (dragging && thresholdParam != nullptr) thresholdParam->endChangeGesture();
+    dragging = false;
+}
+
+void WaveformDisplay::mouseDoubleClick (const juce::MouseEvent&)
+{
+    if (thresholdParam == nullptr) return;
+    thresholdParam->beginChangeGesture();
+    thresholdParam->setValueNotifyingHost (thresholdParam->getDefaultValue());
+    thresholdParam->endChangeGesture();
+    repaint();
 }
 
 void WaveformDisplay::update()
 {
+    if (const float thr = thresholdDb(); ! juce::exactlyEqual (thr, shownThreshold))
+    {
+        shownThreshold = thr;
+        repaint(); // the knob moved: move the line even when no audio is playing
+    }
+
     const int n = proc.popDisplayColumns (incoming.data(), (int) incoming.size());
     if (n == 0)
         return;
@@ -253,13 +325,28 @@ void WaveformDisplay::paint (juce::Graphics& g)
     const float halfH = screen.getHeight() * 0.46f;
     auto yOf = [&] (float v)
     {
-        return midY - juce::jlimit (-1.0f, 1.0f, v) * halfH;
+        return midY - juce::jlimit (-1.0f, 1.0f, levelOf (v)) * halfH;
+    };
+    auto yOfDb = [&] (float db, float side)
+    {
+        return midY - side * juce::jlimit (0.0f, 1.0f, (db - floorDb) / -floorDb) * halfH;
     };
 
-    // Guide lines.
-    g.setColour (juce::Colours::white.withAlpha (0.18f));
-    g.drawHorizontalLine ((int) (midY - halfH * 0.5f), screen.getX(), screen.getRight());
-    g.drawHorizontalLine ((int) (midY + halfH * 0.5f), screen.getX(), screen.getRight());
+    // Guide lines every 20 dB.
+    g.setFont (sans (9.5f));
+    for (float db : { -40.0f, -20.0f })
+        for (float side : { 1.0f, -1.0f })
+        {
+            const float y = yOfDb (db, side);
+            g.setColour (juce::Colours::white.withAlpha (0.12f));
+            g.drawHorizontalLine ((int) y, screen.getX(), screen.getRight());
+            if (side > 0.0f)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.35f));
+                g.drawText (juce::String ((int) db) + " dB", juce::Rectangle<float> (screen.getRight() - 46.0f, y - 12.0f, 42.0f, 11.0f),
+                            juce::Justification::centredRight, false);
+            }
+        }
 
     const auto waveColour = purple;
     const auto green     = juce::Colour (0xff3ee07a);
@@ -287,6 +374,35 @@ void WaveformDisplay::paint (juce::Graphics& g)
         }
     }
 
+    // Threshold: hits whose detector line stays inside the shaded band are ignored.
+    const float thrDb = thresholdDb();
+    const float thrTop = yOfDb (thrDb, 1.0f), thrBottom = yOfDb (thrDb, -1.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.fillRect (screen.getX(), thrTop, screen.getWidth(), thrBottom - thrTop);
+
+    // What the detector hears (after FOCO), drawn as a thin white outline.
+    {
+        juce::Path top, bottom;
+        for (int i = 0; i < numCols; ++i)
+        {
+            const auto& c = history[(size_t) ((writePos + i) % numCols)];
+            const float x = screen.getX() + ((float) i + 0.5f) * colW;
+            const float db = juce::Decibels::gainToDecibels (c.detector, floorDb);
+            if (i == 0) { top.startNewSubPath (x, yOfDb (db, 1.0f)); bottom.startNewSubPath (x, yOfDb (db, -1.0f)); }
+            else        { top.lineTo (x, yOfDb (db, 1.0f));          bottom.lineTo (x, yOfDb (db, -1.0f)); }
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.6f));
+        g.strokePath (top, juce::PathStrokeType (1.2f));
+        g.strokePath (bottom, juce::PathStrokeType (1.2f));
+    }
+
+    const auto thrColour = juce::Colour (0xffff9a3c);
+    for (float y : { thrTop, thrBottom })
+    {
+        g.setColour (thrColour.withAlpha (dragging ? 1.0f : 0.85f));
+        g.fillRect (screen.getX(), y - (dragging ? 1.0f : 0.75f), screen.getWidth(), dragging ? 2.0f : 1.5f);
+    }
+
     // Hit markers.
     for (int i = 0; i < numCols; ++i)
     {
@@ -310,8 +426,19 @@ void WaveformDisplay::paint (juce::Graphics& g)
     }
     g.restoreState();
 
+    // Threshold handle with its value, on the left of the upper line.
+    {
+        auto tag = juce::Rectangle<float> (screen.getX() + 8.0f, thrTop - 9.0f, 112.0f, 18.0f);
+        g.setColour (thrColour);
+        g.fillRoundedRectangle (tag, 4.0f);
+        g.setColour (juce::Colour (0xff1a1205));
+        g.setFont (sans (11.0f, true));
+        g.drawText ("UMBRAL " + juce::String (thrDb, 1) + " dB", tag,
+                    juce::Justification::centred, false);
+    }
+
     // Legend.
-    auto legend = screen.reduced (10.0f, 6.0f).removeFromBottom (14.0f).removeFromRight (250.0f);
+    auto legend = screen.reduced (10.0f, 6.0f).removeFromBottom (14.0f).removeFromRight (340.0f);
     g.setColour (juce::Colour (0xff0b0c0d).withAlpha (0.85f));
     g.fillRoundedRectangle (legend.expanded (6.0f, 3.0f), 3.0f);
     g.setFont (sans (11.0f));
@@ -320,7 +447,10 @@ void WaveformDisplay::paint (juce::Graphics& g)
     g.drawText ("  KICK ORIGINAL", legend.removeFromLeft (110.0f), juce::Justification::centredLeft, false);
     g.setColour (green);
     g.fillRect (legend.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 3.0f));
-    g.drawText ("  KICK SAMPLE", legend, juce::Justification::centredLeft, false);
+    g.drawText ("  KICK SAMPLE", legend.removeFromLeft (100.0f), juce::Justification::centredLeft, false);
+    g.setColour (juce::Colours::white.withAlpha (0.8f));
+    g.fillRect (legend.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 2.0f));
+    g.drawText ("  DETECTOR", legend, juce::Justification::centredLeft, false);
 
     // Glass reflection.
     g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.06f), 0, screen.getY(),

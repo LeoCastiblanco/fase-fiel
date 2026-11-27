@@ -176,7 +176,7 @@ float DrumSlot::filterSample (float x) noexcept
 
 //==============================================================================
 void DrumSlot::process (const float* monoIn, float* outL, float* outR, int numSamples, juce::int64 blockStart,
-                        juce::uint8* hitMarks, juce::uint8 markBit) noexcept
+                        juce::uint8* hitMarks, juce::uint8 markBit, float* detectorOut) noexcept
 {
     updateFilters();
 
@@ -236,6 +236,8 @@ void DrumSlot::process (const float* monoIn, float* outL, float* outR, int numSa
 
         const float past = envRing[(size_t) ((t - riseWindow) & envMask)];
         envRing[(size_t) (t & envMask)] = envelope;
+        if (detectorOut != nullptr)
+            detectorOut[i] = juce::jmax (detectorOut[i], envelope);
 
         // 2. Detection: a hit is a fast rise of the envelope (+3.5 dB within a few ms)
         //    that goes above the threshold, at least 'hold' after the previous hit.
@@ -305,6 +307,7 @@ void DrumSlot::analyse (juce::int64 detectTime, juce::int64 now, const juce::Aud
 
     // --- Prepare the filtered attack of the replacement sample.
     double attackEnergy = 0.0;
+    float samplePeak = 0.0f;
     if (smp != nullptr)
     {
         for (auto& af : analysisFilters) af.reset();
@@ -317,6 +320,7 @@ void DrumSlot::analyse (juce::int64 detectTime, juce::int64 now, const juce::Aud
             const float y = analysisFilters[1].process (analysisFilters[0].process (x));
             scratchAttack[(size_t) k] = y;
             attackEnergy += (double) y * y;
+            samplePeak = juce::jmax (samplePeak, std::abs (y));
         }
     }
 
@@ -409,14 +413,19 @@ void DrumSlot::analyse (juce::int64 detectTime, juce::int64 now, const juce::Aud
         fittedAmp = (float) (d / attackEnergy);
     }
 
-    // --- Velocity from the original hit's strength.
+    // --- Dynamics: compare the original hit's attack with the sample's attack, both seen
+    //     through the same filter (and with earlier tails removed from the original).
+    //     At 100 % the sample comes out exactly as loud as each original hit, so soft
+    //     hits stay soft and crescendos stay crescendos. Lower values pull every hit
+    //     toward the sample's full level.
     float peak = 0.0f;
     for (int k = 0; k < matchLength; ++k)
         peak = juce::jmax (peak, std::abs (at ((juce::int64) std::floor (bestPos) + k)));
 
-    const float aboveThr = juce::Decibels::gainToDecibels (peak, -100.0f) - settings.thresholdDb;
-    const float vel = 0.2f + 0.8f * juce::jlimit (0.0f, 1.0f, aboveThr / 30.0f);
-    const float dynGain = (1.0f - settings.dynamics) + settings.dynamics * vel;
+    const float relDb = samplePeak > 1.0e-6f
+                          ? juce::jlimit (-60.0f, 12.0f, juce::Decibels::gainToDecibels (peak / samplePeak, -100.0f))
+                          : 0.0f;
+    const float dynGain = juce::Decibels::decibelsToGain (settings.dynamics * relDb);
     const float gain = (float) polarity * dynGain * juce::Decibels::decibelsToGain (settings.levelDb);
 
     // --- Schedule the sample: input time p is heard at output time p + latency.

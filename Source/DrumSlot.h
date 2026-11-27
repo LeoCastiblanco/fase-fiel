@@ -35,7 +35,7 @@ struct SlotSettings
     float thresholdDb  = -24.0f;  // detection threshold on the focused signal
     float holdMs       = 60.0f;   // minimum time between two hits
     float focusHz      = 100.0f;  // detection filter frequency
-    float dynamics     = 0.7f;    // 0 = every hit equal, 1 = follow the playing
+    float dynamics     = 1.0f;    // 0 = every hit equal, 1 = each hit as loud as the original
     float levelDb      = 0.0f;    // sample level
     float offsetMs     = 0.0f;    // manual fine shift after automatic alignment
     bool  autoPolarity = true;    // flip the sample if it is upside down vs. the original
@@ -75,9 +75,11 @@ public:
 
     /** Audio thread: analyse monoIn and ADD the replacement to outL/outR.
         'blockStart' is the running sample counter of the first sample.
-        If hitMarks is given, markBit is set at every sample where a replacement hit starts sounding. */
+        If hitMarks is given, markBit is set at every sample where a replacement hit starts sounding.
+        If detectorOut is given, it receives (max with what's there) the level the detector compares
+        with the threshold, for the waveform screen. */
     void process (const float* monoIn, float* outL, float* outR, int numSamples, juce::int64 blockStart,
-                  juce::uint8* hitMarks = nullptr, juce::uint8 markBit = 1) noexcept;
+                  juce::uint8* hitMarks = nullptr, juce::uint8 markBit = 1, float* detectorOut = nullptr) noexcept;
 
     /** True once after every detected hit (for the LED in the interface). */
     bool consumeHitFlag() noexcept { return hitFlag.exchange (false); }

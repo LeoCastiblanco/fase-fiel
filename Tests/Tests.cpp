@@ -260,6 +260,67 @@ namespace
         check (nullDb < -30.0, "wet minus dry residual " + juce::String (nullDb, 1) + " dB (lower is more in phase)");
     }
 
+    /** Loud hits, ghost notes and a crescendo. At DINAMICA 100 % every replaced hit must be as
+        loud as the original; UMBRAL decides whether the ghost notes are caught. */
+    void dynamicsAndGhostTest (double sr)
+    {
+        std::cout << "\nDynamics + ghost notes test @ " << sr << " Hz" << std::endl;
+        auto kick = DefaultSamples::makeKick (sr);
+
+        juce::AudioBuffer<float> track (2, (int) (sr * 8));
+        track.clear();
+        std::vector<TrueHit> loud, ghosts;
+        double pos = 0.3 * sr;
+        for (int i = 0; i < 12; ++i, pos += 0.5 * sr)       // crescendo, -26 dB up to 0 dB, with ghosts between
+        {
+            loud.push_back ({ pos + 0.37, juce::Decibels::decibelsToGain (-26.0f + 26.0f * (float) i / 11.0f), 1 });
+            if (i % 2 == 1)
+                ghosts.push_back ({ pos + 0.25 * sr + 0.61, juce::Decibels::decibelsToGain (-38.0f), 1 });
+        }
+        auto place = [&] (const TrueHit& h)
+        {
+            for (int n = (int) h.pos; n < juce::jmin (track.getNumSamples(), (int) h.pos + kick.getNumSamples() + 2); ++n)
+                for (int c = 0; c < 2; ++c)
+                    track.addSample (c, n, h.gain * readInterp (kick, n - h.pos));
+        };
+        for (auto& h : loud) place (h);
+        for (auto& h : ghosts) place (h);
+
+        auto run = [&] (float thresholdDb)
+        {
+            FaseFielProcessor p;
+            p.setRateAndBufferSizeDetails (sr, 512);
+            p.prepareToPlay (sr, 512);
+            setParam (p, "kick_threshold", thresholdDb);
+            setParam (p, "mix", 1.0f);
+            p.getSlot (0).enableHitLog (true);
+            auto audio = track;
+            runBlocks (p, audio, 512);
+            return p.getSlot (0).takeHitLog();
+        };
+
+        // Threshold above the ghosts, below the softest loud hit: only the loud hits.
+        const auto high = run (-34.0f);
+        check (high.size() == loud.size(), "UMBRAL -34 dB: " + juce::String ((int) high.size()) + " hits, expected "
+                                              + juce::String ((int) loud.size()) + " (ghost notes ignored)");
+        double worst = 0.0;
+        for (auto& h : loud)
+            if (auto* d = nearestHit (high, h.pos))
+                worst = juce::jmax (worst, (double) std::abs (juce::Decibels::gainToDecibels (std::abs (d->gain))
+                                                              - juce::Decibels::gainToDecibels (h.gain)));
+        check (worst < 1.0, "sample follows the crescendo, worst level error " + juce::String (worst, 2) + " dB");
+
+        // Threshold under the ghosts: they are caught too, and stay soft.
+        const auto low = run (-48.0f);
+        check (low.size() == loud.size() + ghosts.size(), "UMBRAL -48 dB: " + juce::String ((int) low.size()) + " hits, expected "
+                                                              + juce::String ((int) (loud.size() + ghosts.size())) + " (ghost notes caught)");
+        double worstGhost = 0.0;
+        for (auto& h : ghosts)
+            if (auto* d = nearestHit (low, h.pos))
+                worstGhost = juce::jmax (worstGhost, (double) std::abs (juce::Decibels::gainToDecibels (std::abs (d->gain)) + 38.0f));
+        check (worstGhost < 2.0, "ghost notes stay soft, worst level error " + juce::String (worstGhost, 2) + " dB");
+    }
+
     void snapshot (const juce::File& file)
     {
         std::cout << "\nRendering interface to " << file.getFullPathName() << std::endl;
@@ -296,6 +357,7 @@ int main (int argc, char** argv)
     dryNullTest (48000.0);
     wetMatchesDryTest (48000.0);
     wetMatchesDryTest (44100.0);
+    dynamicsAndGhostTest (48000.0);
 
     if (argc > 1)
         snapshot (juce::File (juce::String (argv[1])));

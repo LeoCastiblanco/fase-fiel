@@ -9,6 +9,7 @@ struct DisplayColumn
 {
     float dryMin = 0.0f, dryMax = 0.0f, wetMin = 0.0f, wetMax = 0.0f;
     juce::uint8 hits = 0; // bit 1 = a sample hit starts here
+    float detector = 0.0f; // the level the detector compares with UMBRAL
 };
 
 class FaseFielProcessor : public juce::AudioProcessor
@@ -94,11 +95,12 @@ private:
     juce::SmoothedValue<float> mixSmooth, outSmooth;
 
     std::vector<juce::uint8> hitMarks;
+    std::vector<float> detector, detectorDelay; // delayed like the original so it lines up on screen
     std::array<DisplayColumn, 8192> displayBuffer;
     juce::AbstractFifo displayFifo { 8192 };
     DisplayColumn currentColumn;
     int columnLength = 1, columnFill = 0;
-    void pushDisplay (float dry, float wet, juce::uint8 hits) noexcept;
+    void pushDisplay (float dry, float wet, juce::uint8 hits, float det) noexcept;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FaseFielProcessor)
 };

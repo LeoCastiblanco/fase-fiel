@@ -56,17 +56,35 @@ private:
 //==============================================================================
 /** Screen with the original (light blue), the replacement (green) and a green
     marker where every replacement hit starts, so you can see they line up. */
-class WaveformDisplay : public juce::Component
+class WaveformDisplay : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit WaveformDisplay (FaseFielProcessor& p);
     void update();  // called by the editor's timer
     void paint (juce::Graphics&) override;
 
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+
+    /** The screen draws levels in dB: 0 at the centre line (-60 dB) to 1 at the edge (0 dB). */
+    static constexpr float floorDb = -60.0f;
+    static float levelOf (float v) noexcept;
+
 private:
+    juce::Rectangle<float> screenArea() const;
+    float thresholdDb() const;
+    float dbAtY (float y) const;
+    void setThresholdFromY (float y);
+
     FaseFielProcessor& proc;
+    juce::RangedAudioParameter* thresholdParam = nullptr;
     std::vector<DisplayColumn> history, incoming;
     int writePos = 0;
+    float shownThreshold = 1.0f;
+    bool dragging = false;
 };
 
 //==============================================================================

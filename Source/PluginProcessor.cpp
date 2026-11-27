@@ -36,7 +36,7 @@ APVTS::ParameterLayout FaseFielProcessor::createLayout()
                              : NormalisableRange<float> (100.0f, 2000.0f, 1.0f, 0.4f),
                         kick ? 100.0f : 220.0f, withUnit ("Hz", 0)));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "dynamics", 1 }, name + "Dynamics",
-                        NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.7f, pct));
+                        NormalisableRange<float> (0.0f, 1.0f, 0.01f), 1.0f, pct));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "level", 1 }, name + "Level",
                         NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f, withUnit ("dB", 1)));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "offset", 1 }, name + "Offset",
@@ -109,6 +109,8 @@ void FaseFielProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     wetBuffer.setSize (2, samplesPerBlock);
     mono.assign ((size_t) samplesPerBlock, 0.0f);
     hitMarks.assign ((size_t) samplesPerBlock, 0);
+    detector.assign ((size_t) samplesPerBlock, 0.0f);
+    detectorDelay.assign ((size_t) juce::jmax (1, latency), 0.0f);
     columnLength = juce::jmax (1, juce::roundToInt (sampleRate * displaySeconds / displayColumns));
     columnFill = 0;
     currentColumn = {};
@@ -133,6 +135,7 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     {
         mono.resize ((size_t) n);
         hitMarks.resize ((size_t) n);
+        detector.resize ((size_t) n);
         wetBuffer.setSize (2, n, false, false, true);
     }
 
@@ -147,6 +150,7 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // Replacement drums.
     wetBuffer.clear (0, n);
     std::fill (hitMarks.begin(), hitMarks.begin() + n, (juce::uint8) 0);
+    std::fill (detector.begin(), detector.begin() + n, 0.0f);
     for (int s = 0; s < numSlots; ++s)
     {
         const auto& sp = slotParams[(size_t) s];
@@ -161,7 +165,7 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         st.autoPolarity = sp.polarity->load() > 0.5f;
         slots[(size_t) s]->setSettings (st);
         slots[(size_t) s]->process (mono.data(), wetBuffer.getWritePointer (0), wetBuffer.getWritePointer (1), n, sampleCounter,
-                                       hitMarks.data(), (juce::uint8) (1 << s));
+                                       hitMarks.data(), (juce::uint8) (1 << s), detector.data());
     }
     sampleCounter += n;
 
@@ -186,7 +190,9 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             dryMono += dry;
             wetMono += wet;
         }
-        pushDisplay (dryMono / (float) chans, wetMono / (float) chans, hitMarks[(size_t) i]);
+        const float det = detectorDelay[(size_t) dryWritePos];
+        detectorDelay[(size_t) dryWritePos] = detector[(size_t) i];
+        pushDisplay (dryMono / (float) chans, wetMono / (float) chans, hitMarks[(size_t) i], det);
         if (++dryWritePos >= delayLen) dryWritePos = 0;
     }
 
@@ -194,7 +200,7 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         buffer.clear (c, 0, n);
 }
 
-void FaseFielProcessor::pushDisplay (float dry, float wet, juce::uint8 hits) noexcept
+void FaseFielProcessor::pushDisplay (float dry, float wet, juce::uint8 hits, float det) noexcept
 {
     auto& col = currentColumn;
     if (columnFill == 0)
@@ -202,7 +208,9 @@ void FaseFielProcessor::pushDisplay (float dry, float wet, juce::uint8 hits) noe
         col.dryMin = col.dryMax = dry;
         col.wetMin = col.wetMax = wet;
         col.hits = 0;
+        col.detector = 0.0f;
     }
+    col.detector = juce::jmax (col.detector, det);
     col.dryMin = juce::jmin (col.dryMin, dry); col.dryMax = juce::jmax (col.dryMax, dry);
     col.wetMin = juce::jmin (col.wetMin, wet); col.wetMax = juce::jmax (col.wetMax, wet);
     col.hits |= hits;
