@@ -68,7 +68,12 @@ jobs:
           fi
           cp README.md PimpMySound/LEEME.md
           case "${{ runner.os }}" in
-            macOS)   ditto -c -k --keepParent PimpMySound "PimpMySound-macOS.zip" ;;
+            macOS)
+              # Re-sign (ad-hoc) after copying so macOS accepts the bundle as one valid unit.
+              for b in PimpMySound/*.vst3 PimpMySound/*.component; do
+                [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
+              done
+              ditto -c -k --keepParent PimpMySound "PimpMySound-macOS.zip" ;;
             Windows) powershell -Command "Compress-Archive -Path PimpMySound -DestinationPath PimpMySound-Windows.zip" ;;
             *)       zip -qr "PimpMySound-Linux.zip" PimpMySound ;;
           esac
