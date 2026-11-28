@@ -24,9 +24,6 @@ jobs:
           - name: macOS
             os: macos-latest
             cmake_extra: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-          - name: Windows
-            os: windows-latest
-            cmake_extra: ""
           - name: Linux
             os: ubuntu-24.04
             cmake_extra: ""
@@ -48,7 +45,15 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_extra }}
 
       - name: Build
-        run: cmake --build build --config Release --parallel 4
+        shell: bash
+        run: |
+          # Linux only builds and runs the tests (LEO uses the Mac plugin; the dot in
+          # "P.I" breaks JUCE's Linux .so step).
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            cmake --build build --config Release --parallel 4 --target PIAnalisisTests
+          else
+            cmake --build build --config Release --parallel 4
+          fi
 
       - name: Run tests
         shell: bash
@@ -62,6 +67,7 @@ jobs:
           fi
 
       - name: Package
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           mkdir -p LACHPIAnalisis
@@ -82,6 +88,7 @@ jobs:
           esac
 
       - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
         with:
           name: LACHPIAnalisis-${{ matrix.name }}
           path: analisis/LACHPIAnalisis-${{ matrix.name }}.zip
@@ -95,7 +102,7 @@ jobs:
       # Every push refreshes one Release, so the newest build is always at
       # https://github.com/LeoCastiblanco/fase-fiel/releases/download/analisis-descarga/LACHPIAnalisis-macOS.zip
       - name: Publish release download
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        if: runner.os == 'macOS' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: analisis-descarga
