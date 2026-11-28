@@ -1,0 +1,107 @@
+name: Build LACH P.I Analisis
+
+on:
+  push:
+    branches: [ main, 'claude/**' ]
+    paths: [ 'analisis/**', '.github/workflows/analisis.yml' ]
+  pull_request:
+    paths: [ 'analisis/**', '.github/workflows/analisis.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # lets the build publish the download
+
+defaults:
+  run:
+    working-directory: analisis
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            cmake_extra: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          - name: Windows
+            os: windows-latest
+            cmake_extra: ""
+          - name: Linux
+            os: ubuntu-24.04
+            cmake_extra: ""
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_extra }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Run tests
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a ./build/PIAnalisisTests_artefacts/Release/PIAnalisisTests interfaz.png
+          elif [ -f build/PIAnalisisTests_artefacts/Release/PIAnalisisTests.exe ]; then
+            build/PIAnalisisTests_artefacts/Release/PIAnalisisTests.exe
+          else
+            build/PIAnalisisTests_artefacts/Release/PIAnalisisTests
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p LACHPIAnalisis
+          cp -R "build/PIAnalisis_artefacts/Release/VST3/LACH P.I Analisis.vst3" LACHPIAnalisis/
+          if [ -d "build/PIAnalisis_artefacts/Release/AU/LACH P.I Analisis.component" ]; then
+            cp -R "build/PIAnalisis_artefacts/Release/AU/LACH P.I Analisis.component" LACHPIAnalisis/
+          fi
+          cp README.md LACHPIAnalisis/LEEME.md
+          case "${{ runner.os }}" in
+            macOS)
+              # Sign (ad-hoc) after everything is inside the bundle, so macOS and Ableton accept it.
+              for b in LACHPIAnalisis/*.vst3 LACHPIAnalisis/*.component; do
+                [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
+              done
+              ditto -c -k --keepParent LACHPIAnalisis "LACHPIAnalisis-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path LACHPIAnalisis -DestinationPath LACHPIAnalisis-Windows.zip" ;;
+            *)       zip -qr "LACHPIAnalisis-Linux.zip" LACHPIAnalisis ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LACHPIAnalisis-${{ matrix.name }}
+          path: analisis/LACHPIAnalisis-${{ matrix.name }}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: interfaz
+          path: analisis/interfaz*.png
+
+      # Every push refreshes one Release, so the newest build is always at
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/analisis-descarga/LACHPIAnalisis-macOS.zip
+      - name: Publish release download
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: analisis-descarga
+          target_commitish: ${{ github.sha }}
+          name: LACH P.I Analisis (ultima version)
+          body: |
+            Descarga el zip de tu sistema (Mac: LACHPIAnalisis-macOS.zip), abrelo y sigue LEEME.md.
+          make_latest: false
+          files: analisis/LACHPIAnalisis-${{ matrix.name }}.zip
