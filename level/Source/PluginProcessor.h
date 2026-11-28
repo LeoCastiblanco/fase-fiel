@@ -4,7 +4,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "LevelEngine.h"
 
-/** Pimp My Level: levels a vocal like riding the fader by hand.
+/** LACH Level: levels a vocal like riding the fader by hand.
 
     Ableton can't hand a plugin its clips, so it works by capture: press CAPTURAR, play the
     song, stop. The plugin listens to the whole take, finds the breaths, and draws one smooth

@@ -2,7 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-/** The look of Pimp My Level: a dark graphite mixing console with warm amber VU light.
+/** The look of LACH Level: a dark graphite mixing console with warm amber VU light.
     (Kept apart from the purple rack, the blue HUD and the sunburst wood of the other plugins.) */
 namespace Console
 {

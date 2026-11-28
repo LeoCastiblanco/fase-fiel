@@ -1,4 +1,4 @@
-name: Build Pimp My Level
+name: Build LACH Level
 
 on:
   push:
@@ -64,27 +64,27 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          mkdir -p PimpMyLevel
-          cp -R "build/PimpMyLevel_artefacts/Release/VST3/Pimp My Level.vst3" PimpMyLevel/
-          if [ -d "build/PimpMyLevel_artefacts/Release/AU/Pimp My Level.component" ]; then
-            cp -R "build/PimpMyLevel_artefacts/Release/AU/Pimp My Level.component" PimpMyLevel/
+          mkdir -p LACHLevel
+          cp -R "build/PimpMyLevel_artefacts/Release/VST3/LACH Level.vst3" LACHLevel/
+          if [ -d "build/PimpMyLevel_artefacts/Release/AU/LACH Level.component" ]; then
+            cp -R "build/PimpMyLevel_artefacts/Release/AU/LACH Level.component" LACHLevel/
           fi
-          cp README.md PimpMyLevel/LEEME.md
+          cp README.md LACHLevel/LEEME.md
           case "${{ runner.os }}" in
             macOS)
               # Sign (ad-hoc) after everything is inside the bundle, so macOS and Ableton accept it.
-              for b in PimpMyLevel/*.vst3 PimpMyLevel/*.component; do
+              for b in LACHLevel/*.vst3 LACHLevel/*.component; do
                 [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
               done
-              ditto -c -k --keepParent PimpMyLevel "PimpMyLevel-macOS.zip" ;;
-            Windows) powershell -Command "Compress-Archive -Path PimpMyLevel -DestinationPath PimpMyLevel-Windows.zip" ;;
-            *)       zip -qr "PimpMyLevel-Linux.zip" PimpMyLevel ;;
+              ditto -c -k --keepParent LACHLevel "LACHLevel-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path LACHLevel -DestinationPath LACHLevel-Windows.zip" ;;
+            *)       zip -qr "LACHLevel-Linux.zip" LACHLevel ;;
           esac
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PimpMyLevel-${{ matrix.name }}
-          path: level/PimpMyLevel-${{ matrix.name }}.zip
+          name: LACHLevel-${{ matrix.name }}
+          path: level/LACHLevel-${{ matrix.name }}.zip
 
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
@@ -93,15 +93,15 @@ jobs:
           path: level/interfaz*.png
 
       # Every push refreshes one Release, so the newest build is always at
-      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/level-descarga/PimpMyLevel-macOS.zip
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/level-descarga/LACHLevel-macOS.zip
       - name: Publish release download
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: level-descarga
           target_commitish: ${{ github.sha }}
-          name: Pimp My Level (ultima version)
+          name: LACH Level (ultima version)
           body: |
-            Descarga el zip de tu sistema (Mac: PimpMyLevel-macOS.zip), abrelo y sigue LEEME.md.
+            Descarga el zip de tu sistema (Mac: LACHLevel-macOS.zip), abrelo y sigue LEEME.md.
           make_latest: false
-          files: level/PimpMyLevel-${{ matrix.name }}.zip
+          files: level/LACHLevel-${{ matrix.name }}.zip

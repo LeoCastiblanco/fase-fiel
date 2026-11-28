@@ -584,12 +584,12 @@ int LevelProcessor::copyLivePeaks (std::vector<std::uint8_t>& dest) const
 
 juce::File LevelProcessor::dataFolder()
 {
-    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Pimp My Level");
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LACH Level");
 }
 
 juce::File LevelProcessor::getExportFile() const
 {
-    return dataFolder().getChildFile ("Pimp My Level " + captureId + " nivelada.wav");
+    return dataFolder().getChildFile ("LACH Level " + captureId + " nivelada.wav");
 }
 
 void LevelProcessor::getStateInformation (juce::MemoryBlock& dest)

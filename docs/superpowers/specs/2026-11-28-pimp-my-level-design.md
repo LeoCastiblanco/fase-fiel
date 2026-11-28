@@ -1,4 +1,4 @@
-# Pimp My Level: design (approved by LEO 2026-11-28)
+# LACH Level: design (approved by LEO 2026-11-28)
 
 **Intent.** A vocal leveler that sounds like riding clip gain by hand. Waves Vocal Rider feels too subtle and iZotope's leveler is too strong (it lifts breaths). Target: totally flat voice level, breaths left alone, audio otherwise identical (gain changes only).
 

@@ -20,7 +20,7 @@ namespace
 
     constexpr float curveRangeDb = 24.0f;
     // The name on the header (white + amber).
-    const char* const productFirst = "PIMP MY";
+    const char* const productFirst = "";
     const char* const productSecond = "LEVEL";
 }
 
@@ -225,7 +225,7 @@ void LevelScreen::paint (juce::Graphics& g)
                     w.withTrimmedBottom (20.0f), juce::Justification::centred, false);
         g.setFont (font (13.0f));
         g.setColour (textDim);
-        g.drawText (juce::String::fromUTF8 ("Pimp My Level escucha toda la toma y deja cada sílaba al mismo volumen, sin tocar las respiraciones."),
+        g.drawText (juce::String::fromUTF8 ("LACH Level escucha toda la toma y deja cada sílaba al mismo volumen, sin tocar las respiraciones."),
                     w.withTrimmedTop (40.0f), juce::Justification::centred, false);
         return;
     }

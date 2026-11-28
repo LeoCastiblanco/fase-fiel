@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(PimpMyLevel VERSION 0.1.0 LANGUAGES C CXX)
+project(LACHLevel VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,10 +29,10 @@ endif()
 
 juce_add_plugin(PimpMyLevel
     COMPANY_NAME "LEO"
-    BUNDLE_ID com.lachmusic.pimpmylevel
+    BUNDLE_ID com.lachmusic.lachlevel
     PLUGIN_MANUFACTURER_CODE Leom
     PLUGIN_CODE Lpml
-    PRODUCT_NAME "Pimp My Level"
+    PRODUCT_NAME "LACH Level"
     FORMATS ${PML_FORMATS}
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
@@ -77,7 +77,7 @@ if(PML_BUILD_TESTS)
     juce_add_console_app(PimpMyLevelTests PRODUCT_NAME "PimpMyLevelTests")
     target_sources(PimpMyLevelTests PRIVATE Tests/Tests.cpp ${PML_SOURCES})
     target_compile_definitions(PimpMyLevelTests PRIVATE ${PML_DEFS}
-        JucePlugin_Name="Pimp My Level")
+        JucePlugin_Name="LACH Level")
     target_link_libraries(PimpMyLevelTests PRIVATE
         PimpMyLevelAssets
         juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp

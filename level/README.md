@@ -1,4 +1,4 @@
-# Pimp My Level · Nivelador natural de voz
+# LACH Level · Nivelador natural de voz
 
 Plugin (VST3 y AU) que **nivela una voz como si movieras el fader a mano**: sube lo que cantaste pasito o aireado y baja lo fuerte, sílaba por sílaba, para que todo quede parejo. **No toca las respiraciones** y **no procesa el sonido**: solo cambia el volumen con una curva suave.
 
@@ -8,14 +8,14 @@ Plugin (VST3 y AU) que **nivela una voz como si movieras el fader a mano**: sube
 
 - **No hay compresor, ni EQ, ni copia del audio.** El plugin multiplica tu propia pista por una curva de volumen, nada más. Con CUÁNTO en 0 % (o ESCUCHAR NIVELADA apagado) la salida es idéntica, bit por bit.
 - **No corta nada.** La curva es continua, como una automatización: aunque cantes una frase pegada ("hola cómo estás"), el volumen pasa de una sílaba a la otra sin saltos, así que no hay clics.
-- **Escucha la toma completa antes de decidir.** Vocal Rider y similares trabajan en vivo y reaccionan tarde. Pimp My Level graba la toma, sabe qué viene después y prepara cada cambio a tiempo.
+- **Escucha la toma completa antes de decidir.** Vocal Rider y similares trabajan en vivo y reaccionan tarde. LACH Level graba la toma, sabe qué viene después y prepara cada cambio a tiempo.
 - **Va por sílaba, no por onda.** Las consonantes (s, t, f) y el final natural de cada nota suben o bajan junto con su sílaba. Así no se infla el final de las notas.
 - **Respiraciones aparte.** Las detecta (sonido de aire, sin tono, entre frases) y las deja como estaban. Con RESPIRACIONES las subes, las bajas o las silencias todas juntas, y en la pantalla puedes cambiar cada una por separado.
 - **Los silencios no suben**, así que no aparece ruido de fondo.
 
 ## Paso a paso en Ableton Live
 
-1. Pon **Pimp My Level** en la pista de la voz (antes del compresor y el resto de efectos).
+1. Pon **LACH Level** en la pista de la voz (antes del compresor y el resto de efectos).
 2. Pulsa **CAPTURAR**, pon el cursor al inicio y dale **PLAY**. Puede ser la canción completa (hasta 10 minutos). Mientras graba, la voz suena exactamente igual.
 3. Al final dale **STOP**. En menos de un segundo aparece **NIVELADA**.
 4. Dale **PLAY** otra vez: la voz suena nivelada, pegada a la canción.
@@ -50,22 +50,22 @@ Los controles se aplican al momento, no hace falta capturar de nuevo. La nivelac
 
 **Consejos**
 - Si después de capturar **editas la voz** (mueves o cortas clips), captura otra vez: la curva está pegada a la posición de la canción.
-- Las tomas grabadas se guardan en `Música/Pimp My Level/Capturas` (para poder exportar el WAV al reabrir el proyecto). Puedes borrarlas cuando termines la canción.
+- Las tomas grabadas se guardan en `Música/LACH Level/Capturas` (para poder exportar el WAV al reabrir el proyecto). Puedes borrarlas cuando termines la canción.
 
 ## Descargar e instalar (Mac)
 
 Descarga directa (siempre la última versión):
-**https://github.com/LeoCastiblanco/fase-fiel/releases/download/level-descarga/PimpMyLevel-macOS.zip**
+**https://github.com/LeoCastiblanco/fase-fiel/releases/download/level-descarga/LACHLevel-macOS.zip**
 
 1. Abre el zip.
-2. Copia `Pimp My Level.vst3` a `/Library/Audio/Plug-Ins/VST3/` (y si quieres `Pimp My Level.component` a `/Library/Audio/Plug-Ins/Components/`).
+2. Copia `LACH Level.vst3` a `/Library/Audio/Plug-Ins/VST3/` (y si quieres `LACH Level.component` a `/Library/Audio/Plug-Ins/Components/`).
 3. Abre la **Terminal** y pega esto (te pide tu contraseña de la Mac; al escribirla no se ve nada, es normal):
    ```
-   sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Pimp My Level.vst3" "/Library/Audio/Plug-Ins/Components/Pimp My Level.component"
+   sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/LACH Level.vst3" "/Library/Audio/Plug-Ins/Components/LACH Level.component"
    ```
-4. En Ableton: **Settings → Plug-Ins → Rescan**. Aparece en **Plug-Ins → LEO → Pimp My Level**.
+4. En Ableton: **Settings → Plug-Ins → Rescan**. Aparece en **Plug-Ins → LEO → LACH Level**.
 
-**Windows:** copia `Pimp My Level.vst3` a `C:\Program Files\Common Files\VST3\`.
+**Windows:** copia `LACH Level.vst3` a `C:\Program Files\Common Files\VST3\`.
 
 ## Compilar (opcional)
 

@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <vector>
 
-/** Pimp My Level: the analysis and the volume curve.
+/** LACH Level: the analysis and the volume curve.
 
     The plugin never cuts or processes the voice: it only multiplies it by a smooth volume
     curve, like riding the fader by hand. This file decides that curve.
