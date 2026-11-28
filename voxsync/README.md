@@ -1,4 +1,4 @@
-# LACH VoxSync · Alineador de voces
+# Pimp My Background · Alineador de voces
 
 Plugin (VST3 y AU) que **alinea automáticamente una voz doblada con una voz guía**: corrige cuándo empieza y termina cada sílaba de tu doble para que caiga junto a la guía, sin cambiarle el tono.
 
@@ -15,7 +15,7 @@ Ableton todavía no tiene ARA, así que el plugin no puede "ver" los clips. Por 
 
 ## Paso a paso en Ableton Live
 
-1. Pon **LACH VoxSync** en la pista de la **voz doblada** (la que quieres corregir).
+1. Pon **Pimp My Background** en la pista de la **voz doblada** (la que quieres corregir).
 2. En el plugin, abre la sección **Sidechain** (el triángulo/flecha en la barra del dispositivo) y en **Audio From** elige la pista de la **voz guía**.
    - El medidor **GUÍA** se mueve cuando llega la guía y el medidor **TU VOZ** cuando llega el doble.
 3. Pulsa **CAPTURAR** (el LED rojo parpadea).
@@ -30,7 +30,7 @@ En la pantalla, arriba ves la **guía en azul** con la **voz alineada en celeste
 - **Arrastra** el recuadro **ARRASTRA LA VOZ** a una pista de audio nueva y suéltalo en el **compás 1**: es un WAV con la voz ya alineada, en su sitio. (Si haces clic en el recuadro, te muestra el archivo en Finder.)
 - O usa **Freeze → Flatten** en la pista.
 
-Los archivos quedan en la carpeta **Música → LACH VoxSync**.
+Los archivos quedan en la carpeta **Música → Pimp My Background**.
 
 ## Controles
 
@@ -54,17 +54,17 @@ FUERZA y FLEXIBILIDAD se aplican al momento (vuelve a calcular en segundo plano)
 ## Descargar e instalar (Mac)
 
 Descarga directa (siempre la última versión):
-**https://github.com/LeoCastiblanco/fase-fiel/releases/download/voxsync-descarga/LACH-VoxSync-macOS.zip**
+**https://github.com/LeoCastiblanco/fase-fiel/releases/download/background-descarga/PimpMyBackground-macOS.zip**
 
 1. Abre el zip.
-2. Copia `LACH VoxSync.vst3` a `/Library/Audio/Plug-Ins/VST3/` (y si quieres `LACH VoxSync.component` a `/Library/Audio/Plug-Ins/Components/`).
+2. Copia `Pimp My Background.vst3` a `/Library/Audio/Plug-Ins/VST3/` (y si quieres `Pimp My Background.component` a `/Library/Audio/Plug-Ins/Components/`).
 3. Abre la **Terminal** y pega esto (te pide tu contraseña de la Mac; al escribirla no se ve nada, es normal):
    ```
-   sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/LACH VoxSync.vst3" "/Library/Audio/Plug-Ins/Components/LACH VoxSync.component"
+   sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Pimp My Background.vst3" "/Library/Audio/Plug-Ins/Components/Pimp My Background.component"
    ```
-4. En Ableton: **Settings → Plug-Ins → Rescan**. Aparece en **Plug-Ins → LEO → LACH VoxSync**.
+4. En Ableton: **Settings → Plug-Ins → Rescan**. Aparece en **Plug-Ins → LEO → Pimp My Background**.
 
-**Windows:** copia `LACH VoxSync.vst3` a `C:\Program Files\Common Files\VST3\`.
+**Windows:** copia `Pimp My Background.vst3` a `C:\Program Files\Common Files\VST3\`.
 
 ## Compilar (opcional)
 

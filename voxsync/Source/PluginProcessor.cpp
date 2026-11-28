@@ -421,12 +421,12 @@ void VoxSyncProcessor::launchJob (bool analyse)
 //==============================================================================
 juce::File VoxSyncProcessor::dataFolder()
 {
-    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LACH VoxSync");
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Pimp My Background");
 }
 
 juce::File VoxSyncProcessor::getExportFile() const
 {
-    return dataFolder().getChildFile ("VoxSync " + captureId + " alineada.wav");
+    return dataFolder().getChildFile ("Pimp My Background " + captureId + " alineada.wav");
 }
 
 int VoxSyncProcessor::copyPeaks (std::vector<float>& guide, std::vector<float>& dub, std::vector<float>& aligned) const

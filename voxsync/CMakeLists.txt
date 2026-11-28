@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(LachVoxSync VERSION 0.1.0 LANGUAGES C CXX)
+project(PimpMyBackground VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,7 +32,7 @@ juce_add_plugin(VoxSync
     BUNDLE_ID com.lachmusic.voxsync
     PLUGIN_MANUFACTURER_CODE Leom
     PLUGIN_CODE Lvxs
-    PRODUCT_NAME "LACH VoxSync"
+    PRODUCT_NAME "Pimp My Background"
     FORMATS ${VOXSYNC_FORMATS}
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
@@ -77,7 +77,7 @@ if(VOXSYNC_BUILD_TESTS)
     juce_add_console_app(VoxSyncTests PRODUCT_NAME "VoxSyncTests")
     target_sources(VoxSyncTests PRIVATE Tests/Tests.cpp ${VOXSYNC_SOURCES})
     target_compile_definitions(VoxSyncTests PRIVATE ${VOXSYNC_DEFS}
-        JucePlugin_Name="LACH VoxSync")
+        JucePlugin_Name="Pimp My Background")
     target_link_libraries(VoxSyncTests PRIVATE
         VoxSyncAssets
         juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp

@@ -1,4 +1,4 @@
-// Test program for LACH VoxSync.
+// Test program for Pimp My Background (vocal aligner).
 //  1. Engine: a "double" sung with words early/late and longer/shorter is aligned to the
 //     guide; every syllable must land on the guide (measured on the loudness envelope).
 //  2. Engine: aligning a take to itself changes nothing.

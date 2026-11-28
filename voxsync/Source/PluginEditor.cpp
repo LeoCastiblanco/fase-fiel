@@ -527,8 +527,8 @@ void VoxSyncEditor::paint (juce::Graphics& g)
     }
 
     g.setColour (text);
-    g.setFont (wide (30.0f, 0.32f));
-    g.drawText ("VOXSYNC", juce::Rectangle<float> (92, 18, 320, 36), juce::Justification::centredLeft, false);
+    g.setFont (wide (28.0f, 0.16f));
+    g.drawText ("PIMP MY BACKGROUND", juce::Rectangle<float> (92, 18, 620, 36), juce::Justification::centredLeft, false);
     g.setColour (cyan);
     g.setFont (wide (10.5f, 0.35f));
     g.drawText (juce::String::fromUTF8 ("ALINEADOR DE VOCES AUTOMÁTICO"), juce::Rectangle<float> (94, 54, 360, 16),

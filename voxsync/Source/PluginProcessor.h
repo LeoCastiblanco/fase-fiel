@@ -4,7 +4,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "AlignEngine.h"
 
-/** LACH VoxSync: lines up a vocal double (the "dub", on the track's own input) with a
+/** Pimp My Background: lines up a vocal double (the "dub", on the track's own input) with a
     guide vocal (arriving on the sidechain).
 
     Hosts without ARA (Ableton Live) can't hand the plugin the audio clips, so it works

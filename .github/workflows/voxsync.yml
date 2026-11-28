@@ -1,4 +1,4 @@
-name: Build LACH VoxSync
+name: Build Pimp My Background
 
 on:
   push:
@@ -64,27 +64,27 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          mkdir -p LACH-VoxSync
-          cp -R "build/VoxSync_artefacts/Release/VST3/LACH VoxSync.vst3" LACH-VoxSync/
-          if [ -d "build/VoxSync_artefacts/Release/AU/LACH VoxSync.component" ]; then
-            cp -R "build/VoxSync_artefacts/Release/AU/LACH VoxSync.component" LACH-VoxSync/
+          mkdir -p PimpMyBackground
+          cp -R "build/VoxSync_artefacts/Release/VST3/Pimp My Background.vst3" PimpMyBackground/
+          if [ -d "build/VoxSync_artefacts/Release/AU/Pimp My Background.component" ]; then
+            cp -R "build/VoxSync_artefacts/Release/AU/Pimp My Background.component" PimpMyBackground/
           fi
-          cp README.md LACH-VoxSync/LEEME.md
+          cp README.md PimpMyBackground/LEEME.md
           case "${{ runner.os }}" in
             macOS)
               # Sign (ad-hoc) after everything is inside the bundle, so macOS and Ableton accept it.
-              for b in LACH-VoxSync/*.vst3 LACH-VoxSync/*.component; do
+              for b in PimpMyBackground/*.vst3 PimpMyBackground/*.component; do
                 [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
               done
-              ditto -c -k --keepParent LACH-VoxSync "LACH-VoxSync-macOS.zip" ;;
-            Windows) powershell -Command "Compress-Archive -Path LACH-VoxSync -DestinationPath LACH-VoxSync-Windows.zip" ;;
-            *)       zip -qr "LACH-VoxSync-Linux.zip" LACH-VoxSync ;;
+              ditto -c -k --keepParent PimpMyBackground "PimpMyBackground-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path PimpMyBackground -DestinationPath PimpMyBackground-Windows.zip" ;;
+            *)       zip -qr "PimpMyBackground-Linux.zip" PimpMyBackground ;;
           esac
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LACH-VoxSync-${{ matrix.name }}
-          path: voxsync/LACH-VoxSync-${{ matrix.name }}.zip
+          name: PimpMyBackground-${{ matrix.name }}
+          path: voxsync/PimpMyBackground-${{ matrix.name }}.zip
 
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
@@ -93,15 +93,15 @@ jobs:
           path: voxsync/interfaz*.png
 
       # Every push refreshes one Release, so the newest build is always at
-      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/voxsync-descarga/LACH-VoxSync-macOS.zip
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/background-descarga/PimpMyBackground-macOS.zip
       - name: Publish release download
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: voxsync-descarga
+          tag_name: background-descarga
           target_commitish: ${{ github.sha }}
-          name: LACH VoxSync (ultima version)
+          name: Pimp My Background (ultima version)
           body: |
-            Descarga el zip de tu sistema (Mac: LACH-VoxSync-macOS.zip), abrelo y sigue LEEME.md.
+            Descarga el zip de tu sistema (Mac: PimpMyBackground-macOS.zip), abrelo y sigue LEEME.md.
           make_latest: false
-          files: voxsync/LACH-VoxSync-${{ matrix.name }}.zip
+          files: voxsync/PimpMyBackground-${{ matrix.name }}.zip
