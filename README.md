@@ -18,7 +18,7 @@ El plugin trabaja con una latencia fija de 35 ms que tu DAW compensa sola (no la
 | --- | --- |
 | **ON** | Activa o apaga el reemplazo. |
 | **LED azul** | Parpadea con cada golpe detectado. |
-| **CARGAR** | Carga tu propio sample (WAV, AIFF, FLAC, MP3). También puedes **arrastrar el archivo** sobre el módulo. |
+| **CARGAR** | Carga tu propio sample (WAV, AIFF, FLAC, MP3). Más rápido: **arrastra el archivo** desde el Finder o desde el navegador de Ableton y suéltalo en cualquier parte del plugin. |
 | **INTERNO** | Vuelve al sonido interno. |
 | **UMBRAL** | Desde qué volumen se considera un golpe. También lo puedes mover **arrastrando la línea naranja en la pantalla**. Bájalo para que agarre las ghost notes, súbelo para ignorarlas. |
 | **RETRIGGER** | Tiempo mínimo entre golpes. Súbelo si salen golpes dobles. |

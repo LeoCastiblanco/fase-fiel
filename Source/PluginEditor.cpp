@@ -88,26 +88,6 @@ void SlotPanel::loadFile (const juce::File& f)
     refresh();
 }
 
-bool SlotPanel::isInterestedInFileDrag (const juce::StringArray& files)
-{
-    for (auto& f : files)
-        if (juce::File (f).hasFileExtension ("wav;aif;aiff;flac;mp3;ogg"))
-            return true;
-    return false;
-}
-
-void SlotPanel::filesDropped (const juce::StringArray& files, int, int)
-{
-    dragOver = false;
-    for (auto& f : files)
-        if (juce::File (f).hasFileExtension ("wav;aif;aiff;flac;mp3;ogg"))
-        {
-            loadFile (juce::File (f));
-            break;
-        }
-    repaint();
-}
-
 void SlotPanel::refresh()
 {
     bool changed = false;
@@ -168,14 +148,6 @@ void SlotPanel::paint (juce::Graphics& g)
     RackLookAndFeel::drawFaceplate (g, orig);
     RackLookAndFeel::drawFaceplate (g, smp);
 
-    if (dragOver)
-    {
-        g.setColour (purple.withAlpha (0.15f));
-        g.fillRoundedRectangle (smp.reduced (4.0f), 7.0f);
-        g.setColour (purple);
-        g.drawRoundedRectangle (smp.reduced (4.0f), 7.0f, 2.0f);
-    }
-
     auto title = [&g] (juce::Rectangle<float> plate, const juce::String& t, const juce::String& sub, juce::Colour accent)
     {
         auto r = plate.reduced (20.0f, 12.0f);
@@ -204,11 +176,36 @@ void SlotPanel::paint (juce::Graphics& g)
     g.setColour (lcdAmber.withAlpha (0.55f));
     g.setFont (sans (9.0f, true));
     g.drawText ("SAMPLE", lcd.reduced (8.0f, 4.0f), juce::Justification::topLeft, false);
+    g.setColour (lcdAmber.withAlpha (0.4f));
+    g.setFont (sans (9.0f));
+    g.drawText (juce::String::fromUTF8 ("arrastra aquí tu archivo"), lcd.reduced (8.0f, 4.0f), juce::Justification::topRight, false);
     g.setColour (errorText.isNotEmpty() ? juce::Colour (0xffff5a4a) : lcdAmber);
     g.setFont (mono (14.0f));
     g.drawFittedText ((errorText.isNotEmpty() ? errorText : sampleName).toUpperCase(),
                       lcd.reduced (8.0f, 2.0f).withTrimmedTop (11.0f).toNearestInt(),
                       juce::Justification::centredLeft, 1, 0.7f);
+}
+
+void SlotPanel::paintOverChildren (juce::Graphics& g)
+{
+    if (! dragOver)
+        return;
+
+    // Drop zone over the whole KICK SAMPLE plate.
+    const auto zone = samplePlate (getLocalBounds()).toFloat().reduced (4.0f);
+    g.setColour (juce::Colour (0xff0b0c0d).withAlpha (0.82f));
+    g.fillRoundedRectangle (zone, 7.0f);
+    juce::Path border, dashed;
+    border.addRoundedRectangle (zone.reduced (6.0f), 8.0f);
+    const float dashes[] = { 10.0f, 6.0f };
+    juce::PathStrokeType (2.5f).createDashedStroke (dashed, border, dashes, 2);
+    g.setColour (green);
+    g.fillPath (dashed);
+    g.setFont (sans (22.0f, true));
+    g.drawText (juce::String::fromUTF8 ("SUELTA TU SAMPLE AQUÍ"), zone.withTrimmedBottom (30.0f), juce::Justification::centred, false);
+    g.setColour (text.withAlpha (0.8f));
+    g.setFont (sans (12.0f));
+    g.drawText (juce::String::fromUTF8 ("WAV  \xc2\xb7  AIFF  \xc2\xb7  FLAC  \xc2\xb7  MP3"), zone.withTrimmedTop (34.0f), juce::Justification::centred, false);
 }
 
 //==============================================================================
@@ -474,6 +471,33 @@ FaseFielEditor::FaseFielEditor (FaseFielProcessor& p)
     addAndMakeVisible (output);
     setSize (920, 640);
     startTimerHz (30);
+}
+
+juce::File FaseFielEditor::findAudioFile (const juce::StringArray& items)
+{
+    for (auto item : items)
+    {
+        item = item.trim().unquoted();
+        if (item.isEmpty())
+            continue;
+
+        juce::File f;
+        if (item.startsWithIgnoreCase ("file:"))
+            f = juce::URL (item).getLocalFile();
+        else if (juce::File::isAbsolutePath (item))
+            f = juce::File (item);
+
+        if (f.existsAsFile() && f.hasFileExtension ("wav;wave;aif;aiff;aifc;flac;mp3;ogg"))
+            return f;
+    }
+    return {};
+}
+
+void FaseFielEditor::dropItems (const juce::StringArray& items)
+{
+    kick.setDragHighlight (false);
+    if (const auto f = findAudioFile (items); f != juce::File())
+        kick.loadFile (f);
 }
 
 FaseFielEditor::~FaseFielEditor()

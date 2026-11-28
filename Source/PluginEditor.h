@@ -19,24 +19,22 @@ struct LabelledKnob : public juce::Component
 };
 
 //==============================================================================
-/** One channel module: KICK or SNARE. Files can be dropped onto it. */
-class SlotPanel : public juce::Component, public juce::FileDragAndDropTarget
+/** The kick module: KICK ORIGINAL + KICK SAMPLE. Audio files dropped anywhere on the
+    plugin window end up here (the editor handles the drag). */
+class SlotPanel : public juce::Component
 {
 public:
     SlotPanel (FaseFielProcessor&, int slotIndex);
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
-    bool isInterestedInFileDrag (const juce::StringArray& files) override;
-    void filesDropped (const juce::StringArray& files, int, int) override;
-    void fileDragEnter (const juce::StringArray&, int, int) override { dragOver = true; repaint(); }
-    void fileDragExit (const juce::StringArray&) override { dragOver = false; repaint(); }
-
     void refresh(); // called by the editor's timer
+    void loadFile (const juce::File&);
+    void setDragHighlight (bool shouldShow) { if (dragOver != shouldShow) { dragOver = shouldShow; repaint(); } }
 
 private:
-    void loadFile (const juce::File&);
 
     FaseFielProcessor& proc;
     const int slot;
@@ -88,11 +86,29 @@ private:
 };
 
 //==============================================================================
-class FaseFielEditor : public juce::AudioProcessorEditor, private juce::Timer
+class FaseFielEditor : public juce::AudioProcessorEditor,
+                       public juce::FileDragAndDropTarget,
+                       public juce::TextDragAndDropTarget,
+                       private juce::Timer
 {
 public:
     explicit FaseFielEditor (FaseFielProcessor&);
     ~FaseFielEditor() override;
+
+    /** The first audio file among dragged paths or file:// links (Finder, Ableton's browser...). */
+    static juce::File findAudioFile (const juce::StringArray& items);
+
+    // Drop a sample anywhere on the plugin.
+    bool isInterestedInFileDrag (const juce::StringArray& files) override { return findAudioFile (files) != juce::File(); }
+    void fileDragEnter (const juce::StringArray&, int, int) override { kick.setDragHighlight (true); }
+    void fileDragExit (const juce::StringArray&) override { kick.setDragHighlight (false); }
+    void filesDropped (const juce::StringArray& files, int, int) override { dropItems (files); }
+
+    // Some apps drag a path or a file:// link as text.
+    bool isInterestedInTextDrag (const juce::String& t) override { return findAudioFile (lines (t)) != juce::File(); }
+    void textDragEnter (const juce::String&, int, int) override { kick.setDragHighlight (true); }
+    void textDragExit (const juce::String&) override { kick.setDragHighlight (false); }
+    void textDropped (const juce::String& t, int, int) override { dropItems (lines (t)); }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -102,6 +118,8 @@ public:
 
 private:
     void timerCallback() override;
+    static juce::StringArray lines (const juce::String& t) { return juce::StringArray::fromLines (t); }
+    void dropItems (const juce::StringArray& items);
 
     RackLookAndFeel lnf;
     juce::Image brandLogo;

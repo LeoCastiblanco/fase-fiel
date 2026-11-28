@@ -321,6 +321,37 @@ namespace
         check (worstGhost < 2.0, "ghost notes stay soft, worst level error " + juce::String (worstGhost, 2) + " dB");
     }
 
+    /** Dragging a sample in: real paths and file:// links count, other files don't. */
+    void dropTest()
+    {
+        std::cout << "\nDrag and drop test" << std::endl;
+        auto dir = juce::File::createTempFile ("pms_drop");
+        dir.createDirectory();
+        auto wav = dir.getChildFile ("Mi Kick 01.wav");
+        auto txt = dir.getChildFile ("notas.txt");
+        {
+            juce::AudioBuffer<float> kick = DefaultSamples::makeKick (44100.0);
+            juce::WavAudioFormat fmt;
+            std::unique_ptr<juce::AudioFormatWriter> w (fmt.createWriterFor (new juce::FileOutputStream (wav), 44100.0, 1, 24, {}, 0));
+            w->writeFromAudioSampleBuffer (kick, 0, kick.getNumSamples());
+        }
+        txt.replaceWithText ("hola");
+
+        check (FaseFielEditor::findAudioFile ({ wav.getFullPathName() }) == wav, "Finder-style path accepted");
+        check (FaseFielEditor::findAudioFile ({ juce::URL (wav).toString (false) }) == wav, "file:// link accepted (" + juce::URL (wav).toString (false) + ")");
+        check (FaseFielEditor::findAudioFile ({ txt.getFullPathName(), wav.getFullPathName() }) == wav, "first audio file picked from a mixed drag");
+        check (FaseFielEditor::findAudioFile ({ txt.getFullPathName() }) == juce::File(), "non-audio file ignored");
+
+        FaseFielProcessor p;
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        p.prepareToPlay (48000.0, 512);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        auto* fe = dynamic_cast<FaseFielEditor*> (ed.get());
+        fe->filesDropped ({ wav.getFullPathName() }, 500, 300);
+        check (p.getSampleName (0).containsIgnoreCase ("Mi Kick 01"), "dropping the file loads it: " + p.getSampleName (0));
+        dir.deleteRecursively();
+    }
+
     void snapshot (const juce::File& file)
     {
         std::cout << "\nRendering interface to " << file.getFullPathName() << std::endl;
@@ -343,6 +374,18 @@ namespace
         file.deleteFile();
         juce::FileOutputStream os (file);
         check (os.openedOk() && png.writeImageToStream (img, os), "interface rendered");
+
+        // Same interface while a file is being dragged over it.
+        if (auto* fe = dynamic_cast<FaseFielEditor*> (ed.get()))
+        {
+            fe->fileDragEnter ({}, 500, 300);
+            auto dragImg = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+            auto dragFile = file.getSiblingFile (file.getFileNameWithoutExtension() + "-arrastrar.png");
+            dragFile.deleteFile();
+            juce::FileOutputStream ds (dragFile);
+            check (ds.openedOk() && png.writeImageToStream (dragImg, ds), "drag-over view rendered");
+            fe->fileDragExit ({});
+        }
     }
 }
 
@@ -358,6 +401,7 @@ int main (int argc, char** argv)
     wetMatchesDryTest (48000.0);
     wetMatchesDryTest (44100.0);
     dynamicsAndGhostTest (48000.0);
+    dropTest();
 
     if (argc > 1)
         snapshot (juce::File (juce::String (argv[1])));
