@@ -367,6 +367,27 @@ namespace
             if (auto os = out.createOutputStream()) png.writeImageToStream (img, *os);
             std::cout << "  interface picture: " << out.getFullPathName() << std::endl;
 
+            // Zoomed in: aligned (on) and original (off).
+            if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get()))
+            {
+                auto shot = [&] (const juce::String& suffix)
+                {
+                    e->refreshNow();
+                    auto im = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+                    auto f = out.getSiblingFile (out.getFileNameWithoutExtension() + suffix);
+                    f.deleteFile();
+                    if (auto os = f.createOutputStream()) png.writeImageToStream (im, *os);
+                };
+                e->getScreen().setView (0.28, 0.12);
+                e->getScreen().setListenBlendNow (1.0f);
+                shot ("-zoom-alineada.png");
+                proc.apvts.getParameter ("listen")->setValueNotifyingHost (0.0f);
+                e->getScreen().setListenBlendNow (0.0f);
+                shot ("-zoom-original.png");
+                proc.apvts.getParameter ("listen")->setValueNotifyingHost (1.0f);
+                e->getScreen().setView (0.0, 1.0);
+            }
+
             // And one of the empty state.
             proc.clearAll();
             if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get())) e->refreshNow();

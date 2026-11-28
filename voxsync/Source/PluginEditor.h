@@ -19,14 +19,28 @@ struct LabelledKnob : public juce::Component
 };
 
 //==============================================================================
-/** The big screen: guide (green) with the aligned dub (pink) on top, and the original
-    dub (purple) below, over the whole captured section, plus the song position. */
-class VoxScreen : public juce::Component
+/** The big screen. Top: the guide against what you hear (aligned voice, or your original
+    take when ESCUCHAR ALINEADA is off) with a sync bar. Bottom: the original take.
+    Zoom with the mouse wheel / trackpad pinch or the + and - buttons, drag to move. */
+class VoxScreen : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit VoxScreen (VoxSyncProcessor& p) : proc (p) {}
+    explicit VoxScreen (VoxSyncProcessor& p) : proc (p)
+    {
+        setTooltip (juce::String::fromUTF8 ("Zoom: rueda del mouse o pellizca el trackpad (o + y −). Arrastra para moverte. Doble clic: zoom / ver todo."));
+    }
     void update();
     void paint (juce::Graphics&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float scale) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+
+    /** For the tests: show a zoomed-in part. */
+    void setView (double start, double length) { viewStart = start; viewLen = length; clampView(); repaint(); }
+    void setListenBlendNow (float b) { listenBlend = b; }
 
 private:
     VoxSyncProcessor& proc;
@@ -35,6 +49,14 @@ private:
     juce::int64 shownLength = -1, shownPos = -1;
     VoxSyncProcessor::Stage shownStage = VoxSyncProcessor::Stage::empty;
     bool blink = false;
+
+    void clampView();
+    double minViewLen() const;
+    void zoomAround (double frac, double factor);
+    double fracAt (float x) const;
+    double viewStart = 0.0, viewLen = 1.0, dragAnchor = -1.0;
+    float listenBlend = 1.0f, lastLaneX = 0.0f, lastLaneW = 0.0f;
+    juce::Rectangle<float> zoomInArea, zoomOutArea, zoomAllArea;
 };
 
 //==============================================================================
@@ -65,6 +87,7 @@ public:
     void resized() override;
 
     void refreshNow() { timerCallback(); }
+    VoxScreen& getScreen() { return screen; }
 
 private:
     void timerCallback() override;

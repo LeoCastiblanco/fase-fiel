@@ -11,6 +11,7 @@ namespace
     const juce::Colour guideColour   = blue;
     const juce::Colour alignedColour = cyan;
     const juce::Colour dubColour     = indigo;
+    const juce::Colour offColour     { 0xffff5fa2 }; // the original take when it is out of time
 
     /** Screen level in dB: 0 at -60 dB, 1 at 0 dB. */
     float levelOf (float v) noexcept
@@ -90,11 +91,111 @@ void VoxScreen::update()
         proc.copyPeaks (guide, dub, aligned);
         generation = gen;
     }
-    if (len != shownLength || pos != shownPos || st != shownStage || b != blink || st == Stage::capturing)
+    const float target = proc.apvts.getRawParameterValue ("listen")->load() > 0.5f ? 1.0f : 0.0f;
+    bool animating = false;
+    if (std::abs (listenBlend - target) > 0.001f)
+    {
+        listenBlend += (target - listenBlend) * 0.35f;
+        if (std::abs (listenBlend - target) < 0.02f) listenBlend = target;
+        animating = true;
+    }
+
+    // While playing zoomed in, turn the page when the song position leaves the view.
+    if (proc.isHostPlaying() && viewLen < 0.999 && len > 0)
+    {
+        const double rel = (double) (pos - proc.getCaptureOrigin()) / (double) len;
+        if (rel > viewStart + viewLen || (rel >= 0.0 && rel < viewStart))
+        {
+            viewStart = rel - viewLen * 0.1;
+            clampView();
+            animating = true;
+        }
+    }
+
+    if (animating || len != shownLength || pos != shownPos || st != shownStage || b != blink || st == Stage::capturing)
     {
         shownLength = len; shownPos = pos; shownStage = st; blink = b;
         repaint();
     }
+}
+
+void VoxScreen::clampView()
+{
+    viewLen = juce::jlimit (minViewLen(), 1.0, viewLen);
+    viewStart = juce::jlimit (0.0, 1.0 - viewLen, viewStart);
+}
+
+double VoxScreen::minViewLen() const
+{
+    // Zoom in down to about half a second across the screen.
+    const double secs = (double) juce::jmax ((juce::int64) 1, proc.getCaptureLength()) / juce::jmax (1.0, proc.getSampleRateUsed());
+    return juce::jlimit (0.0005, 1.0, 0.5 / secs);
+}
+
+void VoxScreen::zoomAround (double frac, double factor)
+{
+    const double newLen = juce::jlimit (minViewLen(), 1.0, viewLen / factor);
+    const double anchor = viewStart + frac * viewLen;
+    viewStart = anchor - frac * newLen;
+    viewLen = newLen;
+    clampView();
+    repaint();
+}
+
+double VoxScreen::fracAt (float x) const
+{
+    return lastLaneW > 0.0f ? juce::jlimit (0.0, 1.0, (double) ((x - lastLaneX) / lastLaneW)) : 0.5;
+}
+
+void VoxScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (proc.getCaptureLength() <= 0 || proc.isGuideRole()) return;
+    if (std::abs (w.deltaX) > std::abs (w.deltaY))
+    {
+        viewStart -= w.deltaX * viewLen * 0.8;   // sideways swipe: move
+        clampView();
+        repaint();
+        return;
+    }
+    zoomAround (fracAt (e.position.x), std::exp (w.deltaY * 2.5));
+}
+
+void VoxScreen::mouseMagnify (const juce::MouseEvent& e, float scale)
+{
+    if (proc.getCaptureLength() <= 0 || proc.isGuideRole()) return;
+    zoomAround (fracAt (e.position.x), scale);
+}
+
+void VoxScreen::mouseDown (const juce::MouseEvent& e)
+{
+    dragAnchor = -1.0;
+    if (zoomInArea.contains (e.position))  { zoomAround (0.5, 2.0); return; }
+    if (zoomOutArea.contains (e.position)) { zoomAround (0.5, 0.5); return; }
+    if (zoomAllArea.contains (e.position)) { viewStart = 0.0; viewLen = 1.0; repaint(); return; }
+    dragAnchor = viewStart;
+}
+
+void VoxScreen::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragAnchor < 0.0 || lastLaneW <= 0.0f) return;
+    viewStart = dragAnchor - (double) e.getDistanceFromDragStartX() / lastLaneW * viewLen;
+    clampView();
+    repaint();
+}
+
+void VoxScreen::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (zoomInArea.contains (e.position) || zoomOutArea.contains (e.position)) return;
+    if (viewLen < 0.999) { viewStart = 0.0; viewLen = 1.0; }
+    else zoomAround (fracAt (e.position.x), 4.0);
+    repaint();
+}
+
+void VoxScreen::mouseMove (const juce::MouseEvent& e)
+{
+    const bool overButton = zoomInArea.contains (e.position) || zoomOutArea.contains (e.position) || zoomAllArea.contains (e.position);
+    setMouseCursor (overButton ? juce::MouseCursor::PointingHandCursor
+                               : viewLen < 0.999 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
 }
 
 void VoxScreen::paint (juce::Graphics& g)
@@ -228,35 +329,59 @@ void VoxScreen::paint (juce::Graphics& g)
     }
 
     const float width = topLane.getWidth();
+    clampView();
+    lastLaneX = topLane.getX();
+    lastLaneW = width;
+
+    // Zoom: which part of the capture is visible (peaks index range).
+    const double firstPeak = viewStart * numPeaks;
+    const double peaksPerPx = viewLen * numPeaks / width;
+
     auto levelAt = [&] (const std::vector<float>& src, int x) -> float
     {
-        const int a = (int) ((double) x / width * numPeaks);
-        const int b = juce::jmax (a + 1, (int) ((double) (x + 1) / width * numPeaks));
+        if (src.empty()) return 0.0f;
+        const double a = firstPeak + x * peaksPerPx;
+        if (peaksPerPx < 1.0)
+        {
+            // Zoomed in further than the stored detail: glide between neighbouring points.
+            const int i = (int) a;
+            const float mu = (float) (a - i);
+            auto at = [&] (int k) { return (k >= 0 && k < (int) src.size()) ? levelOf (src[(size_t) k]) : 0.0f; };
+            return at (i) + mu * (at (i + 1) - at (i));
+        }
+        const int i0 = (int) a, i1 = juce::jmax (i0 + 1, (int) (a + peaksPerPx));
         float p = 0.0f;
-        for (int i = a; i < b && i < (int) src.size(); ++i) p = juce::jmax (p, src[(size_t) i]);
+        for (int i = i0; i < i1 && i < (int) src.size(); ++i) if (i >= 0) p = juce::jmax (p, src[(size_t) i]);
         return levelOf (p);
     };
 
-    auto drawFilled = [&] (const std::vector<float>& src, juce::Rectangle<float> lane, juce::Colour c)
+    std::vector<float> gl ((size_t) width), al ((size_t) width), ol ((size_t) width);
+    for (int x = 0; x < (int) width; ++x)
     {
-        const float mid = lane.getCentreY(), half = lane.getHeight() * 0.48f;
+        gl[(size_t) x] = levelAt (guide, x);
+        al[(size_t) x] = levelAt (aligned, x);
+        ol[(size_t) x] = levelAt (dub, x);
+    }
+
+    auto drawFilled = [&] (const std::vector<float>& lv, juce::Rectangle<float> lane, juce::Colour c, float alpha)
+    {
+        const float mid = lane.getCentreY(), half = lane.getHeight() * 0.46f;
         juce::Path shape;
         shape.startNewSubPath (lane.getX(), mid);
-        for (int x = 0; x < (int) width; ++x) shape.lineTo (lane.getX() + (float) x, mid - levelAt (src, x) * half);
-        for (int x = (int) width - 1; x >= 0; --x) shape.lineTo (lane.getX() + (float) x, mid + levelAt (src, x) * half);
+        for (int x = 0; x < (int) width; ++x) shape.lineTo (lane.getX() + (float) x, mid - lv[(size_t) x] * half);
+        for (int x = (int) width - 1; x >= 0; --x) shape.lineTo (lane.getX() + (float) x, mid + lv[(size_t) x] * half);
         shape.closeSubPath();
-        g.setGradientFill (juce::ColourGradient (c.withAlpha (0.55f), 0, mid - half, c.withAlpha (0.15f), 0, mid, true));
+        g.setGradientFill (juce::ColourGradient (c.withAlpha (alpha), 0, mid - half, c.withAlpha (alpha * 0.35f), 0, mid, true));
         g.fillPath (shape);
     };
 
-    auto drawLine = [&] (const std::vector<float>& src, juce::Rectangle<float> lane, juce::Colour c, float t, bool glow)
+    auto drawLine = [&] (const std::vector<float>& lv, juce::Rectangle<float> lane, juce::Colour c, float t, bool glow)
     {
-        if (src.empty()) return;
-        const float mid = lane.getCentreY(), half = lane.getHeight() * 0.48f;
+        const float mid = lane.getCentreY(), half = lane.getHeight() * 0.46f;
         juce::Path top, bottom;
         for (int x = 0; x < (int) width; ++x)
         {
-            const float h = levelAt (src, x) * half;
+            const float h = lv[(size_t) x] * half;
             const float px = lane.getX() + (float) x + 0.5f;
             if (x == 0) { top.startNewSubPath (px, mid - h); bottom.startNewSubPath (px, mid + h); }
             else        { top.lineTo (px, mid - h);          bottom.lineTo (px, mid + h); }
@@ -273,35 +398,77 @@ void VoxScreen::paint (juce::Graphics& g)
     g.saveState();
     g.reduceClipRegion (frame);
 
-    // Top: guide (blue) with the aligned voice (glowing cyan) on top. Bottom: the voice as sung.
-    drawFilled (guide, topLane, guideColour);
-    drawLine (aligned, topLane, alignedColour, 1.3f, true);
-    drawFilled (dub, bottomLane, dubColour);
-    drawLine (guide, bottomLane, guideColour.withAlpha (0.7f), 1.0f, false);
+    // TOP: the guide (solid blue) against what you are hearing now. With ESCUCHAR ALINEADA on
+    // that is the aligned voice (cyan, sits right on the guide); off, it is your original take
+    // (pink, visibly early or late). The two cross-fade when you switch.
+    const bool hasAligned = ! aligned.empty();
+    const float t = hasAligned ? listenBlend : 0.0f;
+    std::vector<float> heard ((size_t) width);
+    for (size_t x = 0; x < heard.size(); ++x) heard[x] = ol[x] + t * (al[x] - ol[x]);
 
-    // Time ruler.
-    const double seconds = (double) len / sr;
-    const double step = seconds > 120 ? 20.0 : seconds > 40 ? 10.0 : seconds > 12 ? 2.0 : 1.0;
-    g.setFont (mono (10.0f));
-    for (double s = 0.0; s <= seconds - step * 0.4; s += step)
+    drawFilled (gl, topLane, guideColour, 0.75f);
+    if (t < 0.99f) drawLine (ol, topLane, offColour.withAlpha (1.0f - t), 1.3f, true);
+    if (t > 0.01f) drawLine (al, topLane, alignedColour.withAlpha (t), 1.3f, true);
+
+    // Sync bar under the top lane: cyan where the voice starts and stops with the guide,
+    // red where one sings and the other doesn't (out of time).
     {
-        const float x = ruler.getX() + (float) (s / seconds) * width;
+        auto bar = juce::Rectangle<float> (topLane.getX(), topLane.getBottom() + 1.0f, width, 4.0f);
+        g.setColour (line.withAlpha (0.4f));
+        g.fillRect (bar);
+        for (int x = 0; x < (int) width; ++x)
+        {
+            const float gv = gl[(size_t) x], hv = heard[(size_t) x];
+            if (juce::jmax (gv, hv) < 0.45f) continue;     // both silent
+            const bool off = std::abs (gv - hv) > 0.28f;
+            g.setColour (off ? alert : cyan.withAlpha (0.8f));
+            g.fillRect (bar.getX() + (float) x, bar.getY(), 1.0f, bar.getHeight());
+        }
+    }
+
+    // BOTTOM: your original take with the guide's outline, for reference.
+    drawFilled (ol, bottomLane, dubColour, 0.6f);
+    drawLine (gl, bottomLane, guideColour.withAlpha (0.8f), 1.0f, false);
+
+    // Time ruler for the visible part.
+    const double seconds = (double) len / sr;
+    const double visStart = viewStart * seconds, visLen = viewLen * seconds;
+    const double steps[] = { 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0 };
+    double step = 60.0;
+    for (double st : steps) if (visLen / st <= 9.0) { step = st; break; }
+    g.setFont (mono (10.0f));
+    for (double sec = std::ceil (visStart / step) * step; sec <= visStart + visLen - step * 0.3; sec += step)
+    {
+        const float x = ruler.getX() + (float) ((sec - visStart) / visLen) * width;
         g.setColour (cyan.withAlpha (0.35f));
         g.drawVerticalLine ((int) x, ruler.getY(), ruler.getY() + 5.0f);
         g.setColour (textDim);
-        g.drawText (timeString (s), juce::Rectangle<float> (x + 3.0f, ruler.getY(), 44.0f, ruler.getHeight()),
+        const juce::String label = step < 1.0 ? timeString (sec) + "." + juce::String ((int) std::lround (std::fmod (sec, 1.0) * 100.0)).paddedLeft ('0', 2)
+                                              : timeString (sec);
+        g.drawText (label, juce::Rectangle<float> (x + 3.0f, ruler.getY(), 64.0f, ruler.getHeight()),
                     juce::Justification::centredLeft, false);
     }
 
     // Song position: a bright scan line.
     const auto rel = proc.getPlayPosition() - proc.getCaptureOrigin();
-    if (rel >= 0 && rel <= len)
+    const double relFrac = (double) rel / (double) len;
+    if (rel >= 0 && rel <= len && relFrac >= viewStart && relFrac <= viewStart + viewLen)
     {
-        const float x = topLane.getX() + (float) ((double) rel / (double) len) * width;
+        const float x = topLane.getX() + (float) ((relFrac - viewStart) / viewLen) * width;
         g.setGradientFill (juce::ColourGradient (ice.withAlpha (0.0f), x - 18.0f, 0, ice.withAlpha (0.12f), x, 0, false));
         g.fillRect (x - 18.0f, topLane.getY(), 18.0f, bottomLane.getBottom() - topLane.getY());
         g.setColour (ice);
         g.fillRect (x - 0.75f, topLane.getY(), 1.5f, bottomLane.getBottom() - topLane.getY());
+    }
+
+    // Overview strip when zoomed: where the visible window is in the whole take.
+    if (viewLen < 0.999)
+    {
+        auto ov = juce::Rectangle<float> (bottomLane.getX(), bottomLane.getBottom() + 3.0f, width, 3.0f);
+        g.setColour (line.withAlpha (0.5f));
+        g.fillRect (ov);
+        g.setColour (cyan);
+        g.fillRect (ov.getX() + (float) viewStart * width, ov.getY(), juce::jmax (4.0f, (float) viewLen * width), ov.getHeight());
     }
     g.restoreState();
 
@@ -326,12 +493,42 @@ void VoxScreen::paint (juce::Graphics& g)
             g.drawText (" " + it.first, r.removeFromLeft (tw), juce::Justification::centredLeft, false);
         }
     };
-    tag (topLane, { { juce::String::fromUTF8 ("GUÍA"), guideColour }, { "VOZ ALINEADA", alignedColour } });
+    if (! aligned.empty() && listenBlend > 0.5f)
+        tag (topLane, { { juce::String::fromUTF8 ("GUÍA"), guideColour }, { "ESCUCHAS: ALINEADA", alignedColour } });
+    else
+        tag (topLane, { { juce::String::fromUTF8 ("GUÍA"), guideColour }, { "ESCUCHAS: ORIGINAL", offColour } });
     tag (bottomLane, { { "VOZ ORIGINAL", dubColour }, { juce::String::fromUTF8 ("GUÍA"), guideColour } });
+
+    // Zoom buttons (top right).
+    {
+        auto drawBtn = [&g] (juce::Rectangle<float> r, const juce::String& txt)
+        {
+            g.setColour (juce::Colour (0xff030a18).withAlpha (0.9f));
+            g.fillPath (chamfered (r, 5.0f));
+            g.setColour (cyan.withAlpha (0.7f));
+            g.strokePath (chamfered (r, 5.0f), juce::PathStrokeType (1.0f));
+            g.setColour (ice);
+            g.setFont (wide (txt.length() > 1 ? 9.5f : 14.0f, 0.15f));
+            g.drawText (txt, r, juce::Justification::centred, false);
+        };
+        zoomOutArea = { bounds.getRight() - 150.0f, bounds.getY() + 12.0f, 26.0f, 20.0f };
+        zoomInArea  = zoomOutArea.translated (30.0f, 0.0f);
+        zoomAllArea = zoomInArea.translated (30.0f, 0.0f).withWidth (60.0f);
+        drawBtn (zoomOutArea, juce::String::fromUTF8 ("−"));
+        drawBtn (zoomInArea, "+");
+        drawBtn (zoomAllArea, "TODO");
+        if (viewLen < 0.999)
+        {
+            g.setColour (textDim);
+            g.setFont (mono (10.0f));
+            g.drawText ("x" + juce::String (1.0 / viewLen, viewLen > 0.1 ? 1 : 0),
+                        zoomOutArea.translated (-52.0f, 0.0f).withWidth (44.0f), juce::Justification::centredRight, false);
+        }
+    }
 
     if (stage == Stage::capturing)
     {
-        auto rec = juce::Rectangle<float> (bounds.getRight() - 120.0f, bounds.getY() + 14.0f, 96.0f, 18.0f);
+        auto rec = juce::Rectangle<float> (bounds.getRight() - 290.0f, bounds.getY() + 14.0f, 96.0f, 18.0f);
         g.setColour (alert.withAlpha (blink ? 1.0f : 0.35f));
         g.fillEllipse (rec.removeFromLeft (10.0f).withSizeKeepingCentre (8.0f, 8.0f));
         g.setFont (wide (10.5f, 0.25f));

@@ -29,7 +29,11 @@ Después de capturar, el plugin:
 4. Al final dale **STOP**. Cada doble muestra **ALINEANDO...** unos segundos (una canción de 4 minutos tarda unos 2 segundos en las pruebas).
 5. Dale **PLAY** otra vez: todos los dobles suenan alineados.
 
-En la pantalla del doble, arriba ves la **guía en azul** con la **voz alineada en celeste brillante** encima (deben coincidir) y abajo tu **voz original en violeta**.
+**La pantalla del doble:**
+- **Arriba:** la **guía** (azul) contra **lo que estás escuchando**. Con **ESCUCHAR ALINEADA** encendido ves la voz alineada en **celeste**, encima de la guía. Si lo apagas, ves tu voz original en **rosa** y se nota qué palabras entran antes o después.
+- **Barra de sincronía** (debajo): **celeste** donde la voz y la guía arrancan y terminan juntas, **roja** donde no coinciden.
+- **Abajo:** tu voz original con el contorno de la guía.
+- **Zoom:** rueda del mouse o pellizca el trackpad (también los botones **−**, **+** y **TODO**). Arrastra para moverte. Doble clic: acerca / vuelve a ver todo. Si estás con zoom y le das PLAY, la pantalla sigue la canción.
 
 ## Controles
 
