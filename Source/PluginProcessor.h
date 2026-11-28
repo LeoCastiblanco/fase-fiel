@@ -56,7 +56,7 @@ public:
     static juce::String slotPrefix (int slot) { return slot == 0 ? "kick_" : "snare_"; }
 
     /** Waveform screen: columns covering this many seconds across the screen. */
-    static constexpr int displayColumns = 848;
+    static constexpr int displayColumns = 928;
     static constexpr double displaySeconds = 3.0;
     /** Message thread: take the newest columns (returns how many were copied). */
     int popDisplayColumns (DisplayColumn* dest, int maxColumns);
@@ -70,7 +70,7 @@ private:
     struct SlotParams
     {
         std::atomic<float>* enabled = nullptr, *threshold = nullptr, *hold = nullptr, *focus = nullptr,
-                          * dynamics = nullptr, *level = nullptr, *offset = nullptr, *polarity = nullptr;
+                          * dynamics = nullptr, *level = nullptr, *offset = nullptr, *polarity = nullptr, *lowCut = nullptr;
     };
 
     std::array<std::unique_ptr<DrumSlot>, numSlots> slots;

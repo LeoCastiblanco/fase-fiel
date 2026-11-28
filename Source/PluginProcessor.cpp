@@ -31,7 +31,10 @@ APVTS::ParameterLayout FaseFielProcessor::createLayout()
                         NormalisableRange<float> (-60.0f, 0.0f, 0.1f), -24.0f, withUnit ("dB", 1)));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "hold", 1 }, name + "Retrigger",
                         NormalisableRange<float> (10.0f, 300.0f, 1.0f, 0.5f), kick ? 60.0f : 50.0f, withUnit ("ms", 0)));
-        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "focus", 1 }, name + "Focus",
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "lowcut", 1 }, name + "Low Cut",
+                        NormalisableRange<float> (20.0f, 250.0f, 1.0f, 0.5f), 20.0f, withUnit ("Hz", 0)));
+        // (ID stays "focus" so sessions saved with older versions keep their setting.)
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "focus", 1 }, name + (kick ? "High Cut" : "Focus"),
                         kick ? NormalisableRange<float> (40.0f, 400.0f, 1.0f, 0.5f)
                              : NormalisableRange<float> (100.0f, 2000.0f, 1.0f, 0.4f),
                         kick ? 100.0f : 220.0f, withUnit ("Hz", 0)));
@@ -69,6 +72,7 @@ FaseFielProcessor::FaseFielProcessor()
         sp.threshold = apvts.getRawParameterValue (p + "threshold");
         sp.hold      = apvts.getRawParameterValue (p + "hold");
         sp.focus     = apvts.getRawParameterValue (p + "focus");
+        sp.lowCut    = apvts.getRawParameterValue (p + "lowcut");
         sp.dynamics  = apvts.getRawParameterValue (p + "dynamics");
         sp.level     = apvts.getRawParameterValue (p + "level");
         sp.offset    = apvts.getRawParameterValue (p + "offset");
@@ -159,6 +163,7 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         st.thresholdDb  = sp.threshold->load();
         st.holdMs       = sp.hold->load();
         st.focusHz      = sp.focus->load();
+        st.lowCutHz     = sp.lowCut->load();
         st.dynamics     = sp.dynamics->load();
         st.levelDb      = sp.level->load();
         st.offsetMs     = sp.offset->load();

@@ -42,7 +42,7 @@ private:
     juce::ToggleButton power { "ON" }, polarity { "FASE AUTO" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerAtt, polarityAtt;
     juce::TextButton loadButton { "CARGAR" }, builtInButton { "INTERNO" };
-    LabelledKnob threshold, hold, focus, dynamics, level, offset;
+    LabelledKnob threshold, hold, lowCut, focus, dynamics, level, offset;
 
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String sampleName, errorText;

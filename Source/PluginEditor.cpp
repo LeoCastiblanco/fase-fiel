@@ -41,9 +41,12 @@ SlotPanel::SlotPanel (FaseFielProcessor& p, int s)
                  "Nivel a partir del cual se detecta un golpe. Gira a la izquierda para detectar golpes mas suaves."),
       hold      (p.apvts, FaseFielProcessor::slotPrefix (s) + "hold", "RETRIGGER",
                  "Tiempo minimo entre dos golpes. Subelo si salen golpes dobles."),
-      focus     (p.apvts, FaseFielProcessor::slotPrefix (s) + "focus", "FOCO",
-                 s == 0 ? "Frecuencia que escucha el detector (graves del bombo). Ayuda a ignorar la caja y los platos."
-                        : "Frecuencia que escucha el detector (cuerpo de la caja). Ayuda a ignorar el bombo y los platos."),
+      lowCut    (p.apvts, FaseFielProcessor::slotPrefix (s) + "lowcut", "LOW CUT",
+                 "El detector ignora lo que esta por debajo de esta frecuencia (retumbe, bajo, tom de piso). "
+                 "En 20 Hz esta apagado. No cambia como suena el sample."),
+      focus     (p.apvts, FaseFielProcessor::slotPrefix (s) + "focus", "HIGH CUT",
+                 "El detector ignora lo que esta por encima de esta frecuencia (caja, platos). "
+                 "No cambia como suena el sample."),
       dynamics  (p.apvts, FaseFielProcessor::slotPrefix (s) + "dynamics", juce::String::fromUTF8 ("DIN\xc3\x81MICA"),
                  "100 %: cada golpe del sample suena tan fuerte como tu golpe original (los suaves suaves, los crescendos se notan). 0 %: todos los golpes suenan igual."),
       level     (p.apvts, FaseFielProcessor::slotPrefix (s) + "level", "NIVEL", "Volumen del sample."),
@@ -76,7 +79,7 @@ SlotPanel::SlotPanel (FaseFielProcessor& p, int s)
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &power, &polarity, &loadButton, &builtInButton,
-             &threshold, &hold, &focus, &dynamics, &level, &offset })
+             &threshold, &hold, &lowCut, &focus, &dynamics, &level, &offset })
         addAndMakeVisible (c);
 
     refresh();
@@ -105,8 +108,8 @@ void SlotPanel::refresh()
 // listens to) and KICK SAMPLE (the sound that gets added).
 namespace
 {
-    juce::Rectangle<int> originalPlate (juce::Rectangle<int> b) { return b.withWidth (276); }
-    juce::Rectangle<int> samplePlate (juce::Rectangle<int> b)   { return b.withTrimmedLeft (288); }
+    juce::Rectangle<int> originalPlate (juce::Rectangle<int> b) { return b.withWidth (356); }
+    juce::Rectangle<int> samplePlate (juce::Rectangle<int> b)   { return b.withTrimmedLeft (368); }
 }
 
 void SlotPanel::resized()
@@ -119,8 +122,8 @@ void SlotPanel::resized()
         header.removeFromRight (6);
         lampArea = header.removeFromRight (24).withSizeKeepingCentre (18, 18);
         r.removeFromTop (54);
-        const int colW = r.getWidth() / 3;
-        for (auto* k : { &threshold, &hold, &focus })
+        const int colW = r.getWidth() / 4;
+        for (auto* k : { &threshold, &hold, &lowCut, &focus })
             k->setBounds (r.removeFromLeft (colW));
     }
 
@@ -469,7 +472,7 @@ FaseFielEditor::FaseFielEditor (FaseFielProcessor& p)
     addAndMakeVisible (kick);
     addAndMakeVisible (mix);
     addAndMakeVisible (output);
-    setSize (920, 640);
+    setSize (1000, 640);
     startTimerHz (30);
 }
 
@@ -513,10 +516,10 @@ void FaseFielEditor::timerCallback()
 
 void FaseFielEditor::resized()
 {
-    kick.setBounds   (36, 110, 620, 280);
-    mix.setBounds    (676, 160, 108, 150);
-    output.setBounds (788, 178, 86, 120);
-    display.setBounds (36, 414, 848, 212);
+    kick.setBounds   (36, 110, 700, 280);
+    mix.setBounds    (756, 160, 108, 150);
+    output.setBounds (868, 178, 86, 120);
+    display.setBounds (36, 414, 928, 212);
 }
 
 void FaseFielEditor::paint (juce::Graphics& g)
@@ -590,13 +593,13 @@ void FaseFielEditor::paint (juce::Graphics& g)
     }
 
     // Master faceplate.
-    auto master = juce::Rectangle<float> (666, 110, 218, 280);
+    auto master = juce::Rectangle<float> (746, 110, 218, 280);
     RackLookAndFeel::drawFaceplate (g, master);
     g.setColour (text);
     g.setFont (sans (18.0f, true));
     g.drawText ("MEZCLA", master.withHeight (50.0f), juce::Justification::centred, false);
     g.setColour (textDim);
     g.setFont (sans (10.0f, true));
-    g.drawText ("DRY", juce::Rectangle<float> (670, 270, 40, 14), juce::Justification::centredLeft, false);
-    g.drawText ("WET", juce::Rectangle<float> (750, 270, 40, 14), juce::Justification::centredRight, false);
+    g.drawText ("DRY", juce::Rectangle<float> (750, 270, 40, 14), juce::Justification::centredLeft, false);
+    g.drawText ("WET", juce::Rectangle<float> (830, 270, 40, 14), juce::Justification::centredRight, false);
 }

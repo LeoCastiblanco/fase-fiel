@@ -13,6 +13,18 @@ void Biquad::setLowpass (double sampleRate, double freq, double q) noexcept
     a2 = (float) ((1.0 - alpha) / a0);
 }
 
+void Biquad::setHighpass (double sampleRate, double freq, double q) noexcept
+{
+    const double w0 = juce::MathConstants<double>::twoPi * juce::jlimit (10.0, sampleRate * 0.45, freq) / sampleRate;
+    const double cw = std::cos (w0), alpha = std::sin (w0) / (2.0 * q);
+    const double a0 = 1.0 + alpha;
+    b0 = (float) (((1.0 + cw) * 0.5) / a0);
+    b1 = (float) (-(1.0 + cw) / a0);
+    b2 = b0;
+    a1 = (float) ((-2.0 * cw) / a0);
+    a2 = (float) ((1.0 - alpha) / a0);
+}
+
 void Biquad::setBandpass (double sampleRate, double freq, double q) noexcept
 {
     const double w0 = juce::MathConstants<double>::twoPi * juce::jlimit (10.0, sampleRate * 0.45, freq) / sampleRate;
@@ -86,7 +98,7 @@ void DrumSlot::prepare (double sampleRate)
     scratchDot.assign (lags, 0.0f);
     scratchEnergy.assign (lags, 0.0f);
 
-    lastFocus = -1.0f;
+    lastFocus = lastLowCut = -1.0f;
     updateFilters();
     reset();
 }
@@ -147,10 +159,11 @@ std::vector<DrumSlot::HitInfo> DrumSlot::takeHitLog()
 //==============================================================================
 void DrumSlot::updateFilters()
 {
-    if (juce::exactlyEqual (settings.focusHz, lastFocus))
+    if (juce::exactlyEqual (settings.focusHz, lastFocus) && juce::exactlyEqual (settings.lowCutHz, lastLowCut))
         return;
 
     lastFocus = settings.focusHz;
+    lastLowCut = settings.lowCutHz;
 
     for (auto* bank : { &filters, &analysisFilters })
         for (auto& f : *bank)
@@ -159,14 +172,26 @@ void DrumSlot::updateFilters()
             else                    f.setBandpass (sr, settings.focusHz, 0.9);
         }
 
-    // Kick: a single 12 dB/oct stage, so the attack (which starts higher in pitch)
-    // still reaches the detector quickly.
+    // Kick: HIGH CUT is a single 12 dB/oct stage, so the attack (which starts higher
+    // in pitch) still reaches the detector quickly. The second stage is the LOW CUT
+    // (kept at least an octave under the HIGH CUT). The sample's attack goes through
+    // the very same filters, so the alignment stays exact whatever the settings.
     if (kind == Kind::kick)
+    {
+        const double lowCut = juce::jmin ((double) settings.lowCutHz, settings.focusHz * 0.5);
         for (auto* bank : { &filters, &analysisFilters })
         {
             auto& second = (*bank)[1];
-            second.b0 = 1.0f; second.b1 = second.b2 = second.a1 = second.a2 = 0.0f;
+            if (lowCut <= 20.5)
+            {
+                second.b0 = 1.0f; second.b1 = second.b2 = second.a1 = second.a2 = 0.0f; // off
+            }
+            else
+            {
+                second.setHighpass (sr, lowCut, 0.707);
+            }
         }
+    }
 }
 
 float DrumSlot::filterSample (float x) noexcept

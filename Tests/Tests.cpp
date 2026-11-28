@@ -96,15 +96,17 @@ namespace
         }
     }
 
-    void alignmentTest (double sr, bool withBleed)
+    void alignmentTest (double sr, bool withBleed, float lowCutHz = 20.0f)
     {
-        std::cout << "\nAlignment test @ " << sr << " Hz" << (withBleed ? " (with snare bleed + noise)" : "") << std::endl;
+        std::cout << "\nAlignment test @ " << sr << " Hz" << (withBleed ? " (with snare bleed + noise)" : "")
+                  << (lowCutHz > 20.0f ? " LOW CUT " + juce::String (lowCutHz, 0).toStdString() + " Hz" : "") << std::endl;
 
         FaseFielProcessor p;
         p.setRateAndBufferSizeDetails (sr, 512);
         p.prepareToPlay (sr, 512);
         // With snare bleed the threshold is set above the bleed, as you would in a session.
         setParam (p, "kick_threshold", withBleed ? -18.0f : -30.0f);
+        setParam (p, "kick_lowcut", lowCutHz);
         setParam (p, "mix", 1.0f);
         p.getSlot (0).enableHitLog (true);
 
@@ -396,6 +398,7 @@ int main (int argc, char** argv)
     alignmentTest (44100.0, false);
     alignmentTest (48000.0, true);
     alignmentTest (96000.0, true);
+    alignmentTest (48000.0, true, 45.0f);
     differentSampleTest (48000.0);
     dryNullTest (48000.0);
     wetMatchesDryTest (48000.0);

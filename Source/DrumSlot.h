@@ -26,6 +26,7 @@ struct Biquad
 
     void setLowpass  (double sampleRate, double freq, double q) noexcept;
     void setBandpass (double sampleRate, double freq, double q) noexcept;
+    void setHighpass (double sampleRate, double freq, double q) noexcept;
 };
 
 //==============================================================================
@@ -34,7 +35,8 @@ struct SlotSettings
     bool  enabled      = true;
     float thresholdDb  = -24.0f;  // detection threshold on the focused signal
     float holdMs       = 60.0f;   // minimum time between two hits
-    float focusHz      = 100.0f;  // detection filter frequency
+    float focusHz      = 100.0f;  // detection filter frequency (kick: HIGH CUT)
+    float lowCutHz     = 20.0f;   // kick: detection LOW CUT (20 Hz = practically off)
     float dynamics     = 1.0f;    // 0 = every hit equal, 1 = each hit as loud as the original
     float levelDb      = 0.0f;    // sample level
     float offsetMs     = 0.0f;    // manual fine shift after automatic alignment
@@ -135,7 +137,7 @@ private:
     int searchBefore = 0, searchAfter = 0, matchLength = 0, latency = 0, fadeLength = 1;
 
     SlotSettings settings;
-    float lastFocus = -1.0f;
+    float lastFocus = -1.0f, lastLowCut = -1.0f;
     std::array<Biquad, 2> filters, analysisFilters;
 
     std::vector<float> ring;  // filtered input history

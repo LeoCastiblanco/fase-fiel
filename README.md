@@ -22,7 +22,8 @@ El plugin trabaja con una latencia fija de 35 ms que tu DAW compensa sola (no la
 | **INTERNO** | Vuelve al sonido interno. |
 | **UMBRAL** | Desde qué volumen se considera un golpe. También lo puedes mover **arrastrando la línea naranja en la pantalla**. Bájalo para que agarre las ghost notes, súbelo para ignorarlas. |
 | **RETRIGGER** | Tiempo mínimo entre golpes. Súbelo si salen golpes dobles. |
-| **FOCO** | Frecuencia que escucha el detector. Ayuda a ignorar la caja y los platos. |
+| **LOW CUT** | El detector ignora lo que está por debajo de esta frecuencia (retumbe, bajo, tom de piso). En 20 Hz está apagado. No cambia cómo suena el sample. |
+| **HIGH CUT** | El detector ignora lo que está por encima de esta frecuencia (caja, platos). No cambia cómo suena el sample. |
 | **DINÁMICA** | 100 % (por defecto): cada golpe del sample suena tan fuerte como el golpe original, así que los golpes suaves siguen suaves y los crescendos se notan. 0 %: todos los golpes iguales. |
 | **NIVEL** | Volumen del sample. |
 | **OFFSET** | Ajuste fino a mano. Déjalo en 0 para fase perfecta. |
@@ -32,7 +33,7 @@ El plugin trabaja con una latencia fija de 35 ms que tu DAW compensa sola (no la
 
 **Pantalla:** abajo ves los últimos 3 segundos: tu bombo original en morado, el sample en verde y una línea verde donde entra cada golpe del sample. La línea blanca es lo que escucha el detector, y la línea naranja es el UMBRAL. Si la línea blanca pasa por encima de la naranja, ese golpe dispara el sample; si se queda en la zona oscura del medio, se ignora. Arrastra la línea naranja con el mouse para moverla (doble clic la devuelve a su valor inicial).
 
-**Consejo:** pon el plugin en la pista del micrófono de bombo. Si lo pones en una pista con toda la batería, usa UMBRAL y FOCO para que solo detecte el bombo.
+**Consejo:** pon el plugin en la pista del micrófono de bombo. Si lo pones en una pista con toda la batería, usa UMBRAL, LOW CUT y HIGH CUT para que solo detecte el bombo.
 
 ## Cómo conseguir el plugin
 
