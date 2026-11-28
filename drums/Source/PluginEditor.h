@@ -121,7 +121,8 @@ private:
     juce::Slider amount;
     AlignButton alignButton;
     Segmented role { { juce::String::fromUTF8 ("GUÍA"), "SIGUE" } };
-    Segmented grid { { "1/8", "1/16", "1/32" } };
+    Segmented grid { { "1/4", "1/8", "1/16", "1/32" } };
+    Segmented feel { { "RECTO", "TRESILLO", "AUTO" } };
     juce::TextButton exportButton { "EXPORTAR WAVS" };
     juce::TooltipWindow tooltips { this, 600 };
     juce::String shownStatus;

@@ -319,7 +319,7 @@ void DrumsProcessor::setStateInformation (const void* data, int size)
     group.restoreState (*xml);
     const auto session = xml->getStringAttribute ("session");
 
-    for (auto* a : { "uid", "customName", "amount", "division", "session", "regionStart", "regionEnd",
+    for (auto* a : { "uid", "customName", "amount", "division", "feel", "session", "regionStart", "regionEnd",
                      "regionRate", "gridBpm", "gridPpq", "gridSample", "onsets" })
         xml->removeAttribute (a);
     apvts.replaceState (juce::ValueTree::fromXml (*xml));

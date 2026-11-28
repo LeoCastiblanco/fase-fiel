@@ -279,22 +279,46 @@ void TrackList::drawLeft (juce::Graphics& g, juce::Rectangle<float> area)
     {
         auto gr = map != nullptr ? map->grid : group.currentGrid();
         gr.division = group.getDivision();
-        const double stepQ = 4.0 / gr.division;
+        gr.feel = group.getFeel();
+        const bool mapMatches = map != nullptr && map->grid.feel == gr.feel && map->grid.division == gr.division;
+        const double W = gr.windowQuarters();
         const double p0 = gr.ppqAt (viewStart), p1 = gr.ppqAt (viewStart + len);
-        for (double q = std::floor (p0 / stepQ) * stepQ; q <= p1; q += stepQ)
+        for (double w0 = std::floor (p0 / W) * W; w0 <= p1; w0 += W)
         {
-            const float x = xOf (gr.sampleAtPpq (q));
-            if (x < waveX || x > waveR) continue;
-            const bool bar = std::abs (std::fmod (q + 1.0e-6, 4.0)) < 1.0e-3;
-            const bool beat = std::abs (q - std::round (q)) < 1.0e-6;
-            g.setColour (bar ? juce::Colour (0xff7a3a14) : beat ? juce::Colour (0xff4a210c) : juce::Colour (0xff27110a));
-            g.drawVerticalLine ((int) x, listTop - 4.0f, area.getBottom());
-            if (bar)
+            // Straight or triplets in this beat (AUTO: what ALINEAR decided).
+            bool triplet = gr.feel == 1;
+            if (gr.feel == 2 && mapMatches)
+                triplet = map->isTripletWindow ((juce::int64) std::llround (w0 / W));
+            const double stepQ = gr.stepQuarters (triplet);
+            const int steps = juce::roundToInt (W / stepQ);
+            for (int k = 0; k < steps; ++k)
             {
-                g.setColour (juce::Colour (0xffc98a4a));
-                g.setFont (Sun::mono (11.0f));
-                g.drawText (juce::String ((int) std::floor (q / 4.0 + 1.0e-6) + 1), juce::Rectangle<float> (x + 4.0f, area.getBottom() - 16.0f, 40.0f, 14.0f),
-                            juce::Justification::centredLeft);
+                const double q = w0 + k * stepQ;
+                const float x = xOf (gr.sampleAtPpq (q));
+                if (x < waveX || x > waveR) continue;
+                const bool bar = std::abs (std::fmod (q + 1.0e-6, 4.0)) < 1.0e-3;
+                const bool beat = std::abs (q - std::round (q)) < 1.0e-6;
+                const auto sub = triplet ? juce::Colour (0xff3a1c0c) : juce::Colour (0xff27110a);
+                g.setColour (bar ? juce::Colour (0xff7a3a14) : beat ? juce::Colour (0xff4a210c) : sub);
+                g.drawVerticalLine ((int) x, listTop - 4.0f, area.getBottom());
+                if (bar)
+                {
+                    g.setColour (juce::Colour (0xffc98a4a));
+                    g.setFont (Sun::mono (11.0f));
+                    g.drawText (juce::String ((int) std::floor (q / 4.0 + 1.0e-6) + 1), juce::Rectangle<float> (x + 4.0f, area.getBottom() - 16.0f, 40.0f, 14.0f),
+                                juce::Justification::centredLeft);
+                }
+            }
+            if (triplet)
+            {
+                // A little "3" over the beats played as triplets.
+                const float x = xOf (gr.sampleAtPpq (w0 + W * 0.5));
+                if (x > waveX + 6.0f && x < waveR - 6.0f)
+                {
+                    g.setColour (Sun::amber.withAlpha (0.8f));
+                    g.setFont (Sun::mono (10.0f));
+                    g.drawText ("3", juce::Rectangle<float> (x - 8.0f, area.getY() + 22.0f, 16.0f, 11.0f), juce::Justification::centred);
+                }
             }
         }
     }
@@ -667,9 +691,14 @@ DrumsEditor::DrumsEditor (DrumsProcessor& p)
     role.setTooltip (fromUtf8 ("GUÍA: esta pista dice dónde están los golpes (bombo, caja). SIGUE: se mueve igual que las GUÍA."));
     addAndMakeVisible (role);
 
-    grid.onChange = [this] (int i) { group.setDivision (i == 0 ? 8 : i == 1 ? 16 : 32); };
-    grid.setTooltip (fromUtf8 ("A qué figura se pegan los golpes: corcheas, semicorcheas o fusas."));
+    grid.onChange = [this] (int i) { group.setDivision (i == 0 ? 4 : i == 1 ? 8 : i == 2 ? 16 : 32); };
+    grid.setTooltip (fromUtf8 ("A qué figura se pegan los golpes: negras, corcheas, semicorcheas o fusas."));
     addAndMakeVisible (grid);
+
+    feel.onChange = [this] (int i) { group.setFeel (i); };
+    feel.setTooltip (fromUtf8 ("RECTO: grilla normal. TRESILLO: 3 en el tiempo de 2 (tresillo de negra, corchea o semicorchea, según la figura). "
+                               "AUTO: decide en cada tiempo si se tocó recto o en tresillo (para música que mezcla los dos)."));
+    addAndMakeVisible (feel);
 
     exportButton.onClick = [this] { group.exportWavs(); };
     exportButton.setTooltip (fromUtf8 ("Guarda cada pista ya alineada como WAV (empiezan en el compás 1) en Música/Pimp My Drums."));
@@ -734,8 +763,8 @@ void DrumsEditor::buildBackground()
     panelWood = Sun::makeWood (1080, 224, juce::Colour (0xff6b3818), 9u);
     Sun::drawPanel (g, { 50.0f, 528.0f, 1080.0f, 224.0f }, panelWood, fromUtf8 ("ALINEACIÓN"));
     Sun::drawLabel (g, { 70.0f, 566.0f, 140.0f, 18.0f }, fromUtf8 ("CUÁNTO"), 14.0f, juce::Justification::centred);
-    Sun::drawLabel (g, { 806.0f, 562.0f, 300.0f, 18.0f }, "ESTA PISTA", 13.0f);
-    Sun::drawLabel (g, { 806.0f, 628.0f, 300.0f, 18.0f }, "GRILLA", 13.0f);
+    Sun::drawLabel (g, { 806.0f, 560.0f, 300.0f, 18.0f }, "ESTA PISTA", 13.0f);
+    Sun::drawLabel (g, { 806.0f, 622.0f, 300.0f, 18.0f }, "GRILLA", 13.0f);
 }
 
 void DrumsEditor::resized()
@@ -743,9 +772,10 @@ void DrumsEditor::resized()
     tracks.setBounds (50, 122, 1080, 389);
     amount.setBounds (70, 586, 140, 140);
     alignButton.setBounds (322, 572, 456, 108);
-    role.setBounds (806, 584, 240, 36);
-    grid.setBounds (806, 650, 240, 30);
-    exportButton.setBounds (806, 696, 240, 36);
+    role.setBounds (806, 582, 290, 34);
+    grid.setBounds (806, 642, 290, 28);
+    feel.setBounds (806, 674, 290, 28);
+    exportButton.setBounds (806, 710, 290, 32);
     buildBackground();
 }
 
@@ -802,7 +832,8 @@ void DrumsEditor::timerCallback()
         amount.setValue (group.getAmount(), juce::dontSendNotification);
     role.setSelected (proc.isGuide() ? 0 : 1);
     const int d = group.getDivision();
-    grid.setSelected (d == 8 ? 0 : d == 16 ? 1 : 2);
+    grid.setSelected (d == 4 ? 0 : d == 8 ? 1 : d == 16 ? 2 : 3);
+    feel.setSelected (group.getFeel());
     alignButton.setProgress (group.getProgress(), group.getStage() == DrumGroup::Stage::analysing);
     exportButton.setEnabled (group.getStage() == DrumGroup::Stage::ready && ! group.isExporting());
 

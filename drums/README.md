@@ -37,7 +37,8 @@ Ableton no deja que un plugin edite los clips, así que el plugin **graba lo que
 | **ALINEAR** | Busca los golpes en las pistas GUÍA y alinea toda la batería. Vuelve a dárselo si cambias algo en las pistas. |
 | **CUÁNTO** | 100 %: pegado a la grilla. Menos: se acerca a la grilla pero conserva parte del groove. Se aplica al momento. |
 | **ESTA PISTA: GUÍA / SIGUE** | GUÍA dice dónde están los golpes. SIGUE se mueve igual que las GUÍA. |
-| **GRILLA** | Corcheas (1/8), semicorcheas (1/16) o fusas (1/32). |
+| **GRILLA** | Figura: negras (1/4), corcheas (1/8), semicorcheas (1/16) o fusas (1/32). |
+| **RECTO / TRESILLO / AUTO** | **RECTO**: grilla normal. **TRESILLO**: 3 golpes en el tiempo de 2 (tresillo de negra, de corchea o de semicorchea, según la figura elegida). **AUTO**: decide tiempo por tiempo si lo tocaste recto o en tresillo, ideal para música latina que mezcla los dos. En la pantalla, los tiempos en tresillo se ven teñidos y con un pequeño "3". |
 | **EXPORTAR WAVS** | Una WAV por pista, ya alineada. |
 
 **Consejos**
@@ -68,7 +69,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-El programa de pruebas (`PimpMyDrumsTests`) arma una batería sintética de 6 micrófonos (bombo, caja, hi-hat, overheads con un crash largo, room) tocada suelta contra la grilla y comprueba: que encuentra todos los golpes, que quedan en la grilla (peor caso ~0,5 ms), que los 6 micrófonos se mueven exactamente igual (error 0), que ningún golpe se duplica, que los fades no hacen click ni bajan el volumen del crash, y que 6 copias del plugin en un host simulado se encuentran, graban, alinean, exportan y guardan la edición.
+El programa de pruebas (`PimpMyDrumsTests`) arma una batería sintética de 6 micrófonos (bombo, caja, hi-hat, overheads con un crash largo, room) tocada suelta contra la grilla y comprueba: que encuentra todos los golpes, que quedan en la grilla (peor caso ~0,5 ms), que un groove en tresillo queda en la grilla de tresillo y que AUTO separa compases rectos de compases en tresillo, que los 6 micrófonos se mueven exactamente igual (error 0), que ningún golpe se duplica, que los fades no hacen click ni bajan el volumen del crash, y que 6 copias del plugin en un host simulado se encuentran, graban, alinean, exportan y guardan la edición.
 
 ## Licencia
 

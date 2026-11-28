@@ -35,8 +35,10 @@ public:
     // Settings shared by the whole kit.
     void setAmount (float percent);              // CUÁNTO, 0..100
     float getAmount() const noexcept { return amount.load(); }
-    void setDivision (int division);             // 8, 16 or 32
+    void setDivision (int division);             // 4, 8, 16 or 32
     int getDivision() const noexcept { return division.load(); }
+    void setFeel (int feel);                     // 0 recto, 1 tresillo, 2 auto
+    int getFeel() const noexcept { return feel.load(); }
 
     // ALINEAR, export, state.
     void align();
@@ -90,7 +92,7 @@ private:
     std::atomic<juce::int64> anchorSample { 0 };
 
     std::atomic<float> amount { 100.0f };
-    std::atomic<int> division { 16 };
+    std::atomic<int> division { 16 }, feel { 0 };
 
     std::atomic<Stage> stage { Stage::idle };
     std::atomic<Fail> fail { Fail::none };

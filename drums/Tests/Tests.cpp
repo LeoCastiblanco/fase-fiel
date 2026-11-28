@@ -104,7 +104,9 @@ namespace
         return s;
     }
 
-    Kit makeKit (uint64_t seed)
+    /** style 0: straight rock beat with crashes. 1: everything in eighth-note triplets.
+        2: two straight bars then two triplet bars (like a lot of Latin music). */
+    Kit makeKit (uint64_t seed, int style = 0)
     {
         Kit k;
         juce::Random rng ((juce::int64) seed);
@@ -131,6 +133,22 @@ namespace
         {
             const double bar = b * 16.0;
             auto off = [&rng] { return (int) ((rng.nextFloat() * 2.0f - 1.0f) * 0.015f * (float) sr); };
+            if (style == 1 || (style == 2 && b >= 2))
+            {
+                // Triplet feel: hi-hat 3 per beat, kick on the last triplet of beats 2 and 4.
+                const double t3 = 4.0 / 3.0;  // one eighth-note triplet, in sixteenths
+                for (int beat = 0; beat < 4; ++beat)
+                    for (int k3 = 0; k3 < 3; ++k3)
+                        k.notes.push_back ({ hat, bar + beat * 4.0 + k3 * t3, off(), k3 == 0 ? 0.9f : 0.6f });
+                k.notes.push_back ({ kick, bar + 0.0, off(), 1.0f });
+                k.notes.push_back ({ kick, bar + 4.0 + 2.0 * t3, off(), 0.9f });
+                k.notes.push_back ({ kick, bar + 8.0, off(), 1.0f });
+                k.notes.push_back ({ kick, bar + 12.0 + 2.0 * t3, off(), 0.9f });
+                k.notes.push_back ({ snare, bar + 4.0, off(), 1.0f });
+                k.notes.push_back ({ snare, bar + 12.0, off(), 1.0f });
+                k.notes.push_back ({ snare, bar + 8.0 + t3, off(), 0.8f });
+                continue;
+            }
             for (int e = 0; e < 8; ++e)
                 k.notes.push_back ({ hat, bar + e * 2.0, off(), e % 2 == 0 ? 0.9f : 0.6f });
             k.notes.push_back ({ kick, bar + 0.0, off(), 1.0f });
@@ -138,7 +156,7 @@ namespace
             k.notes.push_back ({ kick, bar + 10.0, off(), 1.0f });
             k.notes.push_back ({ snare, bar + 4.0, off(), 1.0f });
             k.notes.push_back ({ snare, bar + 12.0, off(), 1.0f });
-            if (b == 0 || b == 2)
+            if ((b == 0 || b == 2) && style == 0)
                 k.notes.push_back ({ crash, bar + 0.0, 0, 1.0f });  // with the kick on beat 1
         }
         // Crash hits exactly with the kick of the same beat (same human timing).
@@ -431,6 +449,106 @@ namespace
     }
 
     //==============================================================================
+    /** Worst distance (samples) of the real kick/snare hits from their grid line after the map. */
+    double worstOffGrid (const Kit& kit, const DrumEngine::EditMap& map, double& before)
+    {
+        double worst = 0.0;
+        before = 0.0;
+        for (auto& n : kit.notes)
+        {
+            if (n.drum != kick && n.drum != snare) continue;
+            const auto d = kit.delay[n.drum == kick ? 0 : 1][n.drum];
+            const auto gridLine = (juce::int64) std::llround (n.gridPos * step16) + (juce::int64) (0.25 * sr) + d;
+            const auto truth = gridLine + n.offset;
+            const auto now = truth + map.shiftAt (truth + map.shiftAt (truth));
+            worst = std::max (worst, (double) std::abs (now - gridLine));
+            before = std::max (before, (double) std::abs (truth - gridLine));
+            if (getenv ("PMD_DEBUG") && std::abs (now - gridLine) > 0.0006 * sr)
+            {
+                std::cout << "   off: " << (n.drum == kick ? "kick" : "snare") << " grid " << gridLine << " truth " << truth << " now " << now << std::endl;
+                for (auto& h : map.hits) if (std::abs (h.onset - truth) < 3000) std::cout << "      hit " << h.onset << " target " << h.target << " shift " << h.shift << " moved " << h.moved << " cut " << h.cut << std::endl;
+            }
+        }
+        return worst;
+    }
+
+    std::vector<DrumEngine::Onset> findHits (const Kit& kit)
+    {
+        std::vector<std::vector<DrumEngine::Onset>> per;
+        for (int t : { 0, 1 })
+            per.push_back (DrumEngine::detectOnsets (kit.tracks[0][(size_t) t].data(), songLength, sr));
+        auto onsets = DrumEngine::mergeOnsets (per, sr);
+        if (getenv ("PMD_DEBUG"))
+            for (int t = 0; t < 2; ++t)
+            {
+                std::cout << "   track" << t << ":";
+                for (auto& o : per[(size_t) t]) std::cout << " " << o.pos << "(" << juce::String (o.strengthDb, 0) << ")";
+                std::cout << std::endl;
+            }
+        auto act = DrumEngine::makeActivity (0, songLength);
+        for (int t = 0; t < Kit::numTracks; ++t)
+        {
+            const auto& x = kit.tracks[0][(size_t) t];
+            DrumEngine::addTrackActivity (act, [&x] (juce::int64 i) { return (i >= 0 && i < (juce::int64) x.size()) ? x[(size_t) i] : 0.0f; });
+        }
+        DrumEngine::chooseCuts (onsets, act, sr);
+        return onsets;
+    }
+
+    void testTriplets()
+    {
+        std::cout << "\nTriplets (tresillos)" << std::endl;
+        {
+            auto kit = makeKit (21, 1);
+            auto onsets = findHits (kit);
+            auto grid = makeGrid();
+            grid.division = 8;
+            grid.feel = 1;
+            auto map = DrumEngine::buildMap (onsets, grid, 1.0f, 0, songLength, sr);
+            double before = 0.0;
+            const double worst = worstOffGrid (kit, map, before);
+            check (worst <= 0.001 * sr, juce::String::formatted ("TRESILLO 1/8: triplet groove on the triplet grid (worst %.2f ms, was %.2f ms)", worst / sr * 1000.0, before / sr * 1000.0));
+
+            grid.feel = 0;
+            auto straight = DrumEngine::buildMap (onsets, grid, 1.0f, 0, songLength, sr);
+            const double wrong = worstOffGrid (kit, straight, before);
+            check (wrong > 0.02 * sr, juce::String::formatted ("(sanity) the straight grid would wreck that groove (%.0f ms off)", wrong / sr * 1000.0));
+
+            // Quarter-note and sixteenth-note triplet grids contain the right points.
+            DrumEngine::Grid q = makeGrid();
+            q.division = 4; q.feel = 1;
+            const auto qt = q.nearestStep (q.anchorSample + (juce::int64) std::llround (spq * 2.0 / 3.0) + 30);
+            q.division = 16;
+            const auto st = q.nearestStep (q.anchorSample + (juce::int64) std::llround (spq / 6.0) - 25);
+            check (qt == q.anchorSample + (juce::int64) std::llround (spq * 2.0 / 3.0) && st == q.anchorSample + (juce::int64) std::llround (spq / 6.0),
+                   "quarter-note (1/4T) and sixteenth-note (1/16T) triplet grids");
+        }
+        {
+            auto kit = makeKit (33, 2);
+            if (getenv ("PMD_DUMP2"))
+            {
+                for (auto& n : kit.notes) { auto st = (juce::int64) std::llround (n.gridPos * step16) + n.offset + (juce::int64) (0.25 * sr); if (st > 354000 && st < 356500) std::cout << "note " << n.drum << " at " << st << std::endl; }
+                for (juce::int64 t = 355150; t < 355460; t += 6) std::cout << t << " " << kit.tracks[0][1][(size_t) t] << std::endl;
+            }
+            auto onsets = findHits (kit);
+            auto grid = makeGrid();
+            grid.division = 8;
+            grid.feel = 2;
+            auto map = DrumEngine::buildMap (onsets, grid, 1.0f, 0, songLength, sr);
+            double before = 0.0;
+            const double worst = worstOffGrid (kit, map, before);
+            check (worst <= 0.001 * sr, juce::String::formatted ("AUTO: straight bars and triplet bars each on their own grid (worst %.2f ms, was %.2f ms)", worst / sr * 1000.0, before / sr * 1000.0));
+            int tripletBeats = 0, wrongBeats = 0;
+            for (auto w : map.tripletWindows)
+            {
+                if (w >= 8 && w < 16) ++tripletBeats;   // bars 3-4 are beats 8..15
+                else ++wrongBeats;
+            }
+            check (tripletBeats >= 7 && wrongBeats == 0, "AUTO found the triplet beats (" + juce::String (tripletBeats) + " of 8) and no false ones (" + juce::String (wrongBeats) + ")");
+        }
+    }
+
+    //==============================================================================
     struct FakeHost : juce::AudioPlayHead
     {
         juce::int64 pos = 0;
@@ -605,6 +723,7 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     std::cout << "Pimp My Drums tests" << std::endl;
     testEngine();
+    testTriplets();
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
     std::cout << (failures == 0 ? "\nALL TESTS PASSED" : "\nSOME TESTS FAILED: " + std::to_string (failures)) << std::endl;
     return failures == 0 ? 0 : 1;

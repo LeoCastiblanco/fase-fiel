@@ -91,6 +91,7 @@ DrumEngine::Grid DrumGroup::currentGrid() const
     g.anchorSample = anchorSample.load();
     g.sampleRate = rate.load();
     g.division = division.load();
+    g.feel = feel.load();
     return g;
 }
 
@@ -98,7 +99,12 @@ void DrumGroup::setAmount (float percent) { amount.store (juce::jlimit (0.0f, 10
 
 void DrumGroup::setDivision (int d)
 {
-    if (d == 8 || d == 16 || d == 32) division.store (d);
+    if (d == 4 || d == 8 || d == 16 || d == 32) division.store (d);
+}
+
+void DrumGroup::setFeel (int f)
+{
+    if (f >= 0 && f <= 2) feel.store (f);
 }
 
 std::shared_ptr<const DrumEngine::EditMap> DrumGroup::getMap() const
@@ -282,6 +288,7 @@ void DrumGroup::launchRebuild()
             o = onsets; g = grid; r0 = regionStart; r1 = regionEnd; sr = regionRate;
         }
         g.division = division.load();
+        g.feel = feel.load();
         auto m = std::make_shared<const DrumEngine::EditMap> (
             DrumEngine::buildMap (o, g, amount.load() / 100.0f, r0, r1, sr));
         {
@@ -298,7 +305,7 @@ void DrumGroup::tick()
     if (busy.load() || stage.load() != Stage::ready) return;
     auto m = getMap();
     if (m == nullptr) return;
-    if (! juce::approximatelyEqual (m->amount, amount.load() / 100.0f) || m->grid.division != division.load())
+    if (! juce::approximatelyEqual (m->amount, amount.load() / 100.0f) || m->grid.division != division.load() || m->grid.feel != feel.load())
         launchRebuild();
 }
 
@@ -358,6 +365,7 @@ void DrumGroup::writeState (juce::XmlElement& xml) const
     const std::lock_guard<std::mutex> l (resultLock);
     xml.setAttribute ("amount", (double) amount.load());
     xml.setAttribute ("division", division.load());
+    xml.setAttribute ("feel", feel.load());
     if (map == nullptr || sessionId.isEmpty()) return;
     xml.setAttribute ("session", sessionId);
     xml.setAttribute ("regionStart", juce::String (regionStart));
@@ -378,6 +386,7 @@ void DrumGroup::restoreState (const juce::XmlElement& xml)
 
     amount.store ((float) xml.getDoubleAttribute ("amount", 100.0));
     setDivision (xml.getIntAttribute ("division", 16));
+    setFeel (xml.getIntAttribute ("feel", 0));
 
     DrumEngine::Grid g;
     g.bpm = xml.getDoubleAttribute ("gridBpm", 120.0);
@@ -385,6 +394,7 @@ void DrumGroup::restoreState (const juce::XmlElement& xml)
     g.anchorSample = xml.getStringAttribute ("gridSample").getLargeIntValue();
     g.sampleRate = xml.getDoubleAttribute ("regionRate", 44100.0);
     g.division = division.load();
+    g.feel = feel.load();
     const auto r0 = xml.getStringAttribute ("regionStart").getLargeIntValue();
     const auto r1 = xml.getStringAttribute ("regionEnd").getLargeIntValue();
     auto o = onsetsFromString (xml.getStringAttribute ("onsets"));

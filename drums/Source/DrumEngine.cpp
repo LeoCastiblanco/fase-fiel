@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace DrumEngine
 {
@@ -16,15 +17,25 @@ namespace DrumEngine
         constexpr double crossfadeSeconds = 0.004;    // length of each crossfade
         constexpr double minMoveSeconds = 0.0003;     // closer than this to the grid: no cut
         constexpr double minSegmentSeconds = 0.015;   // shortest piece allowed
-        constexpr double protectAttackSeconds = 0.020; // a gap fill never reuses this much of the previous attack
+        constexpr double protectAttackSeconds = 0.010; // a gap fill never reuses this much of the previous attack
+    }
+
+    int64 Grid::nearestOn (int64 sample, bool triplet) const
+    {
+        const double step = stepQuarters (triplet);
+        const double ppq = ppqAt ((double) sample);
+        const double q = std::round (ppq / step) * step;
+        return roundToInt64 (sampleAtPpq (q));
     }
 
     int64 Grid::nearestStep (int64 sample) const
     {
-        const double step = 4.0 / division; // in quarter notes
-        const double ppq = ppqAt ((double) sample);
-        const double q = std::round (ppq / step) * step;
-        return roundToInt64 (sampleAtPpq (q));
+        return nearestOn (sample, feel == 1);
+    }
+
+    bool EditMap::isTripletWindow (int64 w) const
+    {
+        return std::binary_search (tripletWindows.begin(), tripletWindows.end(), w);
     }
 
     size_t EditMap::segmentAt (int64 t) const
@@ -76,7 +87,10 @@ namespace DrumEngine
             float peak = -200.0f;
             for (int64 k = f; k < f + ahead; ++k) peak = std::max (peak, db[(size_t) k]);
             if (peak < floorDb) continue;
-            const float r = db[(size_t) f] - std::max (before, floorDb - 12.0f);
+            // The jump over the next ~2 ms (a hit landing on the tail of the previous one can
+            // need a couple of frames to show).
+            const float now = std::max ({ db[(size_t) f], db[(size_t) f + 1], db[(size_t) f + 2] });
+            const float r = now - std::max (before, floorDb - 12.0f);
             rise[(size_t) f] = r;
         }
 
@@ -108,14 +122,22 @@ namespace DrumEngine
             const int64 preStart = std::max<int64> (0, frameStart - (int64) (0.008 * sr));
             const int64 preEnd = std::max<int64> (preStart, frameStart - 2 * hop);
             for (int64 i = preStart; i < preEnd; ++i) pre = std::max (pre, std::abs (x[i]));
-            const float threshold = std::min (0.7f * peakAbs, std::max (0.15f * peakAbs, 1.5f * pre));
+            const float threshold = std::min (0.7f * peakAbs, std::max (0.3f * peakAbs, 1.5f * pre));
 
             int64 onset = peakPos;
             for (int64 i = searchStart; i <= peakPos; ++i)
                 if (std::abs (x[i]) >= threshold) { onset = i; break; }
+            // Back to where that first swing of the attack starts rising.
+            for (int64 limit = std::max (searchStart, onset - (int64) (0.002 * sr));
+                 onset > limit && x[onset - 1] * x[onset] > 0.0f
+                 && std::abs (x[onset]) - std::abs (x[onset - 1]) > 0.005f * peakAbs;)   // still clearly rising
+                --onset;
 
+            // Strength = the first ~1.5 ms only, so a soft hit (bleed) right before a loud one
+            // does not borrow the loud one's level.
+            const int64 strengthFrames = std::max<int64> (2, (int64) std::lround (0.0015 * sr / hop));
             float peak = -200.0f;
-            for (int64 k = f; k < std::min (frames, f + ahead); ++k) peak = std::max (peak, db[(size_t) k]);
+            for (int64 k = f; k < std::min (frames, f + strengthFrames); ++k) peak = std::max (peak, db[(size_t) k]);
             if (onset - lastOnset < minGap)
             {
                 // Two hits very close together: keep the clearly stronger one (a snare hit
@@ -143,11 +165,13 @@ namespace DrumEngine
         std::vector<Onset> out;
         for (size_t i = 0; i < all.size();)
         {
+            // One drum reaches its own close mic first and loudest; the other mics get it
+            // later and quieter (bleed). So the strongest of the cluster gives the time.
             Onset o = all[i];
             size_t j = i + 1;
             while (j < all.size() && all[j].pos - all[i].pos <= window)
             {
-                o.strengthDb = std::max (o.strengthDb, all[j].strengthDb);
+                if (all[j].strengthDb > o.strengthDb) o = all[j];
                 ++j;
             }
             out.push_back (o);
@@ -237,7 +261,55 @@ namespace DrumEngine
         const int minMove = std::max (1, (int) std::lround (minMoveSeconds * sr));
         const int64 minSeg = std::max<int64> (2 * m.crossfade + 8, (int64) std::lround (minSegmentSeconds * sr));
         const int64 protect = (int64) std::lround (protectAttackSeconds * sr);
-        const double maxShift = grid.samplesPerStep() * 0.5 + 1.0;
+        const double maxShift = grid.samplesPerQuarter() * grid.stepQuarters (grid.feel == 1) * 0.5 + 1.0;
+
+        // AUTO: for every beat, was it played straight or as triplets? Whichever grid the
+        // hits of that beat sit closer to (triplets must be clearly closer, so a slightly
+        // loose straight beat stays straight).
+        if (grid.feel == 2)
+        {
+            struct Cost { double straight = 0.0, triplet = 0.0; int n = 0; };
+            std::map<int64, Cost> costs;
+            const double spq = grid.samplesPerQuarter();
+            for (auto& o : onsets)
+            {
+                if (o.strengthDb < -24.0f || o.pos < regionStart || o.pos >= regionEnd) continue;
+                const double ppq = grid.ppqAt ((double) o.pos);
+                const auto ds = (double) (o.pos - grid.nearestOn (o.pos, false)) / spq;
+                const auto dt = (double) (o.pos - grid.nearestOn (o.pos, true)) / spq;
+                auto& c = costs[grid.windowOf (ppq + grid.stepQuarters (true) * 0.5)];
+                c.straight += ds * ds;
+                c.triplet += dt * dt;
+                ++c.n;
+            }
+            // A beat with only on-beat hits says nothing (both grids fit it): it takes the feel
+            // of the beats around it when they agree, otherwise it stays straight.
+            std::vector<std::pair<int64, int>> verdict;   // 1 triplet, 0 straight, -1 can't tell
+            for (auto& [w, c] : costs)
+            {
+                if (c.n == 0) continue;
+                const bool undecided = std::abs (c.straight - c.triplet) < 1.0e-3 * c.n;
+                verdict.push_back ({ w, undecided ? -1 : (c.triplet < 0.5 * c.straight ? 1 : 0) });
+            }
+            for (size_t i = 0; i < verdict.size(); ++i)
+            {
+                int v = verdict[i].second;
+                if (v < 0)
+                {
+                    int before = -1, after = -1;
+                    for (size_t j = i; j-- > 0;) if (verdict[j].second >= 0) { before = verdict[j].second; break; }
+                    for (size_t j = i + 1; j < verdict.size(); ++j) if (verdict[j].second >= 0) { after = verdict[j].second; break; }
+                    v = (before == 1 && after == 1) ? 1 : 0;
+                }
+                if (v == 1) m.tripletWindows.push_back (verdict[i].first);
+            }
+        }
+        auto targetFor = [&] (int64 pos)
+        {
+            if (grid.feel != 2) return grid.nearestStep (pos);
+            const double ppq = grid.ppqAt ((double) pos);
+            return grid.nearestOn (pos, m.isTripletWindow (grid.windowOf (ppq + grid.stepQuarters (true) * 0.5)));
+        };
 
         // Hits inside the recorded part, grouped by the grid line they belong to.
         struct Group { int64 target; std::vector<Onset> hits; };
@@ -245,7 +317,7 @@ namespace DrumEngine
         for (auto& o : onsets)
         {
             if (o.pos < regionStart + pre + m.crossfade || o.pos >= regionEnd - minSeg) continue;
-            const auto target = grid.nearestStep (o.pos);
+            const auto target = targetFor (o.pos);
             if (groups.empty() || groups.back().target != target) groups.push_back ({ target, {} });
             groups.back().hits.push_back (o);
         }

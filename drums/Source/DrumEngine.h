@@ -4,6 +4,8 @@
 #include <vector>
 #include <functional>
 #include <limits>
+#include <cmath>
+#include <algorithm>
 
 /** The editing brain of Pimp My Drums, with no plugin code in it (so the tests can drive it).
 
@@ -31,10 +33,18 @@ namespace DrumEngine
         double bpm = 120.0;
         int64 anchorSample = 0;
         double anchorPpq = 0.0;
-        int division = 16;          // 8 = eighth notes, 16 = sixteenths, 32 = thirty-seconds
+        int division = 16;          // 4 = quarter notes, 8 = eighths, 16 = sixteenths, 32 = thirty-seconds
+        int feel = 0;               // 0 = straight (recto), 1 = triplets (tresillo), 2 = auto (per beat)
 
         double samplesPerQuarter() const { return sampleRate * 60.0 / bpm; }
-        double samplesPerStep() const    { return samplesPerQuarter() * 4.0 / division; }
+        /** Grid step in quarter notes: straight, or the triplet of the same figure (3 in the time of 2). */
+        double stepQuarters (bool triplet) const { return 4.0 / division * (triplet ? 2.0 / 3.0 : 1.0); }
+        double samplesPerStep() const    { return samplesPerQuarter() * stepQuarters (feel == 1); }
+        /** AUTO decides straight or triplet for each stretch this long (quarter notes):
+            one beat, or two for quarter-note triplets. */
+        double windowQuarters() const { return std::max (1.0, 2.0 * stepQuarters (false)); }
+        int64 windowOf (double ppq) const { return (int64) std::floor (ppq / windowQuarters() + 1.0e-9); }
+        int64 nearestOn (int64 sample, bool triplet) const;
         double ppqAt (double sample) const { return anchorPpq + (sample - (double) anchorSample) / samplesPerQuarter(); }
         double sampleAtPpq (double ppq) const { return (double) anchorSample + (ppq - anchorPpq) * samplesPerQuarter(); }
         int64 nearestStep (int64 sample) const;
@@ -65,6 +75,8 @@ namespace DrumEngine
         int crossfade = 0;                      // samples
         double sampleRate = 44100.0;
         Grid grid;
+        std::vector<int64> tripletWindows;      // AUTO: the beats that were played as triplets (sorted)
+        bool isTripletWindow (int64 w) const;
         float amount = 1.0f;
         int numMoved = 0;
 
@@ -78,7 +90,7 @@ namespace DrumEngine
     //==============================================================================
     struct DetectSettings
     {
-        float riseDb = 9.0f;          // how much louder than just before a hit must be
+        float riseDb = 7.0f;          // how much louder than just before a hit must be
         float rangeDb = 30.0f;        // hits quieter than (loudest - this) are ignored
         double minGapSeconds = 0.035; // two hits closer than this count as one
     };
