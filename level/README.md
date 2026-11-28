@@ -1,0 +1,82 @@
+# Pimp My Level · Nivelador natural de voz
+
+Plugin (VST3 y AU) que **nivela una voz como si movieras el fader a mano**: sube lo que cantaste pasito o aireado y baja lo fuerte, sílaba por sílaba, para que todo quede parejo. **No toca las respiraciones** y **no procesa el sonido**: solo cambia el volumen con una curva suave.
+
+![Interfaz](docs/interfaz.png)
+
+## Por qué suena natural
+
+- **No hay compresor, ni EQ, ni copia del audio.** El plugin multiplica tu propia pista por una curva de volumen, nada más. Con CUÁNTO en 0 % (o ESCUCHAR NIVELADA apagado) la salida es idéntica, bit por bit.
+- **No corta nada.** La curva es continua, como una automatización: aunque cantes una frase pegada ("hola cómo estás"), el volumen pasa de una sílaba a la otra sin saltos, así que no hay clics.
+- **Escucha la toma completa antes de decidir.** Vocal Rider y similares trabajan en vivo y reaccionan tarde. Pimp My Level graba la toma, sabe qué viene después y prepara cada cambio a tiempo.
+- **Va por sílaba, no por onda.** Las consonantes (s, t, f) y el final natural de cada nota suben o bajan junto con su sílaba. Así no se infla el final de las notas.
+- **Respiraciones aparte.** Las detecta (sonido de aire, sin tono, entre frases) y las deja como estaban. Con RESPIRACIONES las subes, las bajas o las silencias todas juntas, y en la pantalla puedes cambiar cada una por separado.
+- **Los silencios no suben**, así que no aparece ruido de fondo.
+
+## Paso a paso en Ableton Live
+
+1. Pon **Pimp My Level** en la pista de la voz (antes del compresor y el resto de efectos).
+2. Pulsa **CAPTURAR**, pon el cursor al inicio y dale **PLAY**. Puede ser la canción completa (hasta 10 minutos). Mientras graba, la voz suena exactamente igual.
+3. Al final dale **STOP**. En menos de un segundo aparece **NIVELADA**.
+4. Dale **PLAY** otra vez: la voz suena nivelada, pegada a la canción.
+
+## La pantalla
+
+- **Gris:** el contorno de tu voz original.
+- **Ámbar:** tu voz nivelada.
+- **Azul:** las respiraciones.
+- **Línea crema:** el volumen que se aplica en cada momento (+12 / 0 / −12 dB).
+- **Cambiar una sola respiración:** haz clic sobre ella y arrastra arriba o abajo. **Doble clic** la deja como estaba.
+- **Si se equivocó:** **clic derecho** sobre un pedazo para decirle "esto no es respiración" (o al revés).
+- **Zoom:** rueda del mouse o pellizca el trackpad. Arrastra para moverte. Doble clic en un espacio vacío: acerca / ver todo.
+
+![Zoom con una respiración seleccionada](docs/interfaz-zoom.png)
+
+## Controles
+
+| Control | Para qué sirve |
+| --- | --- |
+| **CAPTURAR / DETENER** | Prepara la grabación (empieza al darle PLAY). DETENER termina sin esperar al STOP. |
+| **BORRAR** | Quita la nivelación: la pista vuelve a sonar como la grabaste. |
+| **CUÁNTO** | 100 %: todo al mismo volumen. 60-80 %: más parejo, pero conserva algo de tu dinámica. 0 %: sin cambios. |
+| **NIVEL** | A qué volumen queda la voz. 0 dB = el volumen típico de tu toma. |
+| **RESPIRACIONES** | 0 dB: como las grabaste. Más a la izquierda: más bajas. Todo a la izquierda: **MUDO**. Hasta +6 dB para subirlas. |
+| **ESCUCHAR NIVELADA** | Apágalo para comparar con tu voz original (el cambio es suave, sin clics). |
+| **ARRASTRA LA VOZ** | Tu voz nivelada como WAV de 32 bits (misma calidad), empieza en el compás 1. Arrástrala a una pista de Ableton. |
+
+**Tamaño de la ventana:** arrastra la esquina de abajo a la derecha (de 50 % a 200 %). Mantiene la forma, no gasta CPU extra y cada copia del plugin recuerda su tamaño.
+
+Los controles se aplican al momento, no hace falta capturar de nuevo. La nivelación se guarda con tu proyecto: al abrirlo, el plugin la recupera sola.
+
+**Consejos**
+- Si después de capturar **editas la voz** (mueves o cortas clips), captura otra vez: la curva está pegada a la posición de la canción.
+- Las tomas grabadas se guardan en `Música/Pimp My Level/Capturas` (para poder exportar el WAV al reabrir el proyecto). Puedes borrarlas cuando termines la canción.
+
+## Descargar e instalar (Mac)
+
+Descarga directa (siempre la última versión):
+**https://github.com/LeoCastiblanco/fase-fiel/releases/download/level-descarga/PimpMyLevel-macOS.zip**
+
+1. Abre el zip.
+2. Copia `Pimp My Level.vst3` a `/Library/Audio/Plug-Ins/VST3/` (y si quieres `Pimp My Level.component` a `/Library/Audio/Plug-Ins/Components/`).
+3. Abre la **Terminal** y pega esto (te pide tu contraseña de la Mac; al escribirla no se ve nada, es normal):
+   ```
+   sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Pimp My Level.vst3" "/Library/Audio/Plug-Ins/Components/Pimp My Level.component"
+   ```
+4. En Ableton: **Settings → Plug-Ins → Rescan**. Aparece en **Plug-Ins → LEO → Pimp My Level**.
+
+**Windows:** copia `Pimp My Level.vst3` a `C:\Program Files\Common Files\VST3\`.
+
+## Compilar (opcional)
+
+```
+cd level
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+El programa de pruebas (`PimpMyLevelTests`) crea una voz sintética con sílabas de muy suaves a fuertes, frases ligadas, respiraciones (algunas pegadas a la frase) y eses, y comprueba que: encuentra todas las respiraciones sin confundirlas con eses, todas las sílabas quedan a ±0,6 dB, las respiraciones no cambian, el volumen nunca salta, CUÁNTO 0 % devuelve el audio idéntico bit por bit, y el plugin captura, reproduce, exporta y recuerda todo en un host simulado.
+
+## Licencia
+
+Construido con [JUCE](https://juce.com). Para uso personal no hay problema. Si algún día lo vendes, revisa las condiciones de licencia de JUCE.

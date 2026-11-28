@@ -1,0 +1,107 @@
+name: Build Pimp My Level
+
+on:
+  push:
+    branches: [ main, 'claude/**' ]
+    paths: [ 'level/**', '.github/workflows/level.yml' ]
+  pull_request:
+    paths: [ 'level/**', '.github/workflows/level.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # lets the build publish the download
+
+defaults:
+  run:
+    working-directory: level
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            cmake_extra: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          - name: Windows
+            os: windows-latest
+            cmake_extra: ""
+          - name: Linux
+            os: ubuntu-24.04
+            cmake_extra: ""
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_extra }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Run tests
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a ./build/PimpMyLevelTests_artefacts/Release/PimpMyLevelTests interfaz.png
+          elif [ -f build/PimpMyLevelTests_artefacts/Release/PimpMyLevelTests.exe ]; then
+            build/PimpMyLevelTests_artefacts/Release/PimpMyLevelTests.exe
+          else
+            build/PimpMyLevelTests_artefacts/Release/PimpMyLevelTests
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p PimpMyLevel
+          cp -R "build/PimpMyLevel_artefacts/Release/VST3/Pimp My Level.vst3" PimpMyLevel/
+          if [ -d "build/PimpMyLevel_artefacts/Release/AU/Pimp My Level.component" ]; then
+            cp -R "build/PimpMyLevel_artefacts/Release/AU/Pimp My Level.component" PimpMyLevel/
+          fi
+          cp README.md PimpMyLevel/LEEME.md
+          case "${{ runner.os }}" in
+            macOS)
+              # Sign (ad-hoc) after everything is inside the bundle, so macOS and Ableton accept it.
+              for b in PimpMyLevel/*.vst3 PimpMyLevel/*.component; do
+                [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
+              done
+              ditto -c -k --keepParent PimpMyLevel "PimpMyLevel-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path PimpMyLevel -DestinationPath PimpMyLevel-Windows.zip" ;;
+            *)       zip -qr "PimpMyLevel-Linux.zip" PimpMyLevel ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PimpMyLevel-${{ matrix.name }}
+          path: level/PimpMyLevel-${{ matrix.name }}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: interfaz
+          path: level/interfaz*.png
+
+      # Every push refreshes one Release, so the newest build is always at
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/level-descarga/PimpMyLevel-macOS.zip
+      - name: Publish release download
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: level-descarga
+          target_commitish: ${{ github.sha }}
+          name: Pimp My Level (ultima version)
+          body: |
+            Descarga el zip de tu sistema (Mac: PimpMyLevel-macOS.zip), abrelo y sigue LEEME.md.
+          make_latest: false
+          files: level/PimpMyLevel-${{ matrix.name }}.zip

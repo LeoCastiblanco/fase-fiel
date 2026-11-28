@@ -1,0 +1,155 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include "LevelEngine.h"
+
+/** Pimp My Level: levels a vocal like riding the fader by hand.
+
+    Ableton can't hand a plugin its clips, so it works by capture: press CAPTURAR, play the
+    song, stop. The plugin listens to the whole take, finds the breaths, and draws one smooth
+    volume curve that brings every syllable to the same level. From then on, every time the
+    song plays, the track's own audio is multiplied by that curve at the same spot of the song.
+    Nothing else touches the sound: no compressor, no EQ, no copy of the audio. */
+class LevelProcessor : public juce::AudioProcessor, private juce::Timer
+{
+public:
+    LevelProcessor();
+    ~LevelProcessor() override;
+
+    enum class Stage { empty, armed, capturing, analysing, ready, failed };
+
+    //==============================================================================
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    //==============================================================================
+    // Buttons (message thread).
+    void startCapture();   // CAPTURAR: recording starts with the next PLAY
+    void stopCapture();    // DETENER: stop now and analyse
+    void clearAll();       // BORRAR
+
+    // Editing breaths on the screen (message thread). index = segment index.
+    void setBreathOffset (int segment, float db);
+    void toggleBreath (int segment);   // breath <-> voice, for a wrong guess
+    void resetBreath (int segment);
+
+    Stage getStage() const noexcept { return stage.load(); }
+    double getProgress() const noexcept { return progress.load(); }
+    bool isHostPlaying() const noexcept { return hostPlaying.load(); }
+    juce::int64 getPlayPosition() const noexcept { return lastTimelinePos.load(); }
+    juce::int64 getCaptureOrigin() const noexcept { return captureOrigin.load(); }
+    juce::int64 getCaptureLength() const noexcept { return captureLength.load(); }
+    double getCaptureRate() const noexcept { return captureRate; }
+    float getInputLevel() const noexcept { return inMeter.load(); }
+    /** Current volume change being applied (dB), for the meter. */
+    float getCurrentGainDb() const noexcept { return currentGainDb.load(); }
+
+    /** What the screen draws. */
+    struct Display
+    {
+        int hop = 0;
+        double sampleRate = 0.0;
+        juce::int64 length = 0, origin = 0;
+        std::vector<std::uint8_t> peak, kind;
+        std::vector<float> curveDb;
+        std::vector<LevelEngine::Segment> segments;
+    };
+    /** Fills 'd' and returns true if anything changed since 'generation'. */
+    bool getDisplay (Display& d, int& generation) const;
+    int getGeneration() const noexcept { return generation.load(); }
+
+    /** Waveform while recording (one value per 5 ms frame). */
+    int copyLivePeaks (std::vector<std::uint8_t>& dest) const;
+
+    juce::File getExportFile() const;
+    bool isExportReady() const noexcept { return exportReady.load(); }
+    static juce::File dataFolder();
+
+    juce::AudioProcessorValueTreeState apvts;
+
+    /** For the tests. */
+    bool waitUntilIdle (int timeoutMs);
+    void runBackgroundNow() { timerCallback(); }
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void timerCallback() override;
+    void cancelBackgroundWork();
+    void launchAnalysis();
+    void launchExport();
+    void rebuildCurve();
+    void ensureChunks (juce::int64 upToSample);
+    void freeChunks();
+    LevelEngine::Settings currentSettings() const;
+    void markEdited();
+
+    static constexpr int chunkSeconds = 1, maxChunks = 600; // up to 10 minutes
+
+    // Capture, written by the audio thread into blocks allocated ahead by the message thread.
+    std::array<std::atomic<float*>, (size_t) maxChunks> chunks {};
+    std::vector<std::unique_ptr<float[]>> ownedChunks;
+    int chunkLength = 48000;               // samples per channel in one chunk
+    std::atomic<int> capturedChannels { 1 };
+    std::vector<std::uint8_t> livePeaks;   // per frame, while recording
+    std::atomic<int> liveHop { 240 };
+
+    std::atomic<juce::int64> captureOrigin { 0 }, captureLength { 0 }, lastTimelinePos { 0 };
+    std::atomic<Stage> stage { Stage::empty };
+    std::atomic<bool> hostPlaying { false };
+    std::atomic<float> inMeter { 0.0f }, currentGainDb { 0.0f };
+    std::atomic<double> progress { 0.0 };
+    double currentRate = 44100.0, captureRate = 0.0;
+    juce::int64 freeRunningPos = 0;
+
+    // The analysis (message thread + worker) and the curve the audio thread reads.
+    LevelEngine::Analysis analysis;
+    mutable juce::CriticalSection analysisLock;
+    struct Curve
+    {
+        std::vector<float> db, lin;
+        int hop = 0;
+        juce::int64 length = 0;
+    };
+    std::unique_ptr<Curve> curve;
+    mutable juce::SpinLock curveLock;
+    std::atomic<int> generation { 0 };
+    bool curveDirty = false;
+    float lastAmount = -1.0f, lastLevel = -99.0f, lastBreath = -99.0f;
+
+    juce::ThreadPool pool { 1 };
+    LevelEngine::CancelFlag cancelFlag { false };
+    std::atomic<bool> busy { false }, wantAnalyse { false }, exportReady { false };
+    int exportedGeneration = -1;
+    juce::uint32 lastEditTime = 0;
+    juce::String captureId;
+
+    std::atomic<float>* amountParam = nullptr;
+    std::atomic<float>* levelParam = nullptr;
+    std::atomic<float>* breathParam = nullptr;
+    std::atomic<float>* listenParam = nullptr;
+    juce::LinearSmoothedValue<float> listenMix;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LevelProcessor)
+};

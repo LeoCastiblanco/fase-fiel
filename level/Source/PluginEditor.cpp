@@ -1,0 +1,726 @@
+#include "PluginEditor.h"
+#include "BinaryData.h"
+
+using namespace Console;
+using Stage = LevelProcessor::Stage;
+
+namespace
+{
+    juce::String timeString (double seconds)
+    {
+        const int s = juce::jmax (0, (int) seconds);
+        return juce::String (s / 60) + ":" + juce::String (s % 60).paddedLeft ('0', 2);
+    }
+
+    float peakHeight (float linear) // 0..1 on a 60 dB scale
+    {
+        if (linear <= 1.0e-6f) return 0.0f;
+        return juce::jlimit (0.0f, 1.0f, (20.0f * std::log10 (linear) + 60.0f) / 60.0f);
+    }
+
+    constexpr float curveRangeDb = 24.0f;
+}
+
+//==============================================================================
+LabelledKnob::LabelledKnob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
+                            const juce::String& t, const juce::String& tip, juce::Colour accent)
+    : title (t)
+{
+    slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 90, 20);
+    slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
+    slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::black.withAlpha (0.35f));
+    slider.setColour (juce::Slider::textBoxTextColourId, Console::cream);
+    slider.setTooltip (tip);
+    slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.22f, juce::MathConstants<float>::pi * 2.78f, true);
+    addAndMakeVisible (slider);
+    attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
+    if (auto* p = state.getParameter (paramId))
+        slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
+}
+
+void LabelledKnob::resized()
+{
+    slider.setBounds (getLocalBounds().withTrimmedTop (20));
+}
+
+void LabelledKnob::paint (juce::Graphics& g)
+{
+    g.setFont (wide (11.5f, 0.2f));
+    g.setColour (cream);
+    g.drawText (title, getLocalBounds().removeFromTop (18), juce::Justification::centred, false);
+}
+
+//==============================================================================
+LevelScreen::LevelScreen (LevelProcessor& p) : proc (p)
+{
+    setTooltip (juce::String::fromUTF8 (
+        "Gris: tu voz original. Ámbar: tu voz nivelada. Azul: respiraciones. Línea crema: el volumen que aplica.\n"
+        "Arrastra una respiración arriba/abajo para cambiar solo esa. Doble clic en ella: la deja como estaba. "
+        "Clic derecho: \"esto no es respiración\" (o al revés).\n"
+        "Zoom: rueda del mouse o pellizca el trackpad. Arrastra para moverte. Doble clic: zoom / ver todo."));
+}
+
+juce::Rectangle<float> LevelScreen::wave() const
+{
+    return getLocalBounds().toFloat().reduced (14.0f, 0.0f).withTrimmedTop (30.0f).withTrimmedBottom (14.0f).withTrimmedRight (34.0f);
+}
+
+int LevelScreen::totalFrames() const
+{
+    const auto st = proc.getStage();
+    if (st == Stage::capturing || st == Stage::armed) return (int) live.size();
+    return (int) disp.peak.size();
+}
+
+void LevelScreen::clampView()
+{
+    const int n = totalFrames();
+    const double minLen = n > 0 ? juce::jmin (1.0, 200.0 / n) : 1.0; // about one second at most zoom
+    viewLen = juce::jlimit (minLen, 1.0, viewLen);
+    viewStart = juce::jlimit (0.0, 1.0 - viewLen, viewStart);
+}
+
+int LevelScreen::frameAt (float x) const
+{
+    const auto w = wave();
+    const double frac = viewStart + viewLen * (double) (x - w.getX()) / (double) w.getWidth();
+    return (int) std::floor (frac * totalFrames());
+}
+
+float LevelScreen::xOfFrame (double f) const
+{
+    const auto w = wave();
+    const int n = juce::jmax (1, totalFrames());
+    return w.getX() + (float) (((f / n) - viewStart) / viewLen) * w.getWidth();
+}
+
+int LevelScreen::segmentAt (float x, bool breathsOnly) const
+{
+    if (disp.segments.empty() || disp.peak.empty()) return -1;
+    const auto w = wave();
+    const double framesPerPixel = viewLen * (double) totalFrames() / (double) w.getWidth();
+    const int f = frameAt (x);
+    const int tol = juce::jmax (1, (int) std::ceil (5.0 * framesPerPixel));
+    int best = -1, bestDist = tol + 1;
+    for (int i = 0; i < (int) disp.segments.size(); ++i)
+    {
+        const auto& s = disp.segments[(size_t) i];
+        if (breathsOnly && ! s.breath) continue;
+        const int d = f < s.start ? s.start - f : (f >= s.end ? f - s.end + 1 : 0);
+        if (d < bestDist) { bestDist = d; best = i; }
+    }
+    return best;
+}
+
+void LevelScreen::update()
+{
+    const auto st = proc.getStage();
+    bool changed = st != shownStage;
+    if (st == Stage::capturing || st == Stage::armed)
+    {
+        const auto before = live.size();
+        proc.copyLivePeaks (live);
+        changed = changed || live.size() != before;
+        viewStart = 0.0; viewLen = 1.0;
+    }
+    if (proc.getDisplay (disp, generation))
+    {
+        changed = true;
+        if (selected >= (int) disp.segments.size()) selected = -1;
+        clampView();
+    }
+    if (st == Stage::ready && proc.isHostPlaying())
+    {
+        const auto pos = proc.getPlayPosition();
+        if (pos != shownPos)
+        {
+            shownPos = pos;
+            changed = true;
+            // Zoomed in: follow the song.
+            if (viewLen < 0.999 && disp.hop > 0)
+            {
+                const double frac = (double) (pos - disp.origin) / disp.hop / juce::jmax (1, totalFrames());
+                if (frac > viewStart + viewLen * 0.92 || frac < viewStart)
+                {
+                    viewStart = frac - viewLen * 0.1;
+                    clampView();
+                }
+            }
+        }
+    }
+    else if (shownPos != -1)
+    {
+        shownPos = -1;
+        changed = true;
+    }
+    shownStage = st;
+    if (changed) repaint();
+}
+
+void LevelScreen::paint (juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat();
+    g.setColour (screen);
+    g.fillRoundedRectangle (b, 8.0f);
+    g.setColour (juce::Colours::black);
+    g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
+
+    const auto w = wave();
+    const float mid = w.getCentreY(), half = w.getHeight() * 0.5f;
+
+    // Grid: 0 dB line of the volume curve and +-12 dB.
+    const bool emptyScreen = proc.getStage() == Stage::empty;
+    for (int db : { -12, 0, 12 })
+    {
+        if (emptyScreen) break;
+        const float y = mid - (float) db / curveRangeDb * half;
+        g.setColour (db == 0 ? edge.brighter (0.2f) : edge.withAlpha (0.6f));
+        if (db == 0) g.drawHorizontalLine ((int) y, w.getX(), w.getRight());
+        else
+        {
+            const float dash[] = { 3.0f, 5.0f };
+            g.drawDashedLine (juce::Line<float> (w.getX(), y, w.getRight(), y), dash, 2, 0.8f);
+        }
+        g.setFont (mono (10.0f));
+        g.setColour (textDim);
+        g.drawText ((db > 0 ? "+" : "") + juce::String (db), juce::Rectangle<float> (w.getRight() + 4.0f, y - 7.0f, 30.0f, 14.0f),
+                    juce::Justification::centredLeft, false);
+    }
+
+    // Legend.
+    {
+        auto top = b.withHeight (28.0f).reduced (16.0f, 0.0f);
+        g.setFont (wide (10.5f, 0.18f));
+        auto item = [&] (juce::Colour c, const juce::String& text, bool line)
+        {
+            auto r = top.removeFromLeft (14.0f).withSizeKeepingCentre (12.0f, line ? 2.0f : 8.0f);
+            g.setColour (c);
+            g.fillRoundedRectangle (r, 1.0f);
+            g.setColour (textDim);
+            const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 8.0f;
+            g.drawText (text, top.removeFromLeft (tw), juce::Justification::centredLeft, false);
+            top.removeFromLeft (12.0f);
+        };
+        item (original, "ORIGINAL", true);
+        item (amber, "NIVELADA", false);
+        item (air, "RESPIRACIONES", false);
+        item (cream, "VOLUMEN", true);
+    }
+
+    const auto st = proc.getStage();
+    const bool recording = st == Stage::capturing || st == Stage::armed;
+    const int n = totalFrames();
+
+    if (n == 0 || st == Stage::empty)
+    {
+        g.setFont (wide (15.0f, 0.2f));
+        g.setColour (cream.withAlpha (0.85f));
+        g.drawText (st == Stage::armed ? juce::String::fromUTF8 ("LISTO · DALE PLAY A LA CANCIÓN")
+                                       : juce::String::fromUTF8 ("1 · CAPTURAR    2 · PLAY A LA CANCIÓN    3 · STOP"),
+                    w.withTrimmedBottom (20.0f), juce::Justification::centred, false);
+        g.setFont (font (13.0f));
+        g.setColour (textDim);
+        g.drawText (juce::String::fromUTF8 ("Pimp My Level escucha toda la toma y deja cada sílaba al mismo volumen, sin tocar las respiraciones."),
+                    w.withTrimmedTop (40.0f), juce::Justification::centred, false);
+        return;
+    }
+
+    // Column by column: the leveled voice (filled), breaths in blue, the original as a grey outline.
+    std::vector<float> lin;
+    if (! recording && ! disp.curveDb.empty())
+    {
+        lin.resize (disp.curveDb.size());
+        for (size_t i = 0; i < lin.size(); ++i) lin[i] = disp.curveDb[i] <= -79.9f ? 0.0f : std::pow (10.0f, disp.curveDb[i] / 20.0f);
+    }
+    std::vector<std::uint8_t> isBreath;
+    if (! recording)
+    {
+        isBreath.assign ((size_t) n, 0);
+        for (const auto& s : disp.segments)
+            if (s.breath) for (int f = juce::jmax (0, s.start); f < juce::jmin (n, s.end); ++f) isBreath[(size_t) f] = 1;
+    }
+
+    g.saveState();
+    g.reduceClipRegion (w.toNearestInt());
+    // Breath regions shaded.
+    if (! recording)
+        for (int i = 0; i < (int) disp.segments.size(); ++i)
+        {
+            const auto& s = disp.segments[(size_t) i];
+            if (! s.breath) continue;
+            const float x0 = xOfFrame (s.start), x1 = xOfFrame (s.end);
+            if (x1 < w.getX() || x0 > w.getRight()) continue;
+            g.setColour (air.withAlpha (i == selected ? 0.22f : (i == hovered ? 0.15f : 0.08f)));
+            g.fillRect (juce::Rectangle<float> (x0, w.getY(), juce::jmax (1.0f, x1 - x0), w.getHeight()));
+        }
+
+    const int cols = (int) w.getWidth();
+    juce::Path origTop, origBottom;
+    for (int c = 0; c < cols; ++c)
+    {
+        const int f0 = (int) std::floor ((viewStart + viewLen * c / cols) * n);
+        const int f1 = juce::jmax (f0 + 1, (int) std::floor ((viewStart + viewLen * (c + 1) / cols) * n));
+        float po = 0.0f, pl = 0.0f;
+        bool br = false;
+        for (int f = juce::jmax (0, f0); f < juce::jmin (n, f1); ++f)
+        {
+            const float pk = LevelEngine::decodePeak (recording ? live[(size_t) f] : disp.peak[(size_t) f]);
+            po = juce::jmax (po, pk);
+            const float gain = lin.empty() ? 1.0f : lin[(size_t) juce::jmin (f, (int) lin.size() - 1)];
+            pl = juce::jmax (pl, pk * gain);
+            if (! isBreath.empty() && isBreath[(size_t) f]) br = true;
+        }
+        const float x = w.getX() + (float) c + 0.5f;
+        const float hl = peakHeight (pl) * half * 0.96f;
+        g.setColour (recording ? rec.withAlpha (0.85f) : (br ? air.withAlpha (0.85f) : amber.withAlpha (0.88f)));
+        if (hl > 0.3f) g.drawVerticalLine ((int) x, mid - hl, mid + hl);
+        const float ho = peakHeight (po) * half * 0.96f;
+        if (c == 0) { origTop.startNewSubPath (x, mid - ho); origBottom.startNewSubPath (x, mid + ho); }
+        else { origTop.lineTo (x, mid - ho); origBottom.lineTo (x, mid + ho); }
+    }
+    if (! recording)
+    {
+        g.setColour (juce::Colour (0xffb9b0a3).withAlpha (0.55f));
+        g.strokePath (origTop, juce::PathStrokeType (1.0f));
+        g.strokePath (origBottom, juce::PathStrokeType (1.0f));
+    }
+
+    // The volume curve.
+    if (! recording && ! disp.curveDb.empty())
+    {
+        juce::Path curve;
+        for (int c = 0; c < cols; c += 1)
+        {
+            const int f = juce::jlimit (0, (int) disp.curveDb.size() - 1, (int) std::floor ((viewStart + viewLen * (c + 0.5) / cols) * n));
+            const float y = mid - juce::jlimit (-curveRangeDb, curveRangeDb, disp.curveDb[(size_t) f]) / curveRangeDb * half;
+            const float x = w.getX() + (float) c;
+            if (c == 0) curve.startNewSubPath (x, y); else curve.lineTo (x, y);
+        }
+        g.setColour (juce::Colours::black.withAlpha (0.6f));
+        g.strokePath (curve, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved));
+        g.setColour (cream);
+        g.strokePath (curve, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved));
+    }
+
+    // Selected breath: its own volume.
+    if (! recording && juce::isPositiveAndBelow (selected, (int) disp.segments.size()))
+    {
+        const auto& s = disp.segments[(size_t) selected];
+        const float x0 = xOfFrame (s.start), x1 = xOfFrame (s.end);
+        g.setColour (air);
+        g.drawRect (juce::Rectangle<float> (x0, w.getY() + 1.0f, juce::jmax (2.0f, x1 - x0), w.getHeight() - 2.0f), 1.2f);
+        const auto label = s.breath ? juce::String::fromUTF8 ("RESPIRACIÓN ") + (s.offsetDb > 0.05f ? "+" : "") + juce::String (s.offsetDb, 1) + " dB"
+                                    : juce::String ("VOZ");
+        g.setFont (mono (11.0f));
+        const auto lr = juce::Rectangle<float> (juce::jlimit (w.getX(), w.getRight() - 170.0f, (x0 + x1) * 0.5f - 85.0f), w.getY() + 6.0f, 170.0f, 18.0f);
+        g.setColour (juce::Colour (0xe0141312));
+        g.fillRoundedRectangle (lr, 4.0f);
+        g.setColour (air);
+        g.drawText (label, lr, juce::Justification::centred, false);
+    }
+
+    // Playhead.
+    if (st == Stage::ready && proc.isHostPlaying() && disp.hop > 0)
+    {
+        const double f = (double) (proc.getPlayPosition() - disp.origin) / disp.hop;
+        const float x = xOfFrame (f);
+        if (x >= w.getX() && x <= w.getRight())
+        {
+            g.setColour (cream.withAlpha (0.9f));
+            g.drawVerticalLine ((int) x, w.getY(), w.getBottom());
+        }
+    }
+    g.restoreState();
+
+    // Bottom: time / zoom.
+    g.setFont (mono (10.0f));
+    g.setColour (textDim);
+    const double sr = juce::jmax (1.0, recording ? proc.getCaptureRate() : disp.sampleRate);
+    const double hop = recording ? sr * LevelEngine::hopSeconds : (double) juce::jmax (1, disp.hop);
+    const double t0 = viewStart * n * hop / sr, t1 = (viewStart + viewLen) * n * hop / sr;
+    g.drawText (timeString (t0), juce::Rectangle<float> (w.getX(), w.getBottom(), 80.0f, 14.0f), juce::Justification::centredLeft, false);
+    g.drawText (timeString (t1), juce::Rectangle<float> (w.getRight() - 80.0f, w.getBottom(), 80.0f, 14.0f), juce::Justification::centredRight, false);
+    if (viewLen < 0.999)
+        g.drawText ("ZOOM x" + juce::String (1.0 / viewLen, 1), juce::Rectangle<float> (w.getCentreX() - 60.0f, w.getBottom(), 120.0f, 14.0f),
+                    juce::Justification::centred, false);
+}
+
+void LevelScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d)
+{
+    if (totalFrames() == 0) return;
+    if (std::abs (d.deltaX) > std::abs (d.deltaY))
+    {
+        viewStart -= d.deltaX * viewLen * 0.5;
+    }
+    else
+    {
+        const auto w = wave();
+        const double frac = viewStart + viewLen * (double) (e.position.x - w.getX()) / w.getWidth();
+        const double factor = std::exp (-d.deltaY * 1.2);
+        const double newLen = viewLen * factor;
+        viewStart = frac - (frac - viewStart) * (newLen / viewLen);
+        viewLen = newLen;
+    }
+    clampView();
+    repaint();
+}
+
+void LevelScreen::mouseMagnify (const juce::MouseEvent& e, float scale)
+{
+    const auto w = wave();
+    const double frac = viewStart + viewLen * (double) (e.position.x - w.getX()) / w.getWidth();
+    const double newLen = viewLen / juce::jmax (0.1f, scale);
+    viewStart = frac - (frac - viewStart) * (newLen / viewLen);
+    viewLen = newLen;
+    clampView();
+    repaint();
+}
+
+void LevelScreen::mouseDown (const juce::MouseEvent& e)
+{
+    draggingBreath = false;
+    panAnchor = -1.0;
+    if (proc.getStage() != Stage::ready) return;
+    if (e.mods.isPopupMenu())
+    {
+        const int s = segmentAt (e.position.x, false);
+        if (s >= 0) { proc.toggleBreath (s); selected = s; update(); repaint(); }
+        return;
+    }
+    const int s = segmentAt (e.position.x, true);
+    if (s >= 0)
+    {
+        selected = s;
+        draggingBreath = true;
+        dragStartDb = disp.segments[(size_t) s].offsetDb;
+    }
+    else
+    {
+        selected = -1;
+        panAnchor = viewStart;
+    }
+    repaint();
+}
+
+void LevelScreen::mouseDrag (const juce::MouseEvent& e)
+{
+    if (draggingBreath && juce::isPositiveAndBelow (selected, (int) disp.segments.size()))
+    {
+        const float db = std::round ((dragStartDb - (float) e.getDistanceFromDragStartY() / 4.0f) * 2.0f) / 2.0f;
+        if (! juce::approximatelyEqual (db, disp.segments[(size_t) selected].offsetDb))
+        {
+            proc.setBreathOffset (selected, db);
+            update();
+        }
+        return;
+    }
+    if (panAnchor >= 0.0 && viewLen < 0.999)
+    {
+        viewStart = panAnchor - viewLen * e.getDistanceFromDragStartX() / wave().getWidth();
+        clampView();
+        repaint();
+    }
+}
+
+void LevelScreen::mouseUp (const juce::MouseEvent&)
+{
+    draggingBreath = false;
+    panAnchor = -1.0;
+}
+
+void LevelScreen::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (proc.getStage() == Stage::ready)
+    {
+        const int s = segmentAt (e.position.x, true);
+        if (s >= 0) { proc.resetBreath (s); selected = s; update(); return; }
+    }
+    if (viewLen < 0.999) { viewStart = 0.0; viewLen = 1.0; }
+    else
+    {
+        const auto w = wave();
+        const double frac = viewStart + viewLen * (double) (e.position.x - w.getX()) / w.getWidth();
+        viewLen = 0.15;
+        viewStart = frac - viewLen * 0.5;
+    }
+    clampView();
+    repaint();
+}
+
+void LevelScreen::mouseMove (const juce::MouseEvent& e)
+{
+    const int s = proc.getStage() == Stage::ready ? segmentAt (e.position.x, true) : -1;
+    if (s != hovered)
+    {
+        hovered = s;
+        setMouseCursor (s >= 0 ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
+}
+
+void LevelScreen::mouseExit (const juce::MouseEvent&)
+{
+    if (hovered != -1) { hovered = -1; repaint(); }
+}
+
+//==============================================================================
+DragTile::DragTile (LevelProcessor& p) : proc (p)
+{
+    setTooltip (juce::String::fromUTF8 ("Arrastra esto a una pista de audio de Ableton y suéltalo en el compás 1: "
+                                        "es tu voz ya nivelada en un WAV (calidad completa, 32 bits). Clic: la muestra en Finder."));
+    setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+}
+
+void DragTile::update()
+{
+    const bool r = proc.isExportReady() && proc.getStage() == Stage::ready;
+    if (r != ready) { ready = r; repaint(); }
+}
+
+void DragTile::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.5f);
+    const auto c = ready ? amber : textDim.withAlpha (0.5f);
+    g.setColour (c.withAlpha (ready ? 0.12f : 0.03f));
+    g.fillRoundedRectangle (r, 7.0f);
+    if (ready)
+    {
+        g.setColour (c);
+        g.drawRoundedRectangle (r, 7.0f, 1.2f);
+    }
+    else
+    {
+        juce::Path outline, dashed;
+        outline.addRoundedRectangle (r, 7.0f);
+        const float dashes[] = { 4.0f, 4.0f };
+        juce::PathStrokeType (1.0f).createDashedStroke (dashed, outline, dashes, 2);
+        g.setColour (c);
+        g.fillPath (dashed);
+    }
+    auto icon = r.removeFromLeft (44.0f).withSizeKeepingCentre (20.0f, 20.0f);
+    juce::Path arrow;
+    arrow.startNewSubPath (icon.getCentreX(), icon.getY());
+    arrow.lineTo (icon.getCentreX(), icon.getBottom() - 6.0f);
+    arrow.startNewSubPath (icon.getCentreX() - 6.0f, icon.getBottom() - 12.0f);
+    arrow.lineTo (icon.getCentreX(), icon.getBottom() - 6.0f);
+    arrow.lineTo (icon.getCentreX() + 6.0f, icon.getBottom() - 12.0f);
+    arrow.startNewSubPath (icon.getX(), icon.getBottom());
+    arrow.lineTo (icon.getRight(), icon.getBottom());
+    g.setColour (c);
+    g.strokePath (arrow, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setFont (wide (11.0f, 0.18f));
+    g.drawText (ready ? "ARRASTRA LA VOZ" : "VOZ NIVELADA", r.removeFromTop (r.getHeight() * 0.55f), juce::Justification::bottomLeft, false);
+    g.setFont (font (10.5f));
+    g.setColour (c.withAlpha (0.75f));
+    g.drawText (ready ? "a tu proyecto (WAV)" : juce::String::fromUTF8 ("aparece después de nivelar"), r, juce::Justification::topLeft, false);
+}
+
+void DragTile::mouseDown (const juce::MouseEvent&) { dragged = false; }
+
+void DragTile::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! ready || dragged || e.getDistanceFromDragStart() < 6) return;
+    dragged = true;
+    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ proc.getExportFile().getFullPathName() }, false, this);
+}
+
+void DragTile::mouseUp (const juce::MouseEvent&)
+{
+    if (ready && ! dragged) proc.getExportFile().revealToUser();
+}
+
+//==============================================================================
+LevelPanel::LevelPanel (LevelProcessor& p)
+    : proc (p), screen (p), dragTile (p),
+      amount (p.apvts, "amount", juce::String::fromUTF8 ("CUÁNTO"),
+              juce::String::fromUTF8 ("Qué tan parejo queda. 100 %: todo al mismo volumen. 60-80 %: más parejo pero conserva algo de tu dinámica. 0 %: sin cambios."),
+              amber),
+      level (p.apvts, "level", "NIVEL",
+             juce::String::fromUTF8 ("A qué volumen queda la voz. 0 dB: el volumen típico de tu toma. Súbelo o bájalo para que siente en la mezcla."),
+             amber),
+      breath (p.apvts, "breath", "RESPIRACIONES",
+              juce::String::fromUTF8 ("Cambia solo las respiraciones. 0 dB: quedan como las grabaste. Todo a la izquierda: se silencian."),
+              air)
+{
+    brandLogo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
+
+    captureButton.setClickingTogglesState (false);
+    captureButton.setTooltip (juce::String::fromUTF8 ("Prepara la grabación: dale PLAY a la canción y STOP al final. Mientras graba, la voz suena igual."));
+    captureButton.onClick = [this]
+    {
+        const auto st = proc.getStage();
+        if (st == Stage::armed || st == Stage::capturing) proc.stopCapture();
+        else proc.startCapture();
+        timerCallback();
+    };
+    clearButton.setTooltip (juce::String::fromUTF8 ("Borra la nivelación: la pista vuelve a sonar exactamente como la grabaste."));
+    clearButton.onClick = [this] { proc.clearAll(); timerCallback(); };
+    listen.setTooltip (juce::String::fromUTF8 ("Apágalo para escuchar tu voz original y comparar."));
+    listenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "listen", listen);
+
+    for (juce::Component* c : std::initializer_list<juce::Component*> {
+             &screen, &dragTile, &captureButton, &clearButton, &listen, &amount, &level, &breath })
+        addAndMakeVisible (c);
+    setSize (LevelEditor::baseWidth, LevelEditor::baseHeight);
+    startTimerHz (30);
+}
+
+juce::String LevelPanel::statusText() const
+{
+    const double sr = juce::jmax (1.0, proc.getCaptureRate());
+    const auto secs = (double) proc.getCaptureLength() / sr;
+    switch (proc.getStage())
+    {
+        case Stage::empty:     return juce::String::fromUTF8 ("PULSA CAPTURAR PARA EMPEZAR");
+        case Stage::armed:     return juce::String::fromUTF8 ("LISTO · DALE PLAY");
+        case Stage::capturing: return "GRABANDO " + timeString (secs) + " · STOP AL FINAL";
+        case Stage::analysing: return "ANALIZANDO " + timeString (secs) + "...";
+        case Stage::ready:     return "NIVELADA " + timeString (secs) + " · DALE PLAY";
+        case Stage::failed:    return juce::String::fromUTF8 ("NO SE ESCUCHÓ VOZ · CAPTURA DE NUEVO");
+    }
+    return {};
+}
+
+void LevelPanel::timerCallback()
+{
+    screen.update();
+    dragTile.update();
+    const auto st = proc.getStage();
+    const bool recording = st == Stage::armed || st == Stage::capturing;
+    captureButton.setButtonText (recording ? "DETENER" : "CAPTURAR");
+    captureButton.setColour (juce::TextButton::buttonOnColourId, recording ? rec : amber);
+    captureButton.setToggleState (true, juce::dontSendNotification);
+    clearButton.setEnabled (st != Stage::empty);
+
+    const auto status = statusText();
+    const float in = std::round (proc.getInputLevel() * 40.0f) / 40.0f;
+    const float gain = std::round (proc.getCurrentGainDb() * 4.0f) / 4.0f;
+    if (status != shownStatus || st != shownStage)
+    {
+        shownStatus = status; shownStage = st;
+        repaint (24, 394, 236, 184);
+    }
+    if (! juce::approximatelyEqual (in, shownIn)) { shownIn = in; repaint (24, 394, 236, 184); }
+    if (! juce::approximatelyEqual (gain, shownGain)) { shownGain = gain; repaint (708, 394, 208, 110); }
+}
+
+void LevelPanel::resized()
+{
+    screen.setBounds (24, 78, 892, 300);
+    captureButton.setBounds (42, 430, 200, 46);
+    clearButton.setBounds (42, 484, 200, 30);
+    amount.setBounds (292, 424, 124, 120);
+    level.setBounds (422, 424, 124, 120);
+    breath.setBounds (552, 424, 124, 120);
+    listen.setBounds (300, 548, 220, 24);
+    dragTile.setBounds (724, 514, 176, 50);
+}
+
+void LevelPanel::paint (juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat();
+    g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bgBottom, 0, b.getBottom(), false));
+    g.fillAll();
+    // Fine brushed texture.
+    for (int y = 0; y < getHeight(); y += 3)
+    {
+        g.setColour (juce::Colours::white.withAlpha ((y / 3) % 2 == 0 ? 0.012f : 0.0f));
+        g.drawHorizontalLine (y, 0.0f, b.getRight());
+    }
+    drawScrews (g, b);
+
+    // Header.
+    g.setFont (wide (26.0f, 0.12f));
+    g.setColour (cream);
+    {
+        const auto f = g.getCurrentFont();
+        const float w1 = juce::GlyphArrangement::getStringWidth (f, "PIMP MY ");
+        const float w2 = juce::GlyphArrangement::getStringWidth (f, "LEVEL");
+        g.drawText ("PIMP MY", juce::Rectangle<float> (30.0f, 18.0f, w1 + 4.0f, 40.0f), juce::Justification::centredLeft, false);
+        g.setColour (amber);
+        g.drawText ("LEVEL", juce::Rectangle<float> (30.0f + w1, 18.0f, w2 + 8.0f, 40.0f), juce::Justification::centredLeft, false);
+        g.setFont (font (12.5f));
+        g.setColour (textDim);
+        g.drawText ("nivelador natural de voz", juce::Rectangle<float> (30.0f + w1 + w2 + 22.0f, 22.0f, 220.0f, 34.0f), juce::Justification::centredLeft, false);
+    }
+    if (brandLogo.isValid())
+    {
+        const float h = 34.0f, w = h * (float) brandLogo.getWidth() / (float) juce::jmax (1, brandLogo.getHeight());
+        g.setOpacity (0.9f);
+        g.drawImage (brandLogo, juce::Rectangle<float> (b.getRight() - 30.0f - w, 21.0f, w, h), juce::RectanglePlacement::centred);
+        g.setOpacity (1.0f);
+    }
+
+    // Panels.
+    drawPanel (g, { 24.0f, 394.0f, 236.0f, 184.0f }, "CAPTURA");
+    drawPanel (g, { 274.0f, 394.0f, 420.0f, 184.0f }, juce::String::fromUTF8 ("NIVELACIÓN"));
+    drawPanel (g, { 708.0f, 394.0f, 208.0f, 184.0f }, "SALIDA");
+
+    // Status + input meter.
+    {
+        const auto st = proc.getStage();
+        const bool recording = st == Stage::capturing;
+        g.setFont (wide (10.5f, 0.12f));
+        g.setColour (recording ? rec : (st == Stage::ready ? amber : cream.withAlpha (0.8f)));
+        g.drawFittedText (shownStatus, juce::Rectangle<int> (42, 520, 200, 26), juce::Justification::centredLeft, 2);
+        auto meter = juce::Rectangle<float> (42.0f, 552.0f, 200.0f, 6.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.6f));
+        g.fillRoundedRectangle (meter, 3.0f);
+        const float lvl = peakHeight (shownIn);
+        g.setColour (recording ? rec : amber.withAlpha (0.8f));
+        g.fillRoundedRectangle (meter.withWidth (meter.getWidth() * lvl), 3.0f);
+        g.setFont (font (9.5f));
+        g.setColour (textDim);
+        g.drawText ("ENTRADA", juce::Rectangle<float> (42.0f, 558.0f, 100.0f, 14.0f), juce::Justification::centredLeft, false);
+    }
+
+    // What the plugin is doing right now: a centre-zero meter.
+    {
+        auto r = juce::Rectangle<float> (724.0f, 430.0f, 176.0f, 66.0f);
+        g.setFont (font (10.0f));
+        g.setColour (textDim);
+        g.drawText ("VOLUMEN AHORA", r.removeFromTop (16.0f), juce::Justification::centredLeft, false);
+        auto bar = r.removeFromTop (12.0f).reduced (0.0f, 2.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.6f));
+        g.fillRoundedRectangle (bar, 3.0f);
+        const float v = juce::jlimit (-18.0f, 18.0f, shownGain > -99.0f ? shownGain : 0.0f) / 18.0f;
+        const float cx = bar.getCentreX();
+        g.setColour (v < 0.0f ? air : amber);
+        if (std::abs (v) > 0.001f)
+            g.fillRect (juce::Rectangle<float> (juce::jmin (cx, cx + v * bar.getWidth() * 0.5f), bar.getY(), std::abs (v) * bar.getWidth() * 0.5f, bar.getHeight()));
+        g.setColour (cream);
+        g.fillRect (cx - 0.5f, bar.getY() - 2.0f, 1.0f, bar.getHeight() + 4.0f);
+        g.setFont (mono (18.0f));
+        g.setColour (cream);
+        const float shown = shownGain > -99.0f ? shownGain : 0.0f;
+        g.drawText ((shown > 0.05f ? "+" : "") + juce::String (shown, 1) + " dB", r, juce::Justification::centredLeft, false);
+    }
+}
+
+//==============================================================================
+LevelEditor::LevelEditor (LevelProcessor& p)
+    : AudioProcessorEditor (p), proc (p), panel (p)
+{
+    setLookAndFeel (&look);
+    addAndMakeVisible (panel);
+
+    // Resizable by dragging the corner. The whole interface is scaled with a transform,
+    // so the layout never changes and there is no extra CPU cost while it sits open.
+    const int savedWidth = juce::jlimit (baseWidth / 2, baseWidth * 2,
+                                         (int) proc.apvts.state.getProperty ("uiWidth", baseWidth));
+    setResizable (true, true);
+    setResizeLimits (baseWidth / 2, baseHeight / 2, baseWidth * 2, baseHeight * 2);
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) baseWidth / (double) baseHeight);
+    setSize (savedWidth, juce::roundToInt (savedWidth * (double) baseHeight / baseWidth));
+}
+
+LevelEditor::~LevelEditor() { setLookAndFeel (nullptr); }
+
+void LevelEditor::resized()
+{
+    if (getWidth() > 0) proc.apvts.state.setProperty ("uiWidth", getWidth(), nullptr);
+    panel.setBounds (0, 0, baseWidth, baseHeight);
+    panel.setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) baseWidth));
+}
