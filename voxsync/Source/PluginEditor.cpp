@@ -737,6 +737,20 @@ void VoxSyncEditor::timerCallback()
     roleDub.setToggleState (! guideRole, juce::dontSendNotification);
     if (guideRole != shownGuideRole) { shownGuideRole = guideRole; repaint(); }
 
+    // Output meter (top-right).
+    {
+        const float l = proc.getOutputLevel (0), r = proc.getOutputLevel (1);
+        const bool clipped = proc.takeOutputClip();
+        const int hold = clipped ? 60 : juce::jmax (0, clipHold - 1);
+        const bool holdChanged = (hold > 0) != (clipHold > 0);
+        clipHold = hold;
+        if (std::abs (l - meterL) > 0.003f || std::abs (r - meterR) > 0.003f || holdChanged || clipped)
+        {
+            meterL = l; meterR = r;
+            repaintMeter();
+        }
+    }
+
     ++ticks;
     const float g = juce::jlimit (0.0f, 1.0f, levelOf (guideRole ? proc.getDubLevel()
                                                      : juce::jmax (proc.getGuideLevel(), VoxSyncProcessor::sharedGuideLevel())) * 1.3f);
@@ -749,6 +763,75 @@ void VoxSyncEditor::timerCallback()
         repaint (juce::Rectangle<int> (24, 396, 330, 214).transformedBy (juce::AffineTransform::scale (uiScale()))
                      .expanded (2));
     }
+}
+
+juce::Colour VoxSyncEditor::meterColour (float db)
+{
+    if (db >= -1.0f) return alert;                       // red: about to clip
+    if (db >= -6.0f) return juce::Colour (0xffffd23f);  // yellow: hot
+    return juce::Colour (0xff39e07a);                   // green: fine
+}
+
+void VoxSyncEditor::drawOutputMeter (juce::Graphics& g)
+{
+    const auto box = meterArea.toFloat();
+    g.setColour (glass.withAlpha (0.75f));
+    g.fillPath (chamfered (box, 7.0f));
+    g.setColour ((clipHold > 0 ? alert : line).withAlpha (0.9f));
+    g.strokePath (chamfered (box, 7.0f), juce::PathStrokeType (1.0f));
+
+    g.setColour (textDim);
+    g.setFont (wide (8.5f, 0.3f));
+    g.drawText ("NIVEL DE SALIDA", box.getX() + 12, box.getY() + 4, 110, 12, juce::Justification::centredLeft, false);
+    const float peakDb = juce::Decibels::gainToDecibels (juce::jmax (meterL, meterR), -60.0f);
+    g.setColour (meterColour (peakDb));
+    g.setFont (mono (11.0f));
+    g.drawText (peakDb <= -59.9f ? juce::String ("-inf") : (peakDb > 0.0f ? "+" : "") + juce::String (peakDb, 1),
+                box.getRight() - 64, box.getY() + 3, 52, 14, juce::Justification::centredRight, false);
+
+    // Two segmented bars, -48 dB to 0 dB.
+    constexpr int segments = 24;
+    const float barX = box.getX() + 26, barW = box.getWidth() - 26 - 50;
+    const float segW = barW / (float) segments;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const float y = box.getY() + 19 + (float) ch * 11;
+        g.setColour (textDim);
+        g.setFont (mono (9.5f));
+        g.drawText (ch == 0 ? "L" : "R", box.getX() + 10, y - 1.5f, 12, 11, juce::Justification::centred, false);
+        const float db = juce::Decibels::gainToDecibels (ch == 0 ? meterL : meterR, -60.0f);
+        for (int i = 0; i < segments; ++i)
+        {
+            const float segDb = -48.0f + 48.0f * (float) (i + 1) / (float) segments;
+            const bool lit = db >= segDb - 48.0f / (float) segments;
+            g.setColour (meterColour (segDb).withAlpha (lit ? 1.0f : 0.13f));
+            g.fillRect (barX + (float) i * segW, y, segW - 1.5f, 8.0f);
+        }
+    }
+
+    // Clip light: stays red for 2 seconds after the output goes over 0 dB (click to clear).
+    const auto led = juce::Rectangle<float> (box.getRight() - 42, box.getY() + 18, 32, 19);
+    g.setColour (clipHold > 0 ? alert : alert.withAlpha (0.12f));
+    g.fillRoundedRectangle (led, 3.0f);
+    if (clipHold > 0)
+    {
+        g.setColour (alert.withAlpha (0.35f));
+        g.drawRoundedRectangle (led.expanded (2.0f), 4.0f, 2.0f);
+    }
+    g.setColour (clipHold > 0 ? juce::Colours::white : alert.withAlpha (0.6f));
+    g.setFont (wide (8.5f, 0.15f));
+    g.drawText ("CLIP", led, juce::Justification::centred, false);
+}
+
+void VoxSyncEditor::mouseDown (const juce::MouseEvent& e)
+{
+    const auto p = e.position / uiScale();
+    if (meterArea.toFloat().contains (p) && clipHold > 0) { clipHold = 0; repaintMeter(); }
+}
+
+void VoxSyncEditor::repaintMeter()
+{
+    repaint (meterArea.transformedBy (juce::AffineTransform::scale (uiScale())).expanded (3));
 }
 
 float VoxSyncEditor::uiScale() const
@@ -860,13 +943,11 @@ void VoxSyncEditor::paint (juce::Graphics& g)
         }
     }
 
+    // Small LACH logo above the output meter.
     if (brandLogo.isValid())
-    {
-        auto brand = juce::Rectangle<float> (b.getRight() - 196, 14, 150, 52);
-        g.setOpacity (0.95f);
-        g.drawImage (brandLogo, brand, juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize);
-        g.setOpacity (1.0f);
-    }
+        g.drawImage (brandLogo, juce::Rectangle<float> ((float) meterArea.getRight() - 66.0f, 6.0f, 66.0f, 22.0f),
+                     juce::RectanglePlacement::xRight | juce::RectanglePlacement::yMid | juce::RectanglePlacement::onlyReduceInSize);
+    drawOutputMeter (g);
 
     // Panels.
     const auto st = proc.getStage();

@@ -370,6 +370,15 @@ void VoxSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             mainBus.applyGain (outGain.getTargetValue());
     }
 
+    // Output meter.
+    for (int c = 0; c < 2; ++c)
+    {
+        const int src = juce::jmin (c, numOut - 1);
+        const float pk = src >= 0 ? peakOf (mainBus.getReadPointer (src), n) : 0.0f;
+        if (pk >= 1.0f) outClipped = true;
+        outMeter[c] = juce::jmax (pk, outMeter[c].load() * 0.9f);
+    }
+
     for (int c = numOut; c < buffer.getNumChannels(); ++c)
         buffer.clear (c, 0, n);
 }

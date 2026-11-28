@@ -94,6 +94,14 @@ public:
 private:
     void timerCallback() override;
     juce::String statusText() const;
+    void mouseDown (const juce::MouseEvent&) override;
+    void drawOutputMeter (juce::Graphics&);
+    void repaintMeter();
+    static juce::Colour meterColour (float db);
+
+    const juce::Rectangle<int> meterArea { 740, 30, 176, 42 };
+    float meterL = 0.0f, meterR = 0.0f;
+    int clipHold = 0;
 
     NeonLookAndFeel lnf;
     juce::Image brandLogo;

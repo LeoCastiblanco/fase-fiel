@@ -67,6 +67,9 @@ public:
     /** Level meters for the two inputs (0..1, decays). Shows whether the guide arrives. */
     float getGuideLevel() const noexcept { return guideMeter.load(); }
     float getDubLevel() const noexcept { return dubMeter.load(); }
+    /** Output meter (peak per channel, decays) and whether the output went over 0 dB. */
+    float getOutputLevel (int channel) const noexcept { return outMeter[juce::jlimit (0, 1, channel)].load(); }
+    bool takeOutputClip() noexcept { return outClipped.exchange (false); }
     bool guideWasMissingDuringCapture() const noexcept { return missingGuide.load(); }
 
     /** GUIA (this track is the guide others follow) or DOBLE (this track gets aligned). */
@@ -124,6 +127,8 @@ private:
     std::atomic<Stage> stage { Stage::empty };
     std::atomic<bool> hostPlaying { false }, missingGuide { false };
     std::atomic<float> guideMeter { 0.0f }, dubMeter { 0.0f };
+    std::atomic<float> outMeter[2] { 0.0f, 0.0f };
+    std::atomic<bool> outClipped { false };
     std::atomic<double> progress { 0.0 };
     double currentRate = 44100.0, captureRate = 0.0;
     juce::int64 freeRunningPos = 0;

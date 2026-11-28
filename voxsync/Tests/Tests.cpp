@@ -396,6 +396,21 @@ namespace
             out2.deleteFile();
             if (auto os = out2.createOutputStream()) png.writeImageToStream (img2, *os);
 
+            // Output meter: a loud block lights the meter and the clip light.
+            {
+                juce::AudioBuffer<float> loud (4, 512);
+                loud.clear();
+                for (int i = 0; i < 512; ++i) { loud.setSample (0, i, 1.4f * std::sin (0.05f * (float) i)); loud.setSample (1, i, loud.getSample (0, i)); }
+                proc.processBlock (loud, midi);
+                const bool lit = proc.getOutputLevel (0) > 0.9f && proc.getOutputLevel (1) > 0.9f;
+                const bool clip = proc.takeOutputClip();
+                proc.processBlock (loud, midi);   // again, so the screenshot shows it lit
+                if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get())) e->refreshNow();
+                std::cout << "  output meter: level " << proc.getOutputLevel (0) << ", clip " << clip << std::endl;
+                check (lit, "the output meter shows the level");
+                check (clip, "going over 0 dB lights the clip light");
+            }
+
             // Resizing: corner drag keeps the shape, everything scales, and the size is remembered.
             if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get()))
             {
