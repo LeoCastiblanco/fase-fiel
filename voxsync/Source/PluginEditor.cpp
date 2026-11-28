@@ -675,7 +675,14 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
              &screen, &dragTile, &captureButton, &alignButton, &clearButton, &listen, &strength, &flex, &output })
         addAndMakeVisible (c);
 
-    setSize (940, 620);
+    // Resizable by dragging the corner. The whole interface is scaled with a transform,
+    // so the layout never changes and there is no extra CPU cost while it sits open.
+    const int savedWidth = juce::jlimit (baseWidth / 2, baseWidth * 2,
+                                         (int) proc.apvts.state.getProperty ("uiWidth", baseWidth));
+    setResizable (true, true);
+    setResizeLimits (baseWidth / 2, baseHeight / 2, baseWidth * 2, baseHeight * 2);
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) baseWidth / (double) baseHeight);
+    setSize (savedWidth, juce::roundToInt (savedWidth * (double) baseHeight / baseWidth));
     startTimerHz (30);
 }
 
@@ -739,12 +746,21 @@ void VoxSyncEditor::timerCallback()
         || st != shownStage || recording)
     {
         guideLed = g; dubLed = d; shownStatus = status; shownStage = st;
-        repaint (24, 396, 330, 214);
+        repaint (juce::Rectangle<int> (24, 396, 330, 214).transformedBy (juce::AffineTransform::scale (uiScale()))
+                     .expanded (2));
     }
+}
+
+float VoxSyncEditor::uiScale() const
+{
+    return juce::jmax (0.1f, (float) getWidth() / (float) baseWidth);
 }
 
 void VoxSyncEditor::resized()
 {
+    const float s = uiScale();
+    if (getWidth() > 0)
+        proc.apvts.state.setProperty ("uiWidth", getWidth(), nullptr);
     screen.setBounds (24, 96, 892, 288);
 
     // CAPTURA panel.
@@ -762,11 +778,19 @@ void VoxSyncEditor::resized()
     // SALIDA panel.
     output.setBounds (676, 434, 96, 108);
     dragTile.setBounds (684, 548, 218, 46);
+
+    // Lay out at the original size, then scale everything together.
+    const auto t = juce::AffineTransform::scale (s);
+    for (juce::Component* c : std::initializer_list<juce::Component*> {
+             &screen, &dragTile, &captureButton, &alignButton, &clearButton, &listen,
+             &strength, &flex, &output, &roleDub, &roleGuide })
+        c->setTransform (t);
 }
 
 void VoxSyncEditor::paint (juce::Graphics& g)
 {
-    const auto b = getLocalBounds().toFloat();
+    g.addTransform (juce::AffineTransform::scale (uiScale()));
+    const auto b = juce::Rectangle<float> (0.0f, 0.0f, (float) baseWidth, (float) baseHeight);
 
     // Deep navy background with a soft blue glow and a fine grid.
     g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bgBottom, 0, b.getBottom(), false));

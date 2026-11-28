@@ -47,6 +47,8 @@ Después de capturar, el plugin:
 | **ESCUCHAR ALINEADA** | Apágalo para comparar con tu voz original. |
 | **VOLUMEN** | Volumen final. |
 
+**Tamaño de la ventana:** arrastra la esquina de abajo a la derecha para hacerla más grande o más pequeña (de 50 % a 200 %). Mantiene la forma, no gasta CPU extra y cada copia del plugin recuerda su tamaño.
+
 FUERZA y FLEXIBILIDAD se aplican al momento (vuelve a calcular en segundo plano), no hace falta capturar de nuevo.
 
 **Consejos**

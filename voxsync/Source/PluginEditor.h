@@ -87,6 +87,8 @@ public:
     void resized() override;
 
     void refreshNow() { timerCallback(); }
+    static constexpr int baseWidth = 940, baseHeight = 620;
+    float uiScale() const;
     VoxScreen& getScreen() { return screen; }
 
 private:

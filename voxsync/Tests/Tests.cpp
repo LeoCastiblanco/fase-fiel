@@ -395,6 +395,29 @@ namespace
             auto out2 = out.getSiblingFile (out.getFileNameWithoutExtension() + "-vacio.png");
             out2.deleteFile();
             if (auto os = out2.createOutputStream()) png.writeImageToStream (img2, *os);
+
+            // Resizing: corner drag keeps the shape, everything scales, and the size is remembered.
+            if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get()))
+            {
+                const bool resizable = ed->isResizable();
+                ed->setSize (1410, 930);
+                const auto sb = e->getScreen().getBoundsInParent();
+                const bool scaled = std::abs (sb.getX() - 36) <= 1 && std::abs (sb.getWidth() - 1338) <= 2;
+                auto big = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                auto out3 = out.getSiblingFile (out.getFileNameWithoutExtension() + "-grande.png");
+                out3.deleteFile();
+                if (auto os = out3.createOutputStream()) png.writeImageToStream (big, *os);
+                ed.reset();
+                std::unique_ptr<juce::AudioProcessorEditor> again (proc.createEditor());
+                const bool remembered = again->getWidth() == 1410 && again->getHeight() == 930;
+                again->setSize (470, 310);
+                const bool small = again->getWidth() == 470;
+                again.reset();
+                std::cout << "  resize: resizable " << resizable << ", scaled " << scaled
+                          << ", remembered " << remembered << ", half size " << small << std::endl;
+                check (resizable && scaled && remembered && small, "plugin window resizes and remembers its size");
+                proc.apvts.state.setProperty ("uiWidth", VoxSyncEditor::baseWidth, nullptr);
+            }
         }
         proc.clearAll();
     }
