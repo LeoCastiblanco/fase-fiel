@@ -203,6 +203,16 @@ void FaseFielProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     for (int c = chans; c < buffer.getNumChannels(); ++c)
         buffer.clear (c, 0, n);
+
+    // Output meter.
+    for (int c = 0; c < 2; ++c)
+    {
+        const float pk = buffer.getMagnitude (juce::jmin (c, chans - 1), 0, n);
+        if (pk > outPeak[c].load (std::memory_order_relaxed))
+            outPeak[c].store (pk, std::memory_order_relaxed);
+        if (pk >= 0.999f)
+            outClipped.store (true, std::memory_order_relaxed);
+    }
 }
 
 void FaseFielProcessor::pushDisplay (float dry, float wet, juce::uint8 hits, float det) noexcept

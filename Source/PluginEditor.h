@@ -100,9 +100,17 @@ public:
 
     SlotPanel& getKick() { return kick; }
     void refreshNow() { timerCallback(); }
+    void mouseDown (const juce::MouseEvent&) override;
+
+    /** Output meter in the top-right corner. */
+    static juce::Rectangle<float> meterArea() { return { 744.0f, 24.0f, 220.0f, 58.0f }; }
 
 private:
     void timerCallback() override;
+    void drawMeter (juce::Graphics&) const;
+
+    float meterDb[2] { -100.0f, -100.0f }, holdDb[2] { -100.0f, -100.0f };
+    int holdFrames[2] { 0, 0 }, clipFrames = 0;
 
     juce::Image brandLogo;
     FaseFielProcessor& proc;

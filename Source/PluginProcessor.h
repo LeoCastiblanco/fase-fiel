@@ -63,6 +63,10 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
+    /** Output meter: the highest peak per channel since the screen last read it. */
+    std::atomic<float> outPeak[2] { { 0.0f }, { 0.0f } };
+    std::atomic<bool>  outClipped { false };   // a sample reached 0 dBFS
+
     /** Window size (1.0 = 100 %), saved with the session. */
     std::atomic<float> uiScale { 1.0f };
 

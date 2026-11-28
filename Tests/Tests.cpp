@@ -385,6 +385,31 @@ namespace
                                        + juce::String (ed2->getWidth()) + " x " + juce::String (ed2->getHeight()) + ")");
     }
 
+    /** Output meter: reports the peak, and the CLIP light only when the output reaches 0 dB. */
+    void meterTest()
+    {
+        std::cout << "\nOutput meter test" << std::endl;
+        FaseFielProcessor p;
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        p.prepareToPlay (48000.0, 512);
+        setParam (p, "mix", 0.0f);
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> b (2, 512);
+        for (int i = 0; i < 40; ++i)
+        {
+            for (int n = 0; n < 512; ++n) for (int c = 0; c < 2; ++c) b.setSample (c, n, 0.5f * std::sin (0.05f * (float) n));
+            p.processBlock (b, midi);
+        }
+        const float pk = p.outPeak[0].exchange (0.0f);
+        check (std::abs (pk - 0.5f) < 0.01f && ! p.outClipped.exchange (false), "quiet signal: peak " + juce::String (pk, 3) + ", no CLIP");
+        for (int i = 0; i < 40; ++i)
+        {
+            for (int n = 0; n < 512; ++n) for (int c = 0; c < 2; ++c) b.setSample (c, n, 1.2f * std::sin (0.05f * (float) n));
+            p.processBlock (b, midi);
+        }
+        check (p.outClipped.exchange (false), "signal over 0 dB lights CLIP");
+    }
+
     void snapshot (const juce::File& file)
     {
         std::cout << "\nRendering interface to " << file.getFullPathName() << std::endl;
@@ -436,6 +461,7 @@ int main (int argc, char** argv)
     wetMatchesDryTest (44100.0);
     dynamicsAndGhostTest (48000.0);
     dropTest();
+    meterTest();
     resizeTest (argc > 1 ? juce::File (juce::String (argv[1])) : juce::File());
 
     if (argc > 1)

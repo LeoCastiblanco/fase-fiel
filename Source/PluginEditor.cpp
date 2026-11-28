@@ -537,6 +537,100 @@ void RackView::timerCallback()
 {
     display.update();
     kick.refresh();
+
+    // Output meter: fast up, falls about 24 dB per second, peak marker held 1.5 s.
+    bool changed = false;
+    for (int c = 0; c < 2; ++c)
+    {
+        const float db = juce::Decibels::gainToDecibels (proc.outPeak[c].exchange (0.0f), -100.0f);
+        const float shown = juce::jmax (db, meterDb[c] - 0.8f);
+        if (std::abs (shown - meterDb[c]) > 0.05f) { meterDb[c] = shown; changed = true; }
+        if (db >= holdDb[c] || --holdFrames[c] <= 0)
+        {
+            const float h = db >= holdDb[c] ? db : meterDb[c];
+            if (std::abs (h - holdDb[c]) > 0.05f) changed = true;
+            holdDb[c] = h;
+            holdFrames[c] = 45;
+        }
+    }
+    if (proc.outClipped.exchange (false)) { clipFrames = 75; changed = true; } // red light for 2.5 s
+    else if (clipFrames > 0 && --clipFrames == 0) changed = true;
+
+    if (changed)
+        repaint (meterArea().expanded (2.0f).toNearestInt());
+}
+
+void RackView::mouseDown (const juce::MouseEvent& e)
+{
+    if (meterArea().contains (e.position)) // click the meter to clear the CLIP light
+    {
+        clipFrames = 0;
+        holdDb[0] = holdDb[1] = -100.0f;
+        repaint (meterArea().expanded (2.0f).toNearestInt());
+    }
+}
+
+void RackView::drawMeter (juce::Graphics& g) const
+{
+    const auto area = meterArea();
+    constexpr float minDb = -48.0f;
+    const auto green = juce::Colour (0xff3ee07a), yellow = juce::Colour (0xffffd84a), red = juce::Colour (0xffff4a4a);
+
+    g.setColour (juce::Colour (0xff0b0c0e).withAlpha (0.85f));
+    g.fillRoundedRectangle (area, 6.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawRoundedRectangle (area, 6.0f, 1.0f);
+
+    auto r = area.reduced (10.0f, 7.0f);
+    auto top = r.removeFromTop (12.0f);
+    g.setColour (text.withAlpha (0.75f));
+    g.setFont (sans (9.5f, true));
+    g.drawText ("SALIDA", top, juce::Justification::centredLeft, false);
+
+    // CLIP light.
+    auto clip = juce::Rectangle<float> (r.getRight() - 34.0f, r.getY() + 1.0f, 34.0f, 18.0f);
+    const bool clipOn = clipFrames > 0;
+    g.setColour (clipOn ? red : juce::Colour (0xff3a1d1d));
+    g.fillRoundedRectangle (clip, 3.0f);
+    if (clipOn)
+    {
+        g.setColour (red.withAlpha (0.35f));
+        g.fillRoundedRectangle (clip.expanded (3.0f), 5.0f);
+    }
+    g.setColour (clipOn ? juce::Colours::white : juce::Colours::white.withAlpha (0.35f));
+    g.setFont (sans (9.5f, true));
+    g.drawText ("CLIP", clip, juce::Justification::centred, false);
+
+    auto bars = r.withTrimmedRight (42.0f);
+    auto xOf = [&] (float db) { return bars.getX() + bars.getWidth() * juce::jlimit (0.0f, 1.0f, (db - minDb) / -minDb); };
+
+    for (int c = 0; c < 2; ++c)
+    {
+        auto bar = juce::Rectangle<float> (bars.getX(), bars.getY() + 1.0f + (float) c * 10.0f, bars.getWidth(), 7.0f);
+        g.setColour (juce::Colour (0xff1c1f24));
+        g.fillRoundedRectangle (bar, 2.0f);
+
+        const float level = xOf (meterDb[c]);
+        const float x6 = xOf (-6.0f), x1 = xOf (-1.0f);
+        g.setColour (green);
+        g.fillRect (bar.withRight (juce::jmin (level, x6)));
+        if (level > x6) { g.setColour (yellow); g.fillRect (bar.withLeft (x6).withRight (juce::jmin (level, x1))); }
+        if (level > x1) { g.setColour (red);    g.fillRect (bar.withLeft (x1).withRight (level)); }
+
+        if (holdDb[c] > minDb)
+        {
+            const float hx = xOf (holdDb[c]);
+            g.setColour (holdDb[c] > -1.0f ? red : (holdDb[c] > -6.0f ? yellow : green));
+            g.fillRect (hx - 1.0f, bar.getY(), 2.0f, bar.getHeight());
+        }
+    }
+
+    // Scale.
+    g.setFont (sans (8.5f));
+    g.setColour (text.withAlpha (0.5f));
+    for (float db : { -36.0f, -24.0f, -12.0f, -6.0f, 0.0f })
+        g.drawText (db == 0.0f ? "0" : juce::String ((int) db), juce::Rectangle<float> (xOf (db) - 12.0f, bars.getY() + 20.0f, 24.0f, 10.0f),
+                    juce::Justification::centred, false);
 }
 
 void RackView::resized()
@@ -581,7 +675,7 @@ void RackView::paint (juce::Graphics& g)
         }
     }
 
-    // Header: logo, name and LEO's brand.
+    // Header: icon and name on the left; LEO's LACH logo (small) and the output meter on the right.
     auto logo = juce::Rectangle<float> (40, 26, 44, 44);
     g.setColour (juce::Colours::black.withAlpha (0.35f));
     g.fillEllipse (logo.translated (0, 1.5f));
@@ -608,14 +702,16 @@ void RackView::paint (juce::Graphics& g)
     g.drawText (juce::String::fromUTF8 ("DRUM REPLACER  \xc2\xb7  SIEMPRE EN FASE  \xc2\xb7  arrastra tu sample sobre KICK SAMPLE"),
                 juce::Rectangle<float> (100, 54, 520, 18), juce::Justification::centredLeft, false);
 
-    // LEO's brand logo (LACH music), white on the rack metal.
     if (brandLogo.isValid())
     {
-        auto brand = juce::Rectangle<float> (b.getRight() - 226, 26, 160, 50);
-        g.setOpacity (0.95f);
-        g.drawImage (brandLogo, brand, juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize);
+        auto brand = juce::Rectangle<float> (634, 33, 96, 36);
+        g.setOpacity (0.9f);
+        g.drawImage (brandLogo, brand, juce::RectanglePlacement::xRight | juce::RectanglePlacement::yMid
+                                           | juce::RectanglePlacement::onlyReduceInSize);
         g.setOpacity (1.0f);
     }
+
+    drawMeter (g);
 
     // Master faceplate.
     auto master = juce::Rectangle<float> (746, 110, 218, 280);
