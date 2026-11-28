@@ -205,7 +205,11 @@ void NeonLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, 
 void NeonLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
     const auto accent = b.findColour (juce::TextButton::buttonOnColourId);
-    g.setFont (wide (12.0f, 0.2f));
+    auto f = wide (12.0f, 0.2f);
+    const float room = (float) b.getWidth() - 10.0f;
+    if (juce::GlyphArrangement::getStringWidth (f, b.getButtonText()) > room)
+        f = wide (11.0f, 0.08f);   // narrow buttons: tighter letters
+    g.setFont (f);
     g.setColour (b.isEnabled() ? accent.interpolatedWith (ice, 0.35f) : textDim.withAlpha (0.45f));
     g.drawText (b.getButtonText(), b.getLocalBounds(), juce::Justification::centred, false);
 }

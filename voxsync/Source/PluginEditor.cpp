@@ -259,6 +259,12 @@ void VoxScreen::paint (juce::Graphics& g)
         g.drawText (juce::String::fromUTF8 ("Las pistas con LACH Background en modo DOBLE la usan solas. No hace falta Sidechain."),
                     bottomLane.withTrimmedTop (bottomLane.getHeight() * 0.25f + 26.0f).removeFromTop (22.0f),
                     juce::Justification::centred, false);
+        g.setColour (cyan);
+        g.setFont (wide (10.0f, 0.22f));
+        g.drawText (proc.isGuideFileLocated() ? juce::String::fromUTF8 ("GUÍA CARGADA Y UBICADA: ") + proc.getLoadedFileName().toUpperCase()
+                                              : juce::String::fromUTF8 ("GRABA LA GUÍA AL DARLE PLAY · O ARRASTRA AQUÍ LA GUÍA CONSOLIDADA (CMD+J)"),
+                    bottomLane.withTrimmedTop (bottomLane.getHeight() * 0.25f + 52.0f).removeFromTop (18.0f),
+                    juce::Justification::centred, false);
         if (numPeaks > 0 && len > 0)
         {
             const float mid = topLane.getCentreY(), half = topLane.getHeight() * 0.48f, width = topLane.getWidth();
@@ -318,6 +324,10 @@ void VoxScreen::paint (juce::Graphics& g)
             g.setFont (font (15.0f));
             g.drawText (steps[i], row.withTrimmedLeft (10.0f), juce::Justification::centredLeft, false);
         }
+        g.setColour (cyan);
+        g.setFont (wide (10.5f, 0.25f));
+        g.drawText (juce::String::fromUTF8 ("O ARRASTRA AQUÍ LA VOZ YA CONSOLIDADA (CMD+J) · NO HACE FALTA GRABAR"),
+                    card.translated (0.0f, card.getHeight() + 8.0f).withHeight (18.0f), juce::Justification::centred, false);
         if (stage == Stage::armed && blink)
         {
             g.setColour (alert);
@@ -406,12 +416,18 @@ void VoxScreen::paint (juce::Graphics& g)
     std::vector<float> heard ((size_t) width);
     for (size_t x = 0; x < heard.size(); ++x) heard[x] = ol[x] + t * (al[x] - ol[x]);
 
-    drawFilled (gl, topLane, guideColour, 0.75f);
-    if (t < 0.99f) drawLine (ol, topLane, offColour.withAlpha (1.0f - t), 1.3f, true);
-    if (t > 0.01f) drawLine (al, topLane, alignedColour.withAlpha (t), 1.3f, true);
+    // A dragged-in voice not yet placed in the song: nothing to compare yet.
+    const bool fileWaiting = stage == Stage::locating || stage == Stage::waitingGuide;
+    if (! fileWaiting)
+    {
+        drawFilled (gl, topLane, guideColour, 0.75f);
+        if (t < 0.99f) drawLine (ol, topLane, offColour.withAlpha (1.0f - t), 1.3f, true);
+        if (t > 0.01f) drawLine (al, topLane, alignedColour.withAlpha (t), 1.3f, true);
+    }
 
     // Sync bar under the top lane: cyan where the voice starts and stops with the guide,
     // red where one sings and the other doesn't (out of time).
+    if (! fileWaiting)
     {
         auto bar = juce::Rectangle<float> (topLane.getX(), topLane.getBottom() + 1.0f, width, 4.0f);
         g.setColour (line.withAlpha (0.4f));
@@ -493,11 +509,16 @@ void VoxScreen::paint (juce::Graphics& g)
             g.drawText (" " + it.first, r.removeFromLeft (tw), juce::Justification::centredLeft, false);
         }
     };
-    if (! aligned.empty() && listenBlend > 0.5f)
+    if (fileWaiting)
+        ;
+    else if (! aligned.empty() && listenBlend > 0.5f)
         tag (topLane, { { juce::String::fromUTF8 ("GUÍA"), guideColour }, { "ESCUCHAS: ALINEADA", alignedColour } });
     else
         tag (topLane, { { juce::String::fromUTF8 ("GUÍA"), guideColour }, { "ESCUCHAS: ORIGINAL", offColour } });
-    tag (bottomLane, { { "VOZ ORIGINAL", dubColour }, { juce::String::fromUTF8 ("GUÍA"), guideColour } });
+    if (fileWaiting)
+        tag (bottomLane, { { "VOZ CARGADA", dubColour } });
+    else
+        tag (bottomLane, { { "VOZ ORIGINAL", dubColour }, { juce::String::fromUTF8 ("GUÍA"), guideColour } });
 
     // Zoom buttons (top right).
     {
@@ -524,6 +545,35 @@ void VoxScreen::paint (juce::Graphics& g)
             g.drawText ("x" + juce::String (1.0 / viewLen, viewLen > 0.1 ? 1 : 0),
                         zoomOutArea.translated (-52.0f, 0.0f).withWidth (44.0f), juce::Justification::centredRight, false);
         }
+    }
+
+    if (stage == Stage::locating || stage == Stage::waitingGuide)
+    {
+        // A dragged-in voice waits to be found in the song (or for the guide).
+        auto banner = bounds.withSizeKeepingCentre (600.0f, 64.0f).translated (0.0f, -bounds.getHeight() * 0.22f);
+        g.setColour (juce::Colour (0xff030a18).withAlpha (0.9f));
+        g.fillPath (chamfered (banner, 10.0f));
+        g.setColour (stage == Stage::waitingGuide ? alert : cyan);
+        g.strokePath (chamfered (banner, 10.0f), juce::PathStrokeType (1.2f));
+        juce::String title, sub;
+        if (stage == Stage::locating)
+        {
+            const double heard = proc.getLocateHeardSeconds();
+            title = heard > 0.5 ? juce::String::fromUTF8 ("ESCUCHANDO DÓNDE VA LA VOZ... ") + juce::String ((int) heard) + " s"
+                                : juce::String::fromUTF8 ("VOZ CARGADA · DALE PLAY EN CUALQUIER PARTE DE LA CANCIÓN");
+            sub = juce::String::fromUTF8 ("Archivo: ") + proc.getLoadedFileName();
+        }
+        else
+        {
+            title = juce::String::fromUTF8 ("VOZ UBICADA · FALTA LA GUÍA COMPLETA");
+            sub = juce::String::fromUTF8 ("Arrastra la guía consolidada al plugin en modo GUÍA, o dale PLAY a toda la canción.");
+        }
+        g.setColour (text);
+        g.setFont (wide (12.0f, 0.2f));
+        g.drawText (title, banner.withTrimmedBottom (26.0f).withTrimmedTop (8.0f), juce::Justification::centred, false);
+        g.setColour (textDim);
+        g.setFont (font (13.5f));
+        g.drawText (sub, banner.withTrimmedTop (34.0f).withTrimmedBottom (8.0f), juce::Justification::centred, true);
     }
 
     if (stage == Stage::capturing)
@@ -634,6 +684,20 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
     captureButton.setTooltip (juce::String::fromUTF8 ("Prepara la grabación: al darle PLAY el plugin graba la guía y tu voz. Al darle STOP las alinea."));
     alignButton.setTooltip (juce::String::fromUTF8 ("Vuelve a analizar lo que ya está grabado."));
     clearButton.setTooltip (juce::String::fromUTF8 ("Borra la captura. La pista vuelve a sonar como siempre."));
+    loadButton.setTooltip (juce::String::fromUTF8 ("En vez de capturar: elige el audio de esta pista ya consolidado (Cmd+J en Ableton). "
+                                                   "También puedes arrastrarlo encima del plugin. Al darle PLAY el plugin encuentra solo dónde va."));
+    loadButton.setColour (juce::TextButton::buttonOnColourId, cyan);
+    loadButton.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("Elige el audio consolidado de esta pista"),
+                                                       juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                       "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.caf;*.ogg");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  if (fc.getResult().existsAsFile()) loadFile (fc.getResult());
+                              });
+    };
     listen.setTooltip (juce::String::fromUTF8 ("Encendido: escuchas la voz alineada. Apagado: escuchas tu voz original para comparar."));
 
     captureButton.setColour (juce::TextButton::buttonOnColourId, cyan);
@@ -672,7 +736,7 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
     addAndMakeVisible (roleGuide);
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &screen, &dragTile, &captureButton, &alignButton, &clearButton, &listen, &strength, &flex, &output })
+             &screen, &dragTile, &captureButton, &alignButton, &clearButton, &loadButton, &listen, &strength, &flex, &output })
         addAndMakeVisible (c);
 
     // Resizable by dragging the corner. The whole interface is scaled with a transform,
@@ -692,6 +756,13 @@ juce::String VoxSyncEditor::statusText() const
 {
     const double sr = juce::jmax (1.0, proc.getSampleRateUsed());
     const auto secs = (double) proc.getCaptureLength() / sr;
+    if (loadErrorTicks > 0) return loadError;
+    if (proc.isGuideRole() && proc.isLocatingFile())
+        return proc.getLocateHeardSeconds() > 0.5
+                   ? juce::String::fromUTF8 ("BUSCANDO DÓNDE VA LA GUÍA... ") + juce::String ((int) proc.getLocateHeardSeconds()) + " s"
+                   : juce::String::fromUTF8 ("GUÍA CARGADA · DALE PLAY");
+    if (proc.isGuideRole() && proc.isGuideFileLocated())
+        return juce::String::fromUTF8 ("GUÍA UBICADA · LISTA PARA LOS DOBLES");
     if (proc.isGuideRole())
         return juce::String::fromUTF8 ("MODO GUÍA · ") + (proc.getGuideRecordedSeconds() > 0.0
                    ? timeString (proc.getGuideRecordedSeconds()) + " GRABADOS" : juce::String ("GRABA AL DAR PLAY"));
@@ -703,6 +774,10 @@ juce::String VoxSyncEditor::statusText() const
         case Stage::capturing: return proc.guideWasMissingDuringCapture()
                                       ? juce::String::fromUTF8 ("NO HAY GUÍA · PON UNA PISTA EN MODO GUÍA")
                                       : "GRABANDO " + timeString (secs) + " · STOP AL TERMINAR";
+        case Stage::locating:  return proc.getLocateHeardSeconds() > 0.5
+                                      ? juce::String::fromUTF8 ("BUSCANDO DÓNDE VA LA VOZ... ") + juce::String ((int) proc.getLocateHeardSeconds()) + " s"
+                                      : juce::String::fromUTF8 ("VOZ CARGADA · DALE PLAY");
+        case Stage::waitingGuide: return juce::String::fromUTF8 ("FALTA LA GUÍA · CÁRGALA EN LA PISTA GUÍA");
         case Stage::analysing: return "ALINEANDO " + timeString (secs) + "...";
         case Stage::ready:     return "ALINEADA " + timeString (secs) + " · DALE PLAY";
         case Stage::failed:    return proc.getFailReason() == 1
@@ -726,6 +801,8 @@ void VoxSyncEditor::timerCallback()
     alignButton.setEnabled (! guideRole && (st == Stage::ready || st == Stage::failed));
     clearButton.setEnabled (! guideRole && st != Stage::empty);
     captureButton.setEnabled (! guideRole);
+    loadButton.setEnabled (true);
+    if (loadErrorTicks > 0) --loadErrorTicks;
     roleGuide.setColour (juce::TextButton::buttonOnColourId, guideRole ? cyan : textDim);
     roleDub.setColour (juce::TextButton::buttonOnColourId, guideRole ? textDim : cyan);
     for (auto* c : std::initializer_list<juce::Component*> { &strength, &flex, &listen, &dragTile })
@@ -849,9 +926,10 @@ void VoxSyncEditor::resized()
     // CAPTURA panel.
     roleDub.setBounds (560, 34, 80, 30);
     roleGuide.setBounds (642, 34, 80, 30);
-    captureButton.setBounds (44, 504, 104, 34);
-    alignButton.setBounds (154, 504, 88, 34);
-    clearButton.setBounds (248, 504, 86, 34);
+    captureButton.setBounds (44, 504, 84, 34);
+    alignButton.setBounds (132, 504, 68, 34);
+    clearButton.setBounds (204, 504, 62, 34);
+    loadButton.setBounds (270, 504, 64, 34);
 
     // ALINEACION panel.
     strength.setBounds (380, 434, 120, 126);
@@ -865,9 +943,63 @@ void VoxSyncEditor::resized()
     // Lay out at the original size, then scale everything together.
     const auto t = juce::AffineTransform::scale (s);
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &screen, &dragTile, &captureButton, &alignButton, &clearButton, &listen,
+             &screen, &dragTile, &captureButton, &alignButton, &clearButton, &loadButton, &listen,
              &strength, &flex, &output, &roleDub, &roleGuide })
         c->setTransform (t);
+}
+
+bool VoxSyncEditor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (auto& f : files)
+        if (VoxSyncProcessor::isAudioFileName (f) && juce::File (f) != proc.getExportFile()) return true;
+    return false;
+}
+
+void VoxSyncEditor::fileDragEnter (const juce::StringArray&, int, int) { dragHover = true; repaint(); }
+void VoxSyncEditor::fileDragExit (const juce::StringArray&) { dragHover = false; repaint(); }
+
+void VoxSyncEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    dragHover = false;
+    repaint();
+    for (auto& f : files)
+        if (VoxSyncProcessor::isAudioFileName (f) && juce::File (f) != proc.getExportFile())
+        {
+            loadFile (juce::File (f));
+            return;
+        }
+}
+
+void VoxSyncEditor::loadFile (const juce::File& f)
+{
+    const auto err = proc.loadAudioFile (f);
+    loadError = err;
+    loadErrorTicks = err.isEmpty() ? 0 : 120;   // show the problem for 4 seconds
+    timerCallback();
+    repaint();
+}
+
+void VoxSyncEditor::paintOverChildren (juce::Graphics& g)
+{
+    if (! dragHover) return;
+    g.addTransform (juce::AffineTransform::scale (uiScale()));
+    const auto area = juce::Rectangle<float> (12.0f, 12.0f, (float) baseWidth - 24.0f, (float) baseHeight - 24.0f);
+    g.setColour (juce::Colour (0xff020814).withAlpha (0.82f));
+    g.fillRect (area);
+    juce::Path border;
+    border.addRoundedRectangle (area.reduced (6.0f), 14.0f);
+    juce::Path dashed;
+    const float dashes[] = { 14.0f, 9.0f };
+    juce::PathStrokeType (2.0f).createDashedStroke (dashed, border, dashes, 2);
+    g.setColour (cyan);
+    g.fillPath (dashed);
+    g.setFont (wide (26.0f, 0.3f));
+    g.drawText (proc.isGuideRole() ? juce::String::fromUTF8 ("SUELTA LA GUÍA AQUÍ") : juce::String::fromUTF8 ("SUELTA LA VOZ AQUÍ"),
+                area.withTrimmedBottom (40.0f), juce::Justification::centred, false);
+    g.setColour (textDim);
+    g.setFont (font (15.0f));
+    g.drawText (juce::String::fromUTF8 ("Audio consolidado de esta pista (Cmd+J). Al darle PLAY el plugin encuentra solo dónde va."),
+                area.withTrimmedTop (60.0f), juce::Justification::centred, false);
 }
 
 void VoxSyncEditor::paint (juce::Graphics& g)

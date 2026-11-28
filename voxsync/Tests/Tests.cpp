@@ -541,6 +541,150 @@ namespace
         dubCopy.clearAll();
     }
 
+    /** Instead of capturing: drag the consolidated clips (Cmd+J) onto the plugins. On PLAY,
+        anywhere in the song, each copy finds where its clip sits, then the double aligns. */
+    void testDroppedFiles (const juce::String& screenshot)
+    {
+        std::cout << "Plugin: drag the consolidated clips instead of capturing" << std::endl;
+        const double sr = 48000.0;
+        const int block = 512;
+        const auto t = makeTakes (sr, 77);
+        const auto guide = sing (t.guide, sr, t.length, 11, 1.0f);
+        const auto dub = sing (t.dub, sr, t.length, 12, 0.6f);
+
+        // The guide clip sits at 20 s (+137 samples). The double's clip was consolidated
+        // with 1.5 s of silence in front, so it starts 1.5 s earlier.
+        const juce::int64 guideAt = (juce::int64) (20.0 * sr) + 137;
+        const int lead = (int) (1.5 * sr);
+        const juce::int64 dubAt = guideAt - lead;
+        std::vector<float> dubFile ((size_t) (lead + t.length), 0.0f);
+        std::copy (dub.begin(), dub.end(), dubFile.begin() + lead);
+        const juce::int64 songLength = guideAt + t.length + (juce::int64) (2.0 * sr);
+
+        auto writeWav = [&] (const std::vector<float>& x, const juce::String& name)
+        {
+            auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (name);
+            f.deleteFile();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
+            std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), sr, 2, 24, {}, 0));
+            if (w != nullptr)
+            {
+                os.release();
+                const float* ch[] = { x.data(), x.data() };
+                w->writeFromFloatArrays (ch, 2, (int) x.size());
+            }
+            return f;
+        };
+        const auto guideWav = writeWav (guide, "lach-test-guia.wav");
+        const auto dubWav = writeWav (dubFile, "lach-test-doble.wav");
+
+        struct Head : juce::AudioPlayHead
+        {
+            juce::int64 pos = 0; bool playing = false;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (pos); p.setBpm (120.0); return p;
+            }
+        } head;
+
+        VoxSyncProcessor guideCopy, dubCopy;
+        for (auto* p : { &guideCopy, &dubCopy })
+        {
+            p->setPlayHead (&head);
+            p->setRateAndBufferSizeDetails (sr, block);
+            p->prepareToPlay (sr, block);
+        }
+        guideCopy.apvts.getParameter ("role")->setValueNotifyingHost (1.0f);
+        guideCopy.runBackgroundNow();
+
+        check (dubCopy.loadAudioFile (juce::File ("/no/such/file.wav")).isNotEmpty(), "a missing file is refused with a reason");
+        check (guideCopy.loadAudioFile (guideWav).isEmpty() && dubCopy.loadAudioFile (dubWav).isEmpty(), "both clips load");
+        check (dubCopy.getStage() == VoxSyncProcessor::Stage::locating && guideCopy.isLocatingFile(),
+               "after loading, both wait for PLAY to find their place");
+
+        auto trackSample = [&] (const std::vector<float>& clip, juce::int64 at, juce::int64 pos)
+        {
+            const auto i = pos - at;
+            return (i >= 0 && i < (juce::int64) clip.size()) ? clip[(size_t) i] : 0.0f;
+        };
+        juce::AudioBuffer<float> gb (4, block), db (4, block);
+        juce::MidiBuffer midi;
+        auto play = [&] (juce::int64 from, juce::int64 to, std::vector<float>* dubOut, bool timers)
+        {
+            head.playing = true;
+            int sinceTimer = 0;
+            for (juce::int64 p = from; p < to; p += block)
+            {
+                head.pos = p;
+                const int n = (int) juce::jmin<juce::int64> (block, to - p);
+                gb.setSize (4, n, false, false, true); db.setSize (4, n, false, false, true);
+                gb.clear(); db.clear();
+                for (int i = 0; i < n; ++i)
+                {
+                    const float g = trackSample (guide, guideAt, p + i), d = trackSample (dubFile, dubAt, p + i);
+                    gb.setSample (0, i, g); gb.setSample (1, i, g);
+                    db.setSample (0, i, d); db.setSample (1, i, d);
+                }
+                guideCopy.processBlock (gb, midi);
+                dubCopy.processBlock (db, midi);
+                if (dubOut != nullptr)
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const auto k = p + i - guideAt;
+                        if (k >= 0 && k < (juce::int64) dubOut->size()) (*dubOut)[(size_t) k] = db.getSample (0, i);
+                    }
+                if (timers && (sinceTimer += n) >= (int) (sr * 0.1))
+                {
+                    sinceTimer = 0;
+                    guideCopy.runBackgroundNow();
+                    dubCopy.runBackgroundNow();
+                    juce::Thread::sleep (2);   // let the background finish like it would in real time
+                }
+            }
+            head.playing = false;
+        };
+
+        // PLAY in the middle of the song for 8 seconds.
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        play (guideAt + (juce::int64) (6.0 * sr), guideAt + (juce::int64) (14.0 * sr), nullptr, true);
+        guideCopy.waitUntilIdle (20000);
+        dubCopy.waitUntilIdle (60000);
+        std::cout << "         guide found: " << guideCopy.isGuideFileLocated() << ", double origin "
+                  << dubCopy.getCaptureOrigin() << " (expected " << dubAt << "), "
+                  << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 2) << " s" << std::endl;
+        check (guideCopy.isGuideFileLocated(), "the GUIA copy finds where its clip sits in the song");
+        check (dubCopy.getCaptureOrigin() == dubAt, "the DOBLE copy finds its clip to the exact sample");
+        check (dubCopy.getStage() == VoxSyncProcessor::Stage::ready, "then it aligns, without a capture");
+
+        std::vector<float> out ((size_t) t.length, 0.0f);
+        play (guideAt - (juce::int64) sr, guideAt + t.length, &out, false);
+        double mean, mx, before, bmx;
+        stats (onsetErrors (out, t.guide, sr), mean, mx);
+        stats (onsetErrors (dub, t.guide, sr), before, bmx);
+        std::cout << "         playback vs guide: before " << before << " ms avg -> after " << mean
+                  << " ms avg / " << mx << " ms max" << std::endl;
+        check (mean < 6.0 && mx < 40.0, "the dragged double plays in time with the guide");
+
+        if (screenshot.isNotEmpty())
+        {
+            dubCopy.loadAudioFile (dubWav);   // show the "waiting for PLAY" screen
+            std::unique_ptr<juce::AudioProcessorEditor> ed (dubCopy.createEditor());
+            if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get())) e->refreshNow();
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+            juce::File f (juce::File::getCurrentWorkingDirectory().getChildFile (screenshot));
+            auto outFile = f.getSiblingFile (f.getFileNameWithoutExtension() + "-cargada.png");
+            outFile.deleteFile();
+            juce::PNGImageFormat png;
+            if (auto os = outFile.createOutputStream()) png.writeImageToStream (img, *os);
+        }
+        dubCopy.clearAll();
+        guideCopy.apvts.getParameter ("role")->setValueNotifyingHost (0.0f);
+        guideCopy.runBackgroundNow();
+        guideWav.deleteFile();
+        dubWav.deleteFile();
+    }
+
     /** A whole song: 4 minutes of vocals. */
     void testWholeSong()
     {
@@ -576,6 +720,7 @@ int main (int argc, char** argv)
     testEngine (48000.0);
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
     testLinkedGuide (argc > 1 ? juce::String (argv[1]) : juce::String());
+    testDroppedFiles (argc > 1 ? juce::String (argv[1]) : juce::String());
     testWholeSong();
 
     std::cout << (failures == 0 ? "ALL TESTS PASSED" : juce::String (failures) + " TEST(S) FAILED") << std::endl;

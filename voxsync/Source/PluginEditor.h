@@ -77,14 +77,22 @@ private:
 };
 
 //==============================================================================
-class VoxSyncEditor : public juce::AudioProcessorEditor, private juce::Timer
+class VoxSyncEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit VoxSyncEditor (VoxSyncProcessor&);
     ~VoxSyncEditor() override;
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
+
+    // Drag a consolidated clip (Cmd+J) onto the plugin instead of capturing.
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override;
+    void fileDragExit (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray& files, int, int) override;
+    void loadFile (const juce::File&);
 
     void refreshNow() { timerCallback(); }
     static constexpr int baseWidth = 940, baseHeight = 620;
@@ -108,7 +116,11 @@ private:
     VoxSyncProcessor& proc;
     VoxScreen screen;
     DragTile dragTile;
-    juce::TextButton captureButton { "CAPTURAR" }, alignButton { "ALINEAR" }, clearButton { "BORRAR" };
+    juce::TextButton captureButton { "CAPTURAR" }, alignButton { "ALINEAR" }, clearButton { "BORRAR" }, loadButton { "CARGAR" };
+    std::unique_ptr<juce::FileChooser> chooser;
+    bool dragHover = false;
+    juce::String loadError;
+    int loadErrorTicks = 0;
     juce::ToggleButton listen { "ESCUCHAR ALINEADA" };
     juce::TextButton roleDub { "DOBLE" }, roleGuide { juce::String::fromUTF8 ("GUÍA") };
     juce::RangedAudioParameter* roleParameter = nullptr;

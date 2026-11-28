@@ -43,6 +43,7 @@ juce_add_plugin(VoxSync
 
 set(VOXSYNC_SOURCES
     Source/AlignEngine.cpp
+    Source/ClipLocator.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/NeonLookAndFeel.cpp)

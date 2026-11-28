@@ -23,6 +23,15 @@ Después de capturar, el plugin:
 3. **Estira o comprime** el doble sin cambiar el tono, aprovechando sobre todo los silencios entre palabras.
 4. **Reproduce** el doble alineado cada vez que le das PLAY, pegado a la canción.
 
+## Más rápido: arrastra el audio en vez de capturar
+
+Si no quieres darle PLAY a toda la canción:
+1. En Ableton consolida cada voz (selecciona el clip y **Cmd+J**).
+2. Arrastra el audio consolidado de la **guía** encima del plugin en modo **GUÍA**, y el de cada **doble** encima de su plugin en modo **DOBLE** (o usa el botón **CARGAR**).
+3. Dale **PLAY en cualquier parte de la canción** unos segundos. Cada plugin escucha su pista, encuentra solo dónde va su clip (al sample exacto) y el doble se alinea enseguida.
+
+CAPTURAR sigue funcionando igual. Si mueves el clip en la canción, vuelve a arrastrarlo.
+
 ## Paso a paso en Ableton Live
 
 1. En la pista de la **voz guía** pon **LACH Background** y elige **GUÍA**.

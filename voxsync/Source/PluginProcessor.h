@@ -22,7 +22,7 @@ public:
     VoxSyncProcessor();
     ~VoxSyncProcessor() override;
 
-    enum class Stage { empty, armed, capturing, analysing, ready, failed };
+    enum class Stage { empty, armed, capturing, locating, waitingGuide, analysing, ready, failed };
 
     //==============================================================================
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -55,6 +55,24 @@ public:
     void stopCapture();      // DETENER: stop now and align what was recorded
     void realign();          // ALINEAR: analyse the captured takes again
     void clearAll();         // BORRAR
+
+    /** Instead of capturing: load a consolidated clip of this track (Cmd+J in Ableton).
+        On the next PLAY the plugin listens a few seconds, finds where the clip sits in the
+        song and from then on treats it like a capture. Works in GUIA and DOBLE mode.
+        Returns an empty string, or why the file could not be used. */
+    juce::String loadAudioFile (const juce::File& file);
+    static bool isAudioFileName (const juce::String& path);
+    /** A loaded file is waiting to be found in the song (GUIA or DOBLE). */
+    bool isLocatingFile() const noexcept { return locatingActive.load(); }
+    /** Seconds heard so far while looking for the file's place. */
+    double getLocateHeardSeconds() const noexcept { return (double) listenCount.load() / juce::jmax (1.0, currentRate); }
+    juce::String getLoadedFileName() const { return loadedFileName; }
+    /** GUIA mode: the loaded guide file was found in the song. */
+    bool isGuideFileLocated() const noexcept { return guideFileLocated.load(); }
+    /** Fraction (0..1) of a timeline range that a GUIA copy has recorded. With 'mask'
+        (peaks of the double, relative to start), only the parts where the double sings count. */
+    static double sharedGuideCoverage (juce::int64 start, juce::int64 length, double rate,
+                                       const std::vector<float>* mask = nullptr);
 
     Stage getStage() const noexcept { return stage.load(); }
     double getProgress() const noexcept { return progress.load(); }
@@ -113,6 +131,10 @@ private:
     void updateRole();
     bool copyRecordedGuide (juce::int64 start, juce::int64 length, double rate, float* dest) const;
     static bool fetchSharedGuide (juce::int64 start, juce::int64 length, double rate, float* dest);
+    double guideCoverage (juce::int64 start, juce::int64 length, double rate, const std::vector<float>* mask) const;
+    void feedLocator (const float* const* ch, int numCh, int n, juce::int64 pos, bool playing);
+    void launchLocate();
+    void applyLocatedFile (juce::int64 origin);
 
     struct Rendered
     {
@@ -156,6 +178,17 @@ private:
     std::atomic<juce::int64> guideRecorded { 0 };
     std::atomic<int> failReason { 0 };
     juce::LinearSmoothedValue<float> outGain;
+
+    // Loaded file (drag and drop) and finding it in the song.
+    std::vector<float> fileClip, fileEnv;         // mono, at currentRate
+    juce::String loadedFileName;
+    std::vector<float> listenBuf;                 // what the track played, contiguous
+    juce::SpinLock listenLock;
+    std::atomic<int> listenCount { 0 }, listenGen { 0 };
+    std::atomic<juce::int64> listenStart { 0 }, listenNext { -1 };
+    std::atomic<bool> locatingActive { false }, resetListen { false }, guideFileLocated { false };
+    int lastLocateTry = 0;
+    std::vector<uint8_t> guideCovered;            // GUIA: which peak blocks were recorded
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoxSyncProcessor)
 };
