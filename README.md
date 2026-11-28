@@ -1,4 +1,6 @@
-# Pimp My Sound · Kick replacer
+# LACH Sound Replacement · Kick replacer
+
+(Antes se llamaba Pimp My Sound. Tus sesiones guardadas lo siguen abriendo.)
 
 Plugin (VST3 y AU) que refuerza o reemplaza el **bombo (kick)** de tu pista con el sample de bombo que tú elijas, **siempre en fase** con el bombo original.
 
@@ -45,9 +47,9 @@ Cada vez que se sube código a GitHub, GitHub Actions compila el plugin para **M
 
 ### Instalar
 
-- **Mac:** copia `Pimp My Sound.vst3` a `/Library/Audio/Plug-Ins/VST3/` y `Pimp My Sound.component` a `/Library/Audio/Plug-Ins/Components/`. Como el plugin no está firmado por Apple, la primera vez abre la Terminal y ejecuta:
-  `xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Pimp My Sound.vst3" "/Library/Audio/Plug-Ins/Components/Pimp My Sound.component"`
-- **Windows:** copia `Pimp My Sound.vst3` a `C:\Program Files\Common Files\VST3\`.
+- **Mac:** copia `LACH Sound Replacement.vst3` a `/Library/Audio/Plug-Ins/VST3/` y `LACH Sound Replacement.component` a `/Library/Audio/Plug-Ins/Components/`. Como el plugin no está firmado por Apple, la primera vez abre la Terminal y ejecuta:
+  `xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/LACH Sound Replacement.vst3" "/Library/Audio/Plug-Ins/Components/LACH Sound Replacement.component"`
+- **Windows:** copia `LACH Sound Replacement.vst3` a `C:\Program Files\Common Files\VST3\`.
 
 Luego vuelve a escanear plugins en tu DAW.
 

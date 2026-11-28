@@ -61,38 +61,39 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          mkdir -p PimpMySound
-          cp -R "build/FaseFiel_artefacts/Release/VST3/Pimp My Sound.vst3" PimpMySound/
-          if [ -d "build/FaseFiel_artefacts/Release/AU/Pimp My Sound.component" ]; then
-            cp -R "build/FaseFiel_artefacts/Release/AU/Pimp My Sound.component" PimpMySound/
+          D="LACH Sound Replacement"
+          mkdir -p "$D"
+          cp -R "build/FaseFiel_artefacts/Release/VST3/LACH Sound Replacement.vst3" "$D/"
+          if [ -d "build/FaseFiel_artefacts/Release/AU/LACH Sound Replacement.component" ]; then
+            cp -R "build/FaseFiel_artefacts/Release/AU/LACH Sound Replacement.component" "$D/"
           fi
-          cp README.md PimpMySound/LEEME.md
+          cp README.md "$D/LEEME.md"
           case "${{ runner.os }}" in
             macOS)
               # Re-sign (ad-hoc) after copying so macOS accepts the bundle as one valid unit.
-              for b in PimpMySound/*.vst3 PimpMySound/*.component; do
+              for b in "$D"/*.vst3 "$D"/*.component; do
                 [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
               done
-              ditto -c -k --keepParent PimpMySound "PimpMySound-macOS.zip" ;;
-            Windows) powershell -Command "Compress-Archive -Path PimpMySound -DestinationPath PimpMySound-Windows.zip" ;;
-            *)       zip -qr "PimpMySound-Linux.zip" PimpMySound ;;
+              ditto -c -k --keepParent "$D" "LACH-Sound-Replacement-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path '$D' -DestinationPath LACH-Sound-Replacement-Windows.zip" ;;
+            *)       zip -qr "LACH-Sound-Replacement-Linux.zip" "$D" ;;
           esac
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PimpMySound-${{ matrix.name }}
-          path: PimpMySound-${{ matrix.name }}.zip
+          name: LACH-Sound-Replacement-${{ matrix.name }}
+          path: LACH-Sound-Replacement-${{ matrix.name }}.zip
 
       # Every build of main refreshes one Release, so the newest plugin is always at
-      # https://github.com/LeoCastiblanco/fase-fiel/releases/latest/download/PimpMySound-macOS.zip
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/sound-replacement/LACH-Sound-Replacement-macOS.zip
       - name: Publish release download
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: descarga
+          tag_name: sound-replacement
           target_commitish: ${{ github.sha }}
-          name: Pimp My Sound (ultima version)
+          name: LACH Sound Replacement (ultima version)
           body: |
-            Descarga el zip de tu sistema (Mac: PimpMySound-macOS.zip), abrelo y sigue LEEME.md.
+            Descarga el zip de tu sistema (Mac: LACH-Sound-Replacement-macOS.zip), abrelo y sigue LEEME.md.
           make_latest: true
-          files: PimpMySound-${{ matrix.name }}.zip
+          files: LACH-Sound-Replacement-${{ matrix.name }}.zip

@@ -675,41 +675,23 @@ void RackView::paint (juce::Graphics& g)
         }
     }
 
-    // Header: icon and name on the left; LEO's LACH logo (small) and the output meter on the right.
-    auto logo = juce::Rectangle<float> (40, 26, 44, 44);
-    g.setColour (juce::Colours::black.withAlpha (0.35f));
-    g.fillEllipse (logo.translated (0, 1.5f));
-    g.setColour (juce::Colour (0xff1b1e23));
-    g.fillEllipse (logo);
+    // Header: LEO's LACH logo and the plugin's name on the left, the output meter on the right.
+    auto titleX = 40.0f;
+    if (brandLogo.isValid())
     {
-        juce::Path wave;
-        for (int i = 0; i <= 40; ++i)
-        {
-            const float t = (float) i / 40.0f;
-            const float px = logo.getX() + 8.0f + t * (logo.getWidth() - 16.0f);
-            const float py = logo.getCentreY() - std::sin (t * juce::MathConstants<float>::twoPi * 1.5f) * 9.0f * (1.0f - t * 0.6f);
-            if (i == 0) wave.startNewSubPath (px, py); else wave.lineTo (px, py);
-        }
-        g.setColour (purple);
-        g.strokePath (wave, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        auto brand = juce::Rectangle<float> (40, 24, 136, 48);
+        g.drawImage (brandLogo, brand, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid
+                                           | juce::RectanglePlacement::onlyReduceInSize);
+        titleX = 40.0f + 48.0f * (float) brandLogo.getWidth() / (float) brandLogo.getHeight() + 16.0f;
     }
 
-    g.setColour (text);
-    g.setFont (sans (30.0f, true));
-    g.drawText ("PIMP MY SOUND", juce::Rectangle<float> (98, 20, 460, 36), juce::Justification::centredLeft, false);
+    g.setColour (purple.brighter (0.4f));
+    g.setFont (sans (31.0f, true));
+    g.drawText ("SOUND REPLACEMENT", juce::Rectangle<float> (titleX, 20, 420, 36), juce::Justification::centredLeft, false);
     g.setColour (text.withAlpha (0.75f));
     g.setFont (sans (11.5f));
     g.drawText (juce::String::fromUTF8 ("DRUM REPLACER  \xc2\xb7  SIEMPRE EN FASE  \xc2\xb7  arrastra tu sample sobre KICK SAMPLE"),
-                juce::Rectangle<float> (100, 54, 520, 18), juce::Justification::centredLeft, false);
-
-    if (brandLogo.isValid())
-    {
-        auto brand = juce::Rectangle<float> (634, 33, 96, 36);
-        g.setOpacity (0.9f);
-        g.drawImage (brandLogo, brand, juce::RectanglePlacement::xRight | juce::RectanglePlacement::yMid
-                                           | juce::RectanglePlacement::onlyReduceInSize);
-        g.setOpacity (1.0f);
-    }
+                juce::Rectangle<float> (titleX + 2.0f, 56, 520, 18), juce::Justification::centredLeft, false);
 
     drawMeter (g);
 
