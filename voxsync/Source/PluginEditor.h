@@ -77,6 +77,9 @@ private:
     DragTile dragTile;
     juce::TextButton captureButton { "CAPTURAR" }, alignButton { "ALINEAR" }, clearButton { "BORRAR" };
     juce::ToggleButton listen { "ESCUCHAR ALINEADA" };
+    juce::TextButton roleDub { "DOBLE" }, roleGuide { juce::String::fromUTF8 ("GUÍA") };
+    juce::RangedAudioParameter* roleParameter = nullptr;
+    bool shownGuideRole = false;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt;
     LabelledKnob strength, flex, output;
     juce::TooltipWindow tooltips { this, 600 };

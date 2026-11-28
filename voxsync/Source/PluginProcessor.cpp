@@ -3,9 +3,24 @@
 
 namespace
 {
-    constexpr double maxCaptureSeconds = 360.0; // 6 minutes
+    constexpr double maxCaptureSeconds = 600.0; // 10 minutes: a whole song
     constexpr double minCaptureSeconds = 0.5;
     constexpr double maxShiftSeconds = 0.75;
+
+    /** All copies of the plugin share this: which copy is the GUIA. */
+    struct GuideRegistry
+    {
+        std::mutex lock;
+        std::vector<VoxSyncProcessor*> guides;
+        std::atomic<int> count { 0 };
+        std::atomic<float> level { 0.0f };
+
+        static GuideRegistry& get()
+        {
+            static GuideRegistry r;
+            return r;
+        }
+    };
 
     float peakOf (const float* x, int n)
     {
@@ -26,6 +41,7 @@ VoxSyncProcessor::VoxSyncProcessor()
     flexParam     = apvts.getRawParameterValue ("flex");
     outputParam   = apvts.getRawParameterValue ("output");
     listenParam   = apvts.getRawParameterValue ("listen");
+    roleParam     = apvts.getRawParameterValue ("role");
     startTimerHz (10);
 }
 
@@ -33,6 +49,81 @@ VoxSyncProcessor::~VoxSyncProcessor()
 {
     stopTimer();
     cancelBackgroundWork();
+    auto& reg = GuideRegistry::get();
+    const std::lock_guard<std::mutex> l (reg.lock);
+    reg.guides.erase (std::remove (reg.guides.begin(), reg.guides.end(), this), reg.guides.end());
+    reg.count = (int) reg.guides.size();
+}
+
+bool VoxSyncProcessor::sharedGuideAvailable() noexcept { return GuideRegistry::get().count.load() > 0; }
+float VoxSyncProcessor::sharedGuideLevel() noexcept { return GuideRegistry::get().level.load(); }
+
+double VoxSyncProcessor::getGuideRecordedSeconds() const noexcept
+{
+    return (double) guideRecorded.load() / juce::jmax (1.0, currentRate);
+}
+
+void VoxSyncProcessor::updateRole()
+{
+    auto& reg = GuideRegistry::get();
+    if (isGuideRole() && ! registeredAsGuide.load())
+    {
+        cancelBackgroundWork();
+        {
+            const juce::SpinLock::ScopedLockType sl (renderLock);
+            rendered.reset();
+        }
+        stage = Stage::empty;
+        ensureCapacity (currentRate);   // the audio thread is not writing (buffers not ready yet)
+        std::fill (guidePeaks.begin(), guidePeaks.end(), 0.0f);
+        guideRecorded = 0;
+        captureLength = 0;
+        captureOrigin = 0;
+        captureRate = currentRate;
+        ++renderGeneration;
+        guideBuffersReady = true;
+        const std::lock_guard<std::mutex> l (reg.lock);
+        reg.guides.push_back (this);
+        reg.count = (int) reg.guides.size();
+        registeredAsGuide = true;
+    }
+    else if (! isGuideRole() && registeredAsGuide.load())
+    {
+        guideBuffersReady = false;
+        {
+            const std::lock_guard<std::mutex> l (reg.lock);
+            reg.guides.erase (std::remove (reg.guides.begin(), reg.guides.end(), this), reg.guides.end());
+            reg.count = (int) reg.guides.size();
+        }
+        registeredAsGuide = false;
+        captureLength = 0;
+        ++renderGeneration;
+    }
+}
+
+bool VoxSyncProcessor::copyRecordedGuide (juce::int64 start, juce::int64 length, double rate, float* dest) const
+{
+    if (! juce::approximatelyEqual (rate, currentRate) || ! guideBuffersReady.load()) return false;
+    const auto recorded = guideRecorded.load();
+    float peak = 0.0f;
+    for (juce::int64 i = 0; i < length; ++i)
+    {
+        const auto idx = start + i;
+        const float v = (idx >= 0 && idx < recorded) ? guideCap[(size_t) idx] : 0.0f;
+        dest[i] = v;
+        peak = juce::jmax (peak, std::abs (v));
+    }
+    return peak > 1.0e-4f; // the guide actually sang in this section
+}
+
+bool VoxSyncProcessor::fetchSharedGuide (juce::int64 start, juce::int64 length, double rate, float* dest)
+{
+    auto& reg = GuideRegistry::get();
+    const std::lock_guard<std::mutex> l (reg.lock);
+    for (auto* g : reg.guides)
+        if (g->copyRecordedGuide (start, length, rate, dest))
+            return true;
+    return false;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout VoxSyncProcessor::createLayout()
@@ -50,6 +141,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxSyncProcessor::createLayo
                                                        NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
                                                        AudioParameterFloatAttributes().withLabel ("dB")));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "listen", 1 }, "Escuchar alineada", true));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "role", 1 }, "Rol",
+                                                        StringArray { "DOBLE", String::fromUTF8 ("GUÍA") }, 0));
     return layout;
 }
 
@@ -154,6 +247,38 @@ void VoxSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         dubMeter   = juce::jmax (dp, dubMeter.load() * 0.9f);
     }
 
+    // GUIA mode: record this track against the song timeline for the DOBLE copies, and
+    // let the audio through untouched.
+    if (isGuideRole())
+    {
+        if (guideBuffersReady.load())
+        {
+            GuideRegistry::get().level = guideMeter.load() > dubMeter.load() ? guideMeter.load() : dubMeter.load();
+            if (playing && pos >= 0)
+            {
+                const auto capacity = (juce::int64) guideCap.size();
+                auto furthest = guideRecorded.load();
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto idx = pos + i;
+                    if (idx >= capacity) break;
+                    const float d = dubAt (i);
+                    guideCap[(size_t) idx] = d;
+                    const auto p = (size_t) (idx / peakResolution);
+                    if (idx % peakResolution == 0) guidePeaks[p] = 0.0f;
+                    guidePeaks[p] = juce::jmax (guidePeaks[p], std::abs (d));
+                    furthest = juce::jmax (furthest, idx + 1);
+                }
+                // Anything skipped over (the song started later than 0:00) counts as silence.
+                guideRecorded = furthest;
+                captureLength = furthest;
+            }
+        }
+        for (int c = numOut; c < buffer.getNumChannels(); ++c)
+            buffer.clear (c, 0, n);
+        return;
+    }
+
     // Capture.
     auto st = stage.load();
     if (st == Stage::armed && playing && ! guideCap.empty())
@@ -162,6 +287,7 @@ void VoxSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         captureLength = 0;
         captureRate = currentRate;
         guideSeenPeak = 0.0f;
+        usedSidechain = false;
         missingGuide = false;
         stage = st = Stage::capturing;
     }
@@ -186,6 +312,7 @@ void VoxSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 guideCap[(size_t) idx] = g;
                 dubCap[(size_t) idx] = d;
                 guideSeenPeak = juce::jmax (guideSeenPeak, std::abs (g));
+                if (guideSeenPeak > 1.0e-4f) usedSidechain = true;
                 const auto p = (size_t) (idx / peakResolution);
                 if (idx % peakResolution == 0) { guidePeaks[p] = 0.0f; dubPeaks[p] = 0.0f; }
                 guidePeaks[p] = juce::jmax (guidePeaks[p], std::abs (g));
@@ -193,10 +320,10 @@ void VoxSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 furthest = juce::jmax (furthest, idx + 1);
             }
             captureLength = furthest;
-            missingGuide = (double) furthest > currentRate * 2.0 && guideSeenPeak < 1.0e-4f;
+            missingGuide = (double) furthest > currentRate * 2.0 && guideSeenPeak < 1.0e-4f && ! sharedGuideAvailable();
             if (start + n >= capacity)
             {
-                stopCapture();   // memory full (6 minutes)
+                stopCapture();   // memory full (10 minutes)
                 st = stage.load();
             }
         }
@@ -321,6 +448,8 @@ void VoxSyncProcessor::clearAll()
 void VoxSyncProcessor::timerCallback()
 {
     if (busy.load()) return;
+    updateRole();
+    if (isGuideRole()) return;
 
     const auto st = stage.load();
     if (st == Stage::analysing && wantAnalyse.exchange (false))
@@ -354,10 +483,24 @@ void VoxSyncProcessor::launchJob (bool analyse)
         if (analyse)
         {
             progress = 0.1;
+            failReason = 0;
+            // No guide on the sidechain: take it from the copy of the plugin in GUIA mode.
+            if (! usedSidechain.load())
+            {
+                if (! fetchSharedGuide (captureOrigin.load(), length, sr, guideCap.data()))
+                {
+                    failReason = 1;
+                    stage = Stage::failed;
+                    busy = false;
+                    return;
+                }
+                rebuildInputPeaks (length);
+                ++renderGeneration;
+            }
             auto p = AlignEngine::findPath (guideCap.data(), length, dubCap.data(), length, sr,
                                             s.maxShiftSeconds, &cancelFlag);
             if (cancelFlag.load()) { busy = false; return; }
-            if (! p.isValid()) { stage = Stage::failed; busy = false; return; }
+            if (! p.isValid()) { failReason = 2; stage = Stage::failed; busy = false; return; }
             path = std::move (p);
         }
 
@@ -413,7 +556,12 @@ void VoxSyncProcessor::launchJob (bool analyse)
         }
 
         if (saveInputs)
+        {
             saveCapturesToDisk();
+            // Keep only what was sung: frees the rest of the 10-minute buffers.
+            guideCap.resize ((size_t) length); guideCap.shrink_to_fit();
+            dubCap.resize ((size_t) length);   dubCap.shrink_to_fit();
+        }
         busy = false;
     });
 }
@@ -496,6 +644,7 @@ void VoxSyncProcessor::loadCapturesFromDisk (juce::String id, double rate, juce:
         d->read (dp, 1, 0, (int) len);
         rebuildInputPeaks (len);
         captureId = id;
+        usedSidechain = true; // the guide is in the saved file
         captureRate = rate;
         captureLength = len;
         wantAnalyse = true;

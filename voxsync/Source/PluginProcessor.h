@@ -5,7 +5,12 @@
 #include "AlignEngine.h"
 
 /** Pimp My Background: lines up a vocal double (the "dub", on the track's own input) with a
-    guide vocal (arriving on the sidechain).
+    guide vocal.
+
+    Where the guide comes from: put another copy of the plugin on the guide track and set
+    it to GUIA. Copies of a plugin live in the same program inside the host, so the GUIA
+    copy records the guide against the song timeline and the DOBLE copies read it from
+    there directly: no sidechain routing needed (a sidechain input still works if used).
 
     Hosts without ARA (Ableton Live) can't hand the plugin the audio clips, so it works
     by capture: press CAPTURAR, play the song section, stop. The plugin has recorded both
@@ -64,6 +69,16 @@ public:
     float getDubLevel() const noexcept { return dubMeter.load(); }
     bool guideWasMissingDuringCapture() const noexcept { return missingGuide.load(); }
 
+    /** GUIA (this track is the guide others follow) or DOBLE (this track gets aligned). */
+    bool isGuideRole() const noexcept { return roleParam != nullptr && roleParam->load() > 0.5f; }
+    /** Is there a copy of the plugin in GUIA mode somewhere in the song? */
+    static bool sharedGuideAvailable() noexcept;
+    static float sharedGuideLevel() noexcept;
+    /** Why the last alignment failed: 0 none, 1 no guide found, 2 could not align. */
+    int getFailReason() const noexcept { return failReason.load(); }
+    /** In GUIA mode: seconds of the song recorded so far. */
+    double getGuideRecordedSeconds() const noexcept;
+
     /** Waveform overview at 'peakResolution' samples per value. */
     static constexpr int peakResolution = 256;
     int copyPeaks (std::vector<float>& guide, std::vector<float>& dub, std::vector<float>& aligned) const;
@@ -92,6 +107,9 @@ private:
     void loadCapturesFromDisk (juce::String id, double rate, juce::int64 length);
     void rebuildInputPeaks (juce::int64 length);
     void cancelBackgroundWork();
+    void updateRole();
+    bool copyRecordedGuide (juce::int64 start, juce::int64 length, double rate, float* dest) const;
+    static bool fetchSharedGuide (juce::int64 start, juce::int64 length, double rate, float* dest);
 
     struct Rendered
     {
@@ -128,6 +146,10 @@ private:
     std::atomic<float>* flexParam = nullptr;
     std::atomic<float>* outputParam = nullptr;
     std::atomic<float>* listenParam = nullptr;
+    std::atomic<float>* roleParam = nullptr;
+    std::atomic<bool> guideBuffersReady { false }, registeredAsGuide { false }, usedSidechain { false };
+    std::atomic<juce::int64> guideRecorded { 0 };
+    std::atomic<int> failReason { 0 };
     juce::LinearSmoothedValue<float> outGain;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoxSyncProcessor)

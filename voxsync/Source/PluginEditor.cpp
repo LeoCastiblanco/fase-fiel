@@ -146,6 +146,48 @@ void VoxScreen::paint (juce::Graphics& g)
         g.drawHorizontalLine ((int) lane.getCentreY(), lane.getX(), lane.getRight());
     }
 
+    if (proc.isGuideRole())
+    {
+        // GUIA mode: show what has been recorded of the guide so far.
+        g.setColour (text);
+        g.setFont (wide (13.0f, 0.3f));
+        g.drawText (juce::String::fromUTF8 ("ESTA PISTA ES LA GUÍA"), bottomLane.withTrimmedTop (bottomLane.getHeight() * 0.25f).removeFromTop (22.0f),
+                    juce::Justification::centred, false);
+        g.setColour (textDim);
+        g.setFont (font (14.0f));
+        g.drawText (juce::String::fromUTF8 ("Las pistas con Pimp My Background en modo DOBLE la usan solas. No hace falta Sidechain."),
+                    bottomLane.withTrimmedTop (bottomLane.getHeight() * 0.25f + 26.0f).removeFromTop (22.0f),
+                    juce::Justification::centred, false);
+        if (numPeaks > 0 && len > 0)
+        {
+            const float mid = topLane.getCentreY(), half = topLane.getHeight() * 0.48f, width = topLane.getWidth();
+            juce::Path top;
+            juce::Path shape;
+            shape.startNewSubPath (topLane.getX(), mid);
+            std::vector<float> lv ((size_t) width);
+            for (int x = 0; x < (int) width; ++x)
+            {
+                const int a = (int) ((double) x / width * numPeaks);
+                const int b2 = juce::jmax (a + 1, (int) ((double) (x + 1) / width * numPeaks));
+                float p = 0.0f;
+                for (int i = a; i < b2 && i < numPeaks; ++i) p = juce::jmax (p, guide[(size_t) i]);
+                lv[(size_t) x] = levelOf (p) * half;
+                shape.lineTo (topLane.getX() + (float) x, mid - lv[(size_t) x]);
+                if (x == 0) top.startNewSubPath (topLane.getX(), mid - lv[0]); else top.lineTo (topLane.getX() + (float) x, mid - lv[(size_t) x]);
+            }
+            for (int x = (int) width - 1; x >= 0; --x) shape.lineTo (topLane.getX() + (float) x, mid + lv[(size_t) x]);
+            shape.closeSubPath();
+            g.setGradientFill (juce::ColourGradient (guideColour.withAlpha (0.6f), 0, mid - half, guideColour.withAlpha (0.15f), 0, mid, true));
+            g.fillPath (shape);
+            drawGlowPath (g, top, cyan, 1.0f);
+        }
+        g.setColour (cyan);
+        g.setFont (wide (10.0f, 0.2f));
+        g.drawText (juce::String::fromUTF8 ("GUÍA GRABADA  ") + timeString (proc.getGuideRecordedSeconds()),
+                    topLane.withHeight (16.0f).translated (6.0f, 2.0f), juce::Justification::centredLeft, false);
+        return;
+    }
+
     if (numPeaks == 0 || len <= 0)
     {
         // Instructions, as a HUD card.
@@ -156,9 +198,9 @@ void VoxScreen::paint (juce::Graphics& g)
         g.strokePath (chamfered (card, 12.0f), juce::PathStrokeType (1.0f));
 
         const juce::String steps[] = {
-            juce::String::fromUTF8 ("En \"Sidechain\" elige la pista de la VOZ GUÍA"),
-            "Pulsa CAPTURAR",
-            juce::String::fromUTF8 ("Dale PLAY a la sección y luego STOP") };
+            juce::String::fromUTF8 ("En la pista de la VOZ GUÍA pon este plugin en modo GUÍA"),
+            juce::String::fromUTF8 ("En esta pista (el doble) deja DOBLE y pulsa CAPTURAR"),
+            juce::String::fromUTF8 ("Dale PLAY a toda la canción y al final STOP") };
         auto rows = card.reduced (28.0f, 18.0f);
         const float rowH = rows.getHeight() / 3.0f;
         for (int i = 0; i < 3; ++i)
@@ -412,6 +454,26 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
     clearButton.onClick = [this] { proc.clearAll(); timerCallback(); };
     listenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "listen", listen);
 
+    roleParameter = p.apvts.getParameter ("role");
+    roleDub.setColour (juce::TextButton::buttonOnColourId, cyan);
+    roleGuide.setColour (juce::TextButton::buttonOnColourId, cyan);
+    roleDub.setTooltip (juce::String::fromUTF8 ("DOBLE: esta pista se alinea con la guía."));
+    roleGuide.setTooltip (juce::String::fromUTF8 ("GUÍA: esta es la voz principal. Las pistas en modo DOBLE la siguen, sin Sidechain."));
+    auto setRole = [this] (float v)
+    {
+        if (roleParameter == nullptr) return;
+        roleParameter->beginChangeGesture();
+        roleParameter->setValueNotifyingHost (v);
+        roleParameter->endChangeGesture();
+        proc.runBackgroundNow();
+        timerCallback();
+        repaint();
+    };
+    roleDub.onClick = [setRole] { setRole (0.0f); };
+    roleGuide.onClick = [setRole] { setRole (1.0f); };
+    addAndMakeVisible (roleDub);
+    addAndMakeVisible (roleGuide);
+
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &captureButton, &alignButton, &clearButton, &listen, &strength, &flex, &output })
         addAndMakeVisible (c);
@@ -426,16 +488,22 @@ juce::String VoxSyncEditor::statusText() const
 {
     const double sr = juce::jmax (1.0, proc.getSampleRateUsed());
     const auto secs = (double) proc.getCaptureLength() / sr;
+    if (proc.isGuideRole())
+        return juce::String::fromUTF8 ("MODO GUÍA · ") + (proc.getGuideRecordedSeconds() > 0.0
+                   ? timeString (proc.getGuideRecordedSeconds()) + " GRABADOS" : juce::String ("GRABA AL DAR PLAY"));
+
     switch (proc.getStage())
     {
         case Stage::empty:     return juce::String::fromUTF8 ("PULSA CAPTURAR PARA EMPEZAR");
         case Stage::armed:     return juce::String::fromUTF8 ("LISTO · DALE PLAY A LA SECCIÓN");
         case Stage::capturing: return proc.guideWasMissingDuringCapture()
-                                      ? juce::String::fromUTF8 ("NO LLEGA LA GUÍA · REVISA SIDECHAIN")
+                                      ? juce::String::fromUTF8 ("NO HAY GUÍA · PON UNA PISTA EN MODO GUÍA")
                                       : "GRABANDO " + timeString (secs) + " · STOP AL TERMINAR";
         case Stage::analysing: return "ALINEANDO " + timeString (secs) + "...";
         case Stage::ready:     return "ALINEADA " + timeString (secs) + " · DALE PLAY";
-        case Stage::failed:    return juce::String::fromUTF8 ("NO SE PUDO ALINEAR · CAPTURA OTRA VEZ");
+        case Stage::failed:    return proc.getFailReason() == 1
+                                      ? juce::String::fromUTF8 ("NO SONÓ LA GUÍA · ¿HAY UNA PISTA EN MODO GUÍA?")
+                                      : juce::String::fromUTF8 ("NO SE PUDO ALINEAR · CAPTURA OTRA VEZ");
     }
     return {};
 }
@@ -450,11 +518,24 @@ void VoxSyncEditor::timerCallback()
     captureButton.setButtonText (recording ? "DETENER" : "CAPTURAR");
     captureButton.setColour (juce::TextButton::buttonOnColourId, recording ? alert : cyan);
     captureButton.setToggleState (recording, juce::dontSendNotification);
-    alignButton.setEnabled (st == Stage::ready || st == Stage::failed);
-    clearButton.setEnabled (st != Stage::empty);
+    const bool guideRole = proc.isGuideRole();
+    alignButton.setEnabled (! guideRole && (st == Stage::ready || st == Stage::failed));
+    clearButton.setEnabled (! guideRole && st != Stage::empty);
+    captureButton.setEnabled (! guideRole);
+    roleGuide.setColour (juce::TextButton::buttonOnColourId, guideRole ? cyan : textDim);
+    roleDub.setColour (juce::TextButton::buttonOnColourId, guideRole ? textDim : cyan);
+    for (auto* c : std::initializer_list<juce::Component*> { &strength, &flex, &listen, &dragTile })
+    {
+        c->setEnabled (! guideRole);
+        c->setAlpha (guideRole ? 0.3f : 1.0f);
+    }
+    roleGuide.setToggleState (guideRole, juce::dontSendNotification);
+    roleDub.setToggleState (! guideRole, juce::dontSendNotification);
+    if (guideRole != shownGuideRole) { shownGuideRole = guideRole; repaint(); }
 
     ++ticks;
-    const float g = juce::jlimit (0.0f, 1.0f, levelOf (proc.getGuideLevel()) * 1.3f);
+    const float g = juce::jlimit (0.0f, 1.0f, levelOf (guideRole ? proc.getDubLevel()
+                                                     : juce::jmax (proc.getGuideLevel(), VoxSyncProcessor::sharedGuideLevel())) * 1.3f);
     const float d = juce::jlimit (0.0f, 1.0f, levelOf (proc.getDubLevel()) * 1.3f);
     const auto status = statusText();
     if (std::abs (g - guideLed) > 0.02f || std::abs (d - dubLed) > 0.02f || status != shownStatus
@@ -470,6 +551,8 @@ void VoxSyncEditor::resized()
     screen.setBounds (24, 96, 892, 288);
 
     // CAPTURA panel.
+    roleDub.setBounds (560, 34, 80, 30);
+    roleGuide.setBounds (642, 34, 80, 30);
     captureButton.setBounds (44, 504, 104, 34);
     alignButton.setBounds (154, 504, 88, 34);
     clearButton.setBounds (248, 504, 86, 34);
@@ -534,6 +617,10 @@ void VoxSyncEditor::paint (juce::Graphics& g)
     g.drawText (juce::String::fromUTF8 ("ALINEADOR DE VOCES AUTOMÁTICO"), juce::Rectangle<float> (94, 54, 360, 16),
                 juce::Justification::centredLeft, false);
 
+    g.setColour (textDim);
+    g.setFont (wide (8.5f, 0.3f));
+    g.drawText ("ROL DE ESTA PISTA", juce::Rectangle<float> (560, 18, 162, 14), juce::Justification::centred, false);
+
     // HUD line under the header.
     {
         juce::Path hud;
@@ -578,8 +665,17 @@ void VoxSyncEditor::paint (juce::Graphics& g)
             g.drawText (sub, juce::Rectangle<float> (44, y + 13, 120, 12), juce::Justification::centredLeft, false);
             drawMeter (g, { 168, y + 4, 166, 12 }, level, c);
         };
-        meterRow (436.0f, juce::String::fromUTF8 ("GUÍA"), "entra por Sidechain", guideLed, blue);
-        meterRow (468.0f, "TU VOZ", "entra por la pista", dubLed, indigo);
+        if (proc.isGuideRole())
+        {
+            meterRow (436.0f, juce::String::fromUTF8 ("GUÍA"), "esta pista", guideLed, blue);
+        }
+        else
+        {
+            const bool linked = VoxSyncProcessor::sharedGuideAvailable();
+            meterRow (436.0f, juce::String::fromUTF8 ("GUÍA"), linked ? juce::String::fromUTF8 ("conectada sola") : juce::String::fromUTF8 ("falta pista GUÍA"),
+                      guideLed, linked ? blue : alert);
+            meterRow (468.0f, "TU VOZ", "entra por la pista", dubLed, indigo);
+        }
     }
 
     // Digital status readout.

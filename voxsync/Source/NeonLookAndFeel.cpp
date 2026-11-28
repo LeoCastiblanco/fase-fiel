@@ -191,7 +191,7 @@ void NeonLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, 
     const auto accent = b.findColour (juce::TextButton::buttonOnColourId);
     const bool enabled = b.isEnabled();
 
-    g.setColour (accent.withAlpha (! enabled ? 0.02f : down ? 0.35f : highlighted ? 0.18f : 0.08f));
+    g.setColour (accent.withAlpha (! enabled ? 0.02f : (down || b.getToggleState()) ? 0.32f : highlighted ? 0.18f : 0.06f));
     g.fillPath (shape);
     if (enabled && (highlighted || b.getToggleState()))
         drawGlowPath (g, shape, accent, 1.0f);

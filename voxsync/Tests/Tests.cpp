@@ -377,6 +377,137 @@ namespace
         }
         proc.clearAll();
     }
+    /** No sidechain: one copy in GUIA mode on the guide track, one in DOBLE mode on the double. */
+    void testLinkedGuide (const juce::String& screenshot)
+    {
+        std::cout << "Plugin: guide shared between copies (no sidechain)" << std::endl;
+        const double sr = 48000.0;
+        const int block = 512;
+        const auto t = makeTakes (sr, 99);
+        const auto guide = sing (t.guide, sr, t.length, 5, 1.0f);
+        const auto dub = sing (t.dub, sr, t.length, 6, 0.6f);
+
+        struct Head : juce::AudioPlayHead
+        {
+            juce::int64 pos = 0; bool playing = false;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (pos); p.setBpm (120.0); return p;
+            }
+        } head;
+
+        VoxSyncProcessor guideCopy, dubCopy;
+        for (auto* p : { &guideCopy, &dubCopy })
+        {
+            p->setPlayHead (&head);
+            p->setRateAndBufferSizeDetails (sr, block);
+            p->prepareToPlay (sr, block);
+        }
+        check (! VoxSyncProcessor::sharedGuideAvailable(), "no guide before any copy is set to GUIA");
+        guideCopy.apvts.getParameter ("role")->setValueNotifyingHost (1.0f);
+        guideCopy.runBackgroundNow();
+        check (guideCopy.isGuideRole() && VoxSyncProcessor::sharedGuideAvailable(), "a copy set to GUIA is visible to the others");
+
+        const juce::int64 songOffset = (juce::int64) (3.0 * sr);
+        juce::AudioBuffer<float> gb (4, block), db (4, block);
+        juce::MidiBuffer midi;
+        std::vector<float> out ((size_t) t.length, 0.0f), guideThrough ((size_t) t.length, 0.0f);
+
+        auto runPass = [&] (bool record)
+        {
+            head.playing = true;
+            for (int p = 0; p < t.length; p += block)
+            {
+                head.pos = songOffset + p;
+                const int n = juce::jmin (block, t.length - p);
+                gb.setSize (4, n, false, false, true); db.setSize (4, n, false, false, true);
+                gb.clear(); db.clear(); // nothing on the sidechains
+                for (int i = 0; i < n; ++i)
+                {
+                    gb.setSample (0, i, guide[(size_t) (p + i)]); gb.setSample (1, i, guide[(size_t) (p + i)]);
+                    db.setSample (0, i, dub[(size_t) (p + i)]);   db.setSample (1, i, dub[(size_t) (p + i)]);
+                }
+                guideCopy.processBlock (gb, midi);
+                dubCopy.processBlock (db, midi);
+                for (int i = 0; i < n; ++i)
+                {
+                    guideThrough[(size_t) (p + i)] = gb.getSample (0, i);
+                    if (! record) out[(size_t) (p + i)] = db.getSample (0, i);
+                }
+            }
+            head.playing = false;
+            gb.setSize (4, block, false, false, true); db.setSize (4, block, false, false, true);
+            gb.clear(); db.clear();
+            guideCopy.processBlock (gb, midi);
+            dubCopy.processBlock (db, midi);
+        };
+
+        dubCopy.startCapture();
+        runPass (true);
+        bool same = true;
+        for (int i = 0; i < t.length; ++i) same = same && guideThrough[(size_t) i] == guide[(size_t) i];
+        check (same, "the GUIA copy lets the guide through untouched");
+        check (dubCopy.waitUntilIdle (60000) && dubCopy.getStage() == VoxSyncProcessor::Stage::ready,
+               "the DOBLE copy aligns using the guide from the GUIA copy");
+
+        runPass (false);
+        double mean, mx, before, bmx;
+        stats (onsetErrors (out, t.guide, sr), mean, mx);
+        stats (onsetErrors (dub, t.guide, sr), before, bmx);
+        std::cout << "         playback vs guide: before " << before << " ms avg -> after " << mean
+                  << " ms avg / " << mx << " ms max" << std::endl;
+        check (mean < 6.0 && mx < 40.0, "the double plays in time with the guide, without sidechain");
+
+        if (screenshot.isNotEmpty())
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> ed (guideCopy.createEditor());
+            if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get())) e->refreshNow();
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+            juce::File f (juce::File::getCurrentWorkingDirectory().getChildFile (screenshot));
+            auto outFile = f.getSiblingFile (f.getFileNameWithoutExtension() + "-guia.png");
+            outFile.deleteFile();
+            juce::PNGImageFormat png;
+            if (auto os = outFile.createOutputStream()) png.writeImageToStream (img, *os);
+        }
+
+        // Without any GUIA copy, the double explains what is missing.
+        guideCopy.apvts.getParameter ("role")->setValueNotifyingHost (0.0f);
+        guideCopy.runBackgroundNow();
+        check (! VoxSyncProcessor::sharedGuideAvailable(), "setting the copy back to DOBLE removes the guide");
+        dubCopy.startCapture();
+        runPass (true);
+        dubCopy.waitUntilIdle (60000);
+        check (dubCopy.getStage() == VoxSyncProcessor::Stage::failed && dubCopy.getFailReason() == 1,
+               "with no guide anywhere, it says the guide is missing");
+        dubCopy.clearAll();
+    }
+
+    /** A whole song: 4 minutes of vocals. */
+    void testWholeSong()
+    {
+        std::cout << "Whole song (4 minutes)" << std::endl;
+        const double sr = 48000.0;
+        Takes t;
+        for (int k = 0; k < 17; ++k)
+        {
+            auto part = makeTakes (sr, 500 + (uint64_t) k);
+            for (auto s : part.guide) { s.start += k * 14.0; t.guide.push_back (s); }
+            for (auto s : part.dub)   { s.start += k * 14.0; t.dub.push_back (s); }
+        }
+        t.length = (int) (240.0 * sr);
+        const auto guide = sing (t.guide, sr, t.length, 7, 1.0f);
+        const auto dub = sing (t.dub, sr, t.length, 8, 0.6f);
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+        AlignEngine::Settings s;
+        const auto aligned = AlignEngine::align (guide.data(), t.length, dub.data(), t.length, sr, s);
+        const double secs = (juce::Time::getMillisecondCounterHiRes() - start) / 1000.0;
+        double mean, mx;
+        stats (onsetErrors (aligned, t.guide, sr), mean, mx);
+        std::cout << "         " << t.guide.size() << " syllables, " << mean << " ms avg error, aligned in "
+                  << secs << " s" << std::endl;
+        check (mean < 5.0, "a whole 4-minute song aligns as precisely as a short part");
+        check (secs < 30.0, "a whole song aligns in less than 30 seconds");
+    }
 }
 
 int main (int argc, char** argv)
@@ -385,6 +516,8 @@ int main (int argc, char** argv)
     testEngine (44100.0);
     testEngine (48000.0);
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
+    testLinkedGuide (argc > 1 ? juce::String (argv[1]) : juce::String());
+    testWholeSong();
 
     std::cout << (failures == 0 ? "ALL TESTS PASSED" : juce::String (failures) + " TEST(S) FAILED") << std::endl;
     return failures == 0 ? 0 : 1;
