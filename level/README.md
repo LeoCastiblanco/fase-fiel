@@ -20,6 +20,16 @@ Plugin (VST3 y AU) que **nivela una voz como si movieras el fader a mano**: sube
 3. Al final dale **STOP**. En menos de un segundo aparece **NIVELADA**.
 4. Dale **PLAY** otra vez: la voz suena nivelada, pegada a la canción.
 
+## Más rápido: arrastra la voz (sin esperar a que suene)
+
+Para una voz larga (por ejemplo un video de 10 minutos) no hace falta capturar en tiempo real:
+
+1. En Ableton selecciona el clip de la voz y **consolídalo** (Cmd+J), para que quede un solo archivo.
+2. **Arrástralo a la pantalla** de LACH Level (o pulsa **CARGAR VOZ** y elígelo). Se analiza al instante: 10 minutos en menos de un segundo.
+3. Dale **PLAY en cualquier parte** de la canción. En unos 3 segundos el plugin reconoce solo dónde va la voz (compara lo que suena con el archivo) y queda nivelada de principio a fin.
+
+Si después mueves el clip, arrástralo de nuevo. **Freeze** también sirve: pulsa CAPTURAR y congela la pista (Freeze Track); Ableton pasa la voz mucho más rápido que en tiempo real y el plugin la captura completa. Luego descongélala.
+
 ## La pantalla
 
 - **Gris:** el contorno de tu voz original.
@@ -37,6 +47,7 @@ Plugin (VST3 y AU) que **nivela una voz como si movieras el fader a mano**: sube
 | Control | Para qué sirve |
 | --- | --- |
 | **CAPTURAR / DETENER** | Prepara la grabación (empieza al darle PLAY). DETENER termina sin esperar al STOP. |
+| **CARGAR VOZ** | Elige el archivo de la voz en vez de capturar (igual que arrastrarlo a la pantalla). |
 | **BORRAR** | Quita la nivelación: la pista vuelve a sonar como la grabaste. |
 | **CUÁNTO** | 100 %: todo al mismo volumen. 60-80 %: más parejo, pero conserva algo de tu dinámica. 0 %: sin cambios. |
 | **NIVEL** | A qué volumen queda la voz. 0 dB = el volumen típico de tu toma. |

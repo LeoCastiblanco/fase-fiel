@@ -160,6 +160,7 @@ void LevelProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
                 const auto ci = idx / chunkLength;
                 if (ci >= maxChunks) { full = true; break; }
                 float* chunk = chunks[(size_t) ci].load();
+                if (chunk == nullptr) chunk = chunkForWriting (ci);
                 if (chunk == nullptr) continue; // not allocated yet (should not happen)
                 const auto off = (size_t) (idx % chunkLength);
                 const float l = buffer.getSample (0, i);
@@ -179,6 +180,41 @@ void LevelProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         }
         currentGainDb = 0.0f;
         return; // while recording the track sounds exactly as it is
+    }
+
+    // --- A loaded file: send the song's loudness so the message thread can find where it sits.
+    if (st == Stage::locating)
+    {
+        if (playing && pos >= 0)
+        {
+            const int hop = liveHop.load();
+            for (int i = 0; i < n; ++i)
+            {
+                const auto frame = (pos + i) / hop;
+                if (frame != locCurFrame)
+                {
+                    if (locCurFrame >= 0 && locCount > 0)
+                    {
+                        const auto scope = locFifo.write (1);
+                        if (scope.blockSize1 > 0)
+                        {
+                            locFrame[(size_t) scope.startIndex1] = locCurFrame;
+                            locDb[(size_t) scope.startIndex1] = (float) (10.0 * std::log10 (locAcc / locCount + 1.0e-12));
+                        }
+                    }
+                    locCurFrame = frame;
+                    locAcc = 0.0;
+                    locCount = 0;
+                }
+                const float m = numCh > 1 ? 0.5f * (buffer.getSample (0, i) + buffer.getSample (1, i)) : buffer.getSample (0, i);
+                locAcc += (double) m * m;
+                ++locCount;
+            }
+        }
+        else
+            locCurFrame = -1;
+        currentGainDb = 0.0f;
+        return; // untouched until we know where the voice sits
     }
 
     // --- Playback: multiply the track by the volume curve at this point of the song.
@@ -215,8 +251,18 @@ void LevelProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
 }
 
 //==============================================================================
+float* LevelProcessor::chunkForWriting (juce::int64 ci)
+{
+    // Ableton renders a Freeze or an export faster than real time: there, nothing waits for
+    // the audio, so the memory can be made right here instead of falling behind.
+    if (! isNonRealtime()) return nullptr;
+    ensureChunks ((ci + 30) * chunkLength);
+    return chunks[(size_t) ci].load();
+}
+
 void LevelProcessor::ensureChunks (juce::int64 upToSample)
 {
+    const std::lock_guard<std::mutex> lock (chunkMutex);
     const auto need = (int) juce::jmin<juce::int64> (maxChunks, upToSample / chunkLength + 1);
     while ((int) ownedChunks.size() < need)
     {
@@ -229,6 +275,7 @@ void LevelProcessor::ensureChunks (juce::int64 upToSample)
 
 void LevelProcessor::freeChunks()
 {
+    const std::lock_guard<std::mutex> lock (chunkMutex);
     for (auto& c : chunks) c.store (nullptr);
     ownedChunks.clear();
     ownedChunks.shrink_to_fit();
@@ -262,6 +309,7 @@ void LevelProcessor::startCapture()
     captureLength = 0;
     exportReady = false;
     captureId = juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S");
+    loadError = 0;
     ++generation;
     stage = Stage::armed;
 }
@@ -302,6 +350,10 @@ void LevelProcessor::clearAll()
     exportReady = false;
     captureId = {};
     currentGainDb = 0.0f;
+    fileEnv.clear();
+    liveEnv.clear();
+    liveStart = -1;
+    liveFrames = 0;
     ++generation;
 }
 
@@ -370,7 +422,7 @@ void LevelProcessor::timerCallback()
     const auto st = stage.load();
     if (st == Stage::capturing || st == Stage::armed)
     {
-        ensureChunks (captureLength.load() + (juce::int64) chunkLength * 10);
+        ensureChunks (captureLength.load() + (juce::int64) chunkLength * 30);
         if (st == Stage::capturing) ++generation;
         return;
     }
@@ -379,6 +431,11 @@ void LevelProcessor::timerCallback()
     if (st == Stage::analysing && wantAnalyse.exchange (false))
     {
         launchAnalysis();
+        return;
+    }
+    if (st == Stage::locating)
+    {
+        collectLocateFrames();
         return;
     }
     if (st != Stage::ready) return;
@@ -547,6 +604,247 @@ void LevelProcessor::launchExport()
         }
         else
             temp.deleteFile();
+        busy = false;
+    });
+}
+
+//==============================================================================
+bool LevelProcessor::isAudioFile (const juce::String& path)
+{
+    return juce::File (path).hasFileExtension ("wav;aif;aiff;flac;mp3;m4a;caf;ogg");
+}
+
+double LevelProcessor::getLocateSeconds() const noexcept
+{
+    return liveFrames.load() * LevelEngine::hopSeconds;
+}
+
+void LevelProcessor::loadFile (const juce::File& file)
+{
+    clearAll();
+    loadError = 0;
+    captureId = juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S");
+    stage = Stage::loading;
+    busy = true;
+    progress = 0.1;
+    const double sr = currentRate;
+    pool.addJob ([this, file, sr]
+    {
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
+        if (reader == nullptr || reader->lengthInSamples <= 0 || reader->sampleRate <= 0.0)
+        {
+            loadError = 1; stage = Stage::failed; busy = false; return;
+        }
+        const int channels = juce::jlimit (1, 2, (int) reader->numChannels);
+        const auto maxIn = (juce::int64) (maxChunks * chunkSeconds * reader->sampleRate);
+        const int inLen = (int) juce::jmin (reader->lengthInSamples, maxIn);
+        juce::AudioBuffer<float> in (channels, inLen);
+        reader->read (&in, 0, inLen, 0, true, channels > 1);
+
+        // Same sample rate as the song (Ableton usually already matches it).
+        juce::AudioBuffer<float> audio;
+        if (std::abs (reader->sampleRate - sr) < 0.5)
+            audio = std::move (in);
+        else
+        {
+            const double ratio = reader->sampleRate / sr;
+            const int outLen = (int) std::floor (inLen / ratio);
+            audio.setSize (channels, outLen);
+            for (int c = 0; c < channels; ++c)
+            {
+                juce::LagrangeInterpolator interp;
+                interp.process (ratio, in.getReadPointer (c), audio.getWritePointer (c), outLen, inLen, 0);
+            }
+        }
+        if (cancelFlag.load()) { busy = false; return; }
+        const int len = audio.getNumSamples();
+        std::vector<float> mono ((size_t) len);
+        for (int i = 0; i < len; ++i)
+            mono[(size_t) i] = channels > 1 ? 0.5f * (audio.getSample (0, i) + audio.getSample (1, i)) : audio.getSample (0, i);
+        progress = 0.4;
+        auto a = LevelEngine::analyse (mono.data(), len, sr, &cancelFlag);
+        if (cancelFlag.load()) { busy = false; return; }
+        if (! a.isValid()) { loadError = 2; stage = Stage::failed; busy = false; return; }
+
+        // Loudness every 5 ms, the same way the song is measured while it plays.
+        std::vector<float> env ((size_t) a.numFrames(), -120.0f);
+        for (int f = 0; f < a.numFrames(); ++f)
+        {
+            double e = 0;
+            const int s0 = f * a.hop, s1 = juce::jmin (len, s0 + a.hop);
+            for (int i = s0; i < s1; ++i) e += (double) mono[(size_t) i] * mono[(size_t) i];
+            env[(size_t) f] = (float) (10.0 * std::log10 (e / juce::jmax (1, s1 - s0) + 1.0e-12));
+        }
+
+        // A copy for the WAV export.
+        {
+            const auto folder = dataFolder().getChildFile ("Capturas");
+            folder.createDirectory();
+            const auto out = folder.getChildFile (captureId + ".wav");
+            out.deleteFile();
+            juce::WavAudioFormat wav;
+            if (auto stream = out.createOutputStream())
+            {
+                std::unique_ptr<juce::OutputStream> os (stream.release());
+                if (auto w = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (os.get(), sr, (unsigned) channels, 32, {}, 0)))
+                {
+                    os.release();
+                    w->writeFromAudioSampleBuffer (audio, 0, len);
+                }
+            }
+        }
+        {
+            const juce::ScopedLock l (analysisLock);
+            analysis = std::move (a);
+        }
+        fileEnv = std::move (env);
+        captureRate = sr;
+        captureLength = len;
+        capturedChannels = channels;
+        captureOrigin = 0;
+        liveHop = juce::jmax (1, juce::roundToInt (sr * LevelEngine::hopSeconds));
+        liveEnv.clear();
+        liveStart = -1;
+        liveFrames = 0;
+        lastLocateTry = 0;
+        locFifo.reset();
+        // Show it on the screen right away (as it was recorded) while we find its place.
+        {
+            auto c = std::make_unique<Curve>();
+            {
+                const juce::ScopedLock l (analysisLock);
+                c->db = LevelEngine::computeCurve (analysis, currentSettings());
+                c->hop = analysis.hop;
+                c->length = analysis.length;
+            }
+            c->lin.resize (c->db.size());
+            for (size_t i = 0; i < c->db.size(); ++i)
+                c->lin[i] = c->db[i] == 0.0f ? 1.0f : (c->db[i] <= -79.9f ? 0.0f : juce::Decibels::decibelsToGain (c->db[i], -200.0f));
+            const juce::SpinLock::ScopedLockType sl (curveLock);
+            std::swap (curve, c);
+        }
+        lastAmount = amountParam->load();
+        lastLevel = levelParam->load();
+        lastBreath = breathParam->load();
+        ++generation;
+        progress = 1.0;
+        stage = Stage::locating;
+        busy = false;
+    });
+}
+
+void LevelProcessor::collectLocateFrames()
+{
+    const auto ready = locFifo.getNumReady();
+    if (ready > 0)
+    {
+        const auto scope = locFifo.read (ready);
+        auto take = [&] (int start, int count)
+        {
+            for (int k = 0; k < count; ++k)
+            {
+                const auto frame = locFrame[(size_t) (start + k)];
+                const float db = locDb[(size_t) (start + k)];
+                if (liveStart < 0 || frame != liveStart + (juce::int64) liveEnv.size())
+                {
+                    // The song jumped (you moved the cursor): start listening again from here.
+                    liveEnv.clear();
+                    liveStart = frame;
+                    lastLocateTry = 0;
+                }
+                liveEnv.push_back (db);
+            }
+        };
+        take (scope.startIndex1, scope.blockSize1);
+        take (scope.startIndex2, scope.blockSize2);
+        // Keep the last 30 s at most.
+        constexpr size_t keep = 6000;
+        if (liveEnv.size() > keep)
+        {
+            const auto drop = liveEnv.size() - keep;
+            liveEnv.erase (liveEnv.begin(), liveEnv.begin() + (std::ptrdiff_t) drop);
+            liveStart += (juce::int64) drop;
+        }
+        liveFrames = (int) liveEnv.size();
+        ++generation;
+    }
+    // Try once there are 3 s, then again every second until it is sure.
+    const int have = (int) liveEnv.size();
+    if (! busy.load() && have >= 600 && have - lastLocateTry >= 200)
+    {
+        lastLocateTry = have;
+        launchLocate();
+    }
+}
+
+void LevelProcessor::launchLocate()
+{
+    // Only listen to a window where something is sung (not just silence).
+    float lo = 1e9f, hi = -1e9f;
+    for (auto v : liveEnv) { lo = juce::jmin (lo, v); hi = juce::jmax (hi, v); }
+    if (hi - lo < 15.0f || hi < -70.0f) return;
+
+    busy = true;
+    // The last 10 s at most: plenty to recognise the place, and quick to search.
+    const size_t use = juce::jmin<size_t> (liveEnv.size(), 2000);
+    std::vector<float> live (liveEnv.end() - (std::ptrdiff_t) use, liveEnv.end());
+    const auto start = liveStart + (juce::int64) (liveEnv.size() - use);
+    const int hop = liveHop.load();
+    pool.addJob ([this, live = std::move (live), start, hop]
+    {
+        const auto& f = fileEnv;
+        const int n = (int) live.size(), m = (int) f.size();
+        auto clampDb = [] (float v) { return juce::jlimit (-80.0f, 0.0f, v); };
+        std::vector<double> x ((size_t) n);
+        for (int k = 0; k < n; ++k) x[(size_t) k] = clampDb (live[(size_t) k]);
+        std::vector<double> y ((size_t) m);
+        for (int j = 0; j < m; ++j) y[(size_t) j] = clampDb (f[(size_t) j]);
+
+        // Pearson correlation of the song's loudness against every position in the file
+        // (at least 80 % of the heard part must overlap the file).
+        const int minOverlap = juce::jmax (200, n * 8 / 10);
+        std::vector<double> score ((size_t) (m + n), -2.0);
+        int best = 0;
+        double bestR = -2.0;
+        for (int s = -(n - minOverlap); s <= m - minOverlap; ++s)
+        {
+            const int k0 = juce::jmax (0, -s), k1 = juce::jmin (n, m - s);
+            const int cnt = k1 - k0;
+            if (cnt < minOverlap) continue;
+            double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+            for (int k = k0; k < k1; ++k)
+            {
+                const double a = x[(size_t) k], b = y[(size_t) (s + k)];
+                sx += a; sy += b; sxx += a * a; syy += b * b; sxy += a * b;
+            }
+            const double vx = sxx - sx * sx / cnt, vy = syy - sy * sy / cnt;
+            const double r = (vx > 1e-9 && vy > 1e-9) ? (sxy - sx * sy / cnt) / std::sqrt (vx * vy) : -2.0;
+            score[(size_t) (s + n)] = r;
+            if (r > bestR) { bestR = r; best = s; }
+            if (cancelFlag.load()) { busy = false; return; }
+        }
+        // Sure enough? High match and clearly better than any other place.
+        double second = -2.0;
+        for (int s = -(n - minOverlap); s <= m - minOverlap; ++s)
+            if (std::abs (s - best) > 40) second = juce::jmax (second, score[(size_t) (s + n)]);
+        if (bestR < 0.85 || bestR - second < 0.08) { busy = false; return; }
+
+        // Between frames: fit a parabola through the peak.
+        double delta = 0.0;
+        if (best - 1 >= -(n - minOverlap) && best + 1 <= m - minOverlap)
+        {
+            const double a = score[(size_t) (best - 1 + n)], b = bestR, c = score[(size_t) (best + 1 + n)];
+            const double den = a - 2.0 * b + c;
+            if (a > -1.5 && c > -1.5 && std::abs (den) > 1e-12) delta = juce::jlimit (-0.5, 0.5, 0.5 * (a - c) / den);
+        }
+        const auto origin = (juce::int64) std::llround (((double) start - best - delta) * hop);
+        captureOrigin = origin;
+        stage = Stage::ready;
+        lastEditTime = juce::Time::getMillisecondCounter();
+        exportReady = false;
+        ++generation;
         busy = false;
     });
 }

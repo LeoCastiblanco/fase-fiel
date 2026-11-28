@@ -498,6 +498,103 @@ void testPlugin (const juce::String& screenshot)
         check (restored.getStage() == LevelProcessor::Stage::ready && err < 1.0e-3, "reopening the song brings the leveling back");
     }
 
+    // Freeze in Ableton: rendered faster than real time, with no time for the message thread.
+    {
+        LevelProcessor frozen;
+        frozen.setBusesLayout (layout);
+        frozen.setPlayHead (&head);
+        frozen.setRateAndBufferSizeDetails (sr, block);
+        frozen.setNonRealtime (true);
+        frozen.prepareToPlay (sr, block);
+        frozen.startCapture();
+        runPass (frozen, false); // no timer ticks at all
+        const bool full = frozen.getCaptureLength() == length;
+        frozen.waitUntilIdle (60000);
+        frozen.setNonRealtime (false);
+        const auto before = outL;
+        runPass (frozen, false);
+        double err = 0;
+        for (int i = 0; i < length; ++i) err = juce::jmax (err, (double) std::abs (outL[(size_t) i] - expect[(size_t) i]));
+        std::cout << "         freeze capture: " << frozen.getCaptureLength() << " of " << length << " samples, difference " << err << std::endl;
+        check (full && frozen.getStage() == LevelProcessor::Stage::ready && err < 1.0e-4, "Freeze (faster than real time) captures the whole take with no gaps");
+    }
+
+    // Drag the vocal file in: analysed at once, then it finds its own place in the song.
+    {
+        const auto wavFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("lach-level-test-voz.wav");
+        wavFile.deleteFile();
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> os (wavFile.createOutputStream().release());
+            std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), sr, 2, 32, {}, 0));
+            os.release();
+            juce::AudioBuffer<float> b (2, length);
+            for (int i = 0; i < length; ++i) { b.setSample (0, i, inL (i)); b.setSample (1, i, inR (i)); }
+            w->writeFromAudioSampleBuffer (b, 0, length);
+        }
+        LevelProcessor dropped;
+        dropped.setBusesLayout (layout);
+        dropped.setPlayHead (&head);
+        dropped.setRateAndBufferSizeDetails (sr, block);
+        dropped.prepareToPlay (sr, block);
+        const auto t1 = juce::Time::getMillisecondCounterHiRes();
+        dropped.loadFile (wavFile);
+        dropped.waitUntilIdle (60000);
+        const auto loadMs = juce::Time::getMillisecondCounterHiRes() - t1;
+        check (dropped.getStage() == LevelProcessor::Stage::locating, "a dropped file is analysed and waits for PLAY");
+        std::cout << "         24 s file loaded and analysed in " << (int) loadMs << " ms" << std::endl;
+
+        // Press play 8 s into the vocal, like jumping into the middle of the song.
+        head.playing = true;
+        const int from = (int) (8.0 * sr);
+        double heard = 0.0;
+        for (int s = from; s < length && dropped.getStage() == LevelProcessor::Stage::locating; s += block)
+        {
+            head.pos = songOffset + s;
+            const int nn = juce::jmin (block, length - s);
+            buf.setSize (2, nn, false, false, true);
+            for (int i = 0; i < nn; ++i) { buf.setSample (0, i, inL (s + i)); buf.setSample (1, i, inR (s + i)); }
+            dropped.processBlock (buf, midi);
+            if ((s / block) % 4 == 0) { dropped.runBackgroundNow(); juce::Thread::sleep (2); }
+            heard = (s - from) / sr;
+        }
+        head.playing = false;
+        dropped.waitUntilIdle (10000);
+        const auto origin = dropped.getCaptureOrigin();
+        std::cout << "         found its place after " << heard << " s of playing; start " << origin << " (real " << songOffset << ")" << std::endl;
+        check (dropped.getStage() == LevelProcessor::Stage::ready && std::abs (origin - songOffset) <= 120,
+               "it finds where the voice sits in the song by itself (within 2.5 ms)");
+
+        runPass (dropped, false);
+        double err = 0;
+        for (int i = 0; i < length; ++i) err = juce::jmax (err, (double) std::abs (outL[(size_t) i] - expect[(size_t) i]));
+        std::cout << "         biggest difference vs capturing: " << err << std::endl;
+        check (err < 0.01, "a dropped file levels the same as a capture");
+
+        // The clip placed off the 5 ms grid (any spot in the song), started near the end.
+        {
+            dropped.loadFile (wavFile);
+            dropped.waitUntilIdle (60000);
+            const juce::int64 off2 = (juce::int64) (31.7 * sr) + 77;
+            head.playing = true;
+            for (int s2 = (int) (15.0 * sr); s2 < length && dropped.getStage() == LevelProcessor::Stage::locating; s2 += block)
+            {
+                head.pos = off2 + s2;
+                const int nn = juce::jmin (block, length - s2);
+                buf.setSize (2, nn, false, false, true);
+                for (int i = 0; i < nn; ++i) { buf.setSample (0, i, inL (s2 + i)); buf.setSample (1, i, inR (s2 + i)); }
+                dropped.processBlock (buf, midi);
+                if ((s2 / block) % 4 == 0) { dropped.runBackgroundNow(); juce::Thread::sleep (2); }
+            }
+            head.playing = false;
+            dropped.waitUntilIdle (10000);
+            std::cout << "         off-grid clip: found start " << dropped.getCaptureOrigin() << " (real " << off2 << ")" << std::endl;
+            check (dropped.getStage() == LevelProcessor::Stage::ready && std::abs (dropped.getCaptureOrigin() - off2) <= 120,
+                   "it also finds a clip placed anywhere, starting play near the end");
+        }
+        wavFile.deleteFile();
+    }
+
     // BORRAR: back to the original.
     {
         LevelProcessor other;

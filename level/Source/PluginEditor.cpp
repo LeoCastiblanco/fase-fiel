@@ -134,7 +134,12 @@ void LevelScreen::update()
         if (selected >= (int) disp.segments.size()) selected = -1;
         clampView();
     }
-    if (st == Stage::ready && proc.isHostPlaying())
+    if (st == Stage::locating && proc.isHostPlaying())
+    {
+        const auto pos = proc.getPlayPosition();
+        if (pos != shownPos) { shownPos = pos; changed = true; }
+    }
+    else if (st == Stage::ready && proc.isHostPlaying())
     {
         const auto pos = proc.getPlayPosition();
         if (pos != shownPos)
@@ -216,17 +221,23 @@ void LevelScreen::paint (juce::Graphics& g)
     const bool recording = st == Stage::capturing || st == Stage::armed;
     const int n = totalFrames();
 
-    if (n == 0 || st == Stage::empty)
+    if (n == 0 || st == Stage::empty || st == Stage::loading)
     {
         g.setFont (wide (15.0f, 0.2f));
         g.setColour (cream.withAlpha (0.85f));
-        g.drawText (st == Stage::armed ? juce::String::fromUTF8 ("LISTO · DALE PLAY A LA CANCIÓN")
-                                       : juce::String::fromUTF8 ("1 · CAPTURAR    2 · PLAY A LA CANCIÓN    3 · STOP"),
-                    w.withTrimmedBottom (20.0f), juce::Justification::centred, false);
-        g.setFont (font (13.0f));
-        g.setColour (textDim);
-        g.drawText (juce::String::fromUTF8 ("LACH Level escucha toda la toma y deja cada sílaba al mismo volumen, sin tocar las respiraciones."),
-                    w.withTrimmedTop (40.0f), juce::Justification::centred, false);
+        const auto title = st == Stage::armed   ? juce::String::fromUTF8 ("LISTO · DALE PLAY A LA CANCIÓN")
+                         : st == Stage::loading ? juce::String::fromUTF8 ("CARGANDO LA VOZ...")
+                                                : juce::String::fromUTF8 ("ARRASTRA AQUÍ LA VOZ   ·   O CAPTURA CON PLAY");
+        g.drawText (title, w.withTrimmedBottom (40.0f), juce::Justification::centred, false);
+        if (st == Stage::empty || st == Stage::failed)
+        {
+            g.setFont (font (13.0f));
+            g.setColour (textDim);
+            g.drawText (juce::String::fromUTF8 ("Rápido: consolida el clip de la voz (Cmd+J) y arrástralo aquí, o usa CARGAR VOZ. Se analiza al instante."),
+                        w.withTrimmedTop (10.0f), juce::Justification::centred, false);
+            g.drawText (juce::String::fromUTF8 ("También: CAPTURAR, PLAY a la canción y STOP (o congela la pista con Freeze)."),
+                        w.withTrimmedTop (50.0f), juce::Justification::centred, false);
+        }
         return;
     }
 
@@ -336,6 +347,22 @@ void LevelScreen::paint (juce::Graphics& g)
         }
     }
     g.restoreState();
+
+    // A loaded voice waiting to find its place in the song.
+    if (st == Stage::locating)
+    {
+        const auto secs = proc.getLocateSeconds();
+        const auto text = secs < 0.5 ? juce::String::fromUTF8 ("VOZ CARGADA · DALE PLAY EN CUALQUIER PARTE DE LA CANCIÓN")
+                                     : juce::String::fromUTF8 ("ESCUCHANDO DÓNDE VA LA VOZ... ") + juce::String ((int) secs) + " s";
+        g.setFont (wide (12.0f, 0.15f));
+        const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 40.0f;
+        const auto r = juce::Rectangle<float> (w.getCentreX() - tw * 0.5f, w.getY() + 8.0f, tw, 28.0f);
+        g.setColour (juce::Colour (0xe8141312));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (amber);
+        g.drawRoundedRectangle (r, 6.0f, 1.0f);
+        g.drawText (text, r, juce::Justification::centred, false);
+    }
 
     // Bottom: time / zoom.
     g.setFont (mono (10.0f));
@@ -645,13 +672,26 @@ LevelPanel::LevelPanel (LevelProcessor& p)
         else proc.startCapture();
         timerCallback();
     };
+    loadButton.setTooltip (juce::String::fromUTF8 ("Elige el archivo de la voz (consolídala antes con Cmd+J). Se analiza al instante; luego dale PLAY y el plugin encuentra solo dónde va. También puedes arrastrar el archivo a la pantalla."));
+    loadButton.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("Elige la voz"),
+                                                       juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                       "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.caf");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  const auto f = fc.getResult();
+                                  if (f.existsAsFile()) { proc.loadFile (f); timerCallback(); }
+                              });
+    };
     clearButton.setTooltip (juce::String::fromUTF8 ("Borra la nivelación: la pista vuelve a sonar exactamente como la grabaste."));
     clearButton.onClick = [this] { proc.clearAll(); timerCallback(); };
     listen.setTooltip (juce::String::fromUTF8 ("Apágalo para escuchar tu voz original y comparar."));
     listenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "listen", listen);
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &screen, &dragTile, &meter, &captureButton, &clearButton, &listen, &amount, &level, &breath })
+             &screen, &dragTile, &meter, &captureButton, &loadButton, &clearButton, &listen, &amount, &level, &breath })
         addAndMakeVisible (c);
     setSize (LevelEditor::baseWidth, LevelEditor::baseHeight);
     startTimerHz (30);
@@ -663,12 +703,15 @@ juce::String LevelPanel::statusText() const
     const auto secs = (double) proc.getCaptureLength() / sr;
     switch (proc.getStage())
     {
-        case Stage::empty:     return juce::String::fromUTF8 ("PULSA CAPTURAR PARA EMPEZAR");
+        case Stage::empty:     return juce::String::fromUTF8 ("CAPTURA O ARRASTRA LA VOZ");
+        case Stage::loading:   return juce::String::fromUTF8 ("CARGANDO LA VOZ...");
+        case Stage::locating:  return juce::String::fromUTF8 ("VOZ CARGADA · DALE PLAY");
         case Stage::armed:     return juce::String::fromUTF8 ("LISTO · DALE PLAY");
         case Stage::capturing: return "GRABANDO " + timeString (secs) + " · STOP AL FINAL";
         case Stage::analysing: return "ANALIZANDO " + timeString (secs) + "...";
         case Stage::ready:     return "NIVELADA " + timeString (secs) + " · DALE PLAY";
-        case Stage::failed:    return juce::String::fromUTF8 ("NO SE ESCUCHÓ VOZ · CAPTURA DE NUEVO");
+        case Stage::failed:    return proc.getLoadError() == 1 ? juce::String::fromUTF8 ("NO PUDE LEER ESE ARCHIVO")
+                                                               : juce::String::fromUTF8 ("NO SE ESCUCHÓ VOZ · INTENTA DE NUEVO");
     }
     return {};
 }
@@ -702,7 +745,8 @@ void LevelPanel::resized()
     screen.setBounds (24, 78, 892, 300);
     meter.setBounds (626, 20, 290, 44);
     captureButton.setBounds (42, 430, 200, 46);
-    clearButton.setBounds (42, 484, 200, 30);
+    loadButton.setBounds (42, 484, 118, 30);
+    clearButton.setBounds (166, 484, 76, 30);
     amount.setBounds (292, 424, 124, 120);
     level.setBounds (422, 424, 124, 120);
     breath.setBounds (552, 424, 124, 120);
@@ -792,6 +836,40 @@ void LevelPanel::paint (juce::Graphics& g)
         const float shown = shownGain > -99.0f ? shownGain : 0.0f;
         g.drawText ((shown > 0.05f ? "+" : "") + juce::String (shown, 1) + " dB", r, juce::Justification::centredLeft, false);
     }
+}
+
+bool LevelPanel::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (auto& f : files) if (LevelProcessor::isAudioFile (f)) return true;
+    return false;
+}
+
+void LevelPanel::fileDragEnter (const juce::StringArray&, int, int) { dragHover = true; repaint(); }
+void LevelPanel::fileDragExit (const juce::StringArray&) { dragHover = false; repaint(); }
+
+void LevelPanel::filesDropped (const juce::StringArray& files, int, int)
+{
+    dragHover = false;
+    for (auto& f : files)
+        if (LevelProcessor::isAudioFile (f)) { proc.loadFile (juce::File (f)); break; }
+    timerCallback();
+    repaint();
+}
+
+void LevelPanel::paintOverChildren (juce::Graphics& g)
+{
+    if (! dragHover) return;
+    const auto r = screen.getBounds().toFloat().reduced (6.0f);
+    g.setColour (juce::Colour (0xd0141312));
+    g.fillRoundedRectangle (r, 8.0f);
+    juce::Path outline, dashed;
+    outline.addRoundedRectangle (r.reduced (8.0f), 8.0f);
+    const float dashes[] = { 8.0f, 6.0f };
+    juce::PathStrokeType (2.0f).createDashedStroke (dashed, outline, dashes, 2);
+    g.setColour (amber);
+    g.fillPath (dashed);
+    g.setFont (wide (18.0f, 0.2f));
+    g.drawText (juce::String::fromUTF8 ("SUELTA LA VOZ AQUÍ"), r, juce::Justification::centred, false);
 }
 
 //==============================================================================

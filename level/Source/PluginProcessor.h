@@ -17,7 +17,7 @@ public:
     LevelProcessor();
     ~LevelProcessor() override;
 
-    enum class Stage { empty, armed, capturing, analysing, ready, failed };
+    enum class Stage { empty, armed, capturing, analysing, loading, locating, ready, failed };
 
     //==============================================================================
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -49,6 +49,14 @@ public:
     void startCapture();   // CAPTURAR: recording starts with the next PLAY
     void stopCapture();    // DETENER: stop now and analyse
     void clearAll();       // BORRAR
+    /** CARGAR VOZ / drag and drop: analyse a whole audio file at once (no need to play the
+        song). When the song plays, the plugin finds by itself where the file sits. */
+    void loadFile (const juce::File&);
+    static bool isAudioFile (const juce::String& path);
+    /** Why the last load failed: 0 none, 1 could not read the file, 2 no voice found. */
+    int getLoadError() const noexcept { return loadError.load(); }
+    /** Seconds of song heard so far while looking for where the loaded voice sits. */
+    double getLocateSeconds() const noexcept;
 
     // Editing breaths on the screen (message thread). index = segment index.
     void setBreathOffset (int segment, float db);
@@ -106,6 +114,9 @@ private:
     void launchExport();
     void rebuildCurve();
     void ensureChunks (juce::int64 upToSample);
+    void collectLocateFrames();
+    void launchLocate();
+    float* chunkForWriting (juce::int64 chunkIndex);
     void freeChunks();
     LevelEngine::Settings currentSettings() const;
     void markEdited();
@@ -115,6 +126,7 @@ private:
     // Capture, written by the audio thread into blocks allocated ahead by the message thread.
     std::array<std::atomic<float*>, (size_t) maxChunks> chunks {};
     std::vector<std::unique_ptr<float[]>> ownedChunks;
+    std::mutex chunkMutex;
     int chunkLength = 48000;               // samples per channel in one chunk
     std::atomic<int> capturedChannels { 1 };
     std::vector<std::uint8_t> livePeaks;   // per frame, while recording
@@ -142,6 +154,22 @@ private:
     std::unique_ptr<Curve> curve;
     mutable juce::SpinLock curveLock;
     std::atomic<int> generation { 0 };
+
+    // Finding where a loaded file sits in the song: the audio thread sends the loudness of
+    // every 5 ms of the song (frame = song position / hop), the message thread matches it.
+    static constexpr int locFifoSize = 8192;
+    juce::AbstractFifo locFifo { locFifoSize };
+    std::array<juce::int64, (size_t) locFifoSize> locFrame {};
+    std::array<float, (size_t) locFifoSize> locDb {};
+    juce::int64 locCurFrame = -1;     // audio thread
+    double locAcc = 0.0;              // audio thread
+    int locCount = 0;                 // audio thread
+    std::vector<float> fileEnv;       // loudness of the loaded file per frame
+    std::vector<float> liveEnv;       // message thread
+    juce::int64 liveStart = -1;
+    std::atomic<int> liveFrames { 0 };
+    int lastLocateTry = 0;
+    std::atomic<int> loadError { 0 };
     bool curveDirty = false;
     float lastAmount = -1.0f, lastLevel = -99.0f, lastBreath = -99.0f;
 

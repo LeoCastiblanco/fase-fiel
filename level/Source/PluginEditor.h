@@ -98,11 +98,16 @@ private:
 
 //==============================================================================
 /** Everything, laid out at the base size; the editor scales this as a whole. */
-class LevelPanel : public juce::Component, private juce::Timer
+class LevelPanel : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit LevelPanel (LevelProcessor&);
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override;
+    void fileDragExit (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int, int) override;
     void resized() override;
     void refreshNow() { timerCallback(); }
     LevelScreen& getScreen() { return screen; }
@@ -116,7 +121,9 @@ private:
     LevelScreen screen;
     DragTile dragTile;
     OutputMeter meter;
-    juce::TextButton captureButton { "CAPTURAR" }, clearButton { "BORRAR" };
+    juce::TextButton captureButton { "CAPTURAR" }, loadButton { "CARGAR VOZ" }, clearButton { "BORRAR" };
+    std::unique_ptr<juce::FileChooser> chooser;
+    bool dragHover = false;
     juce::ToggleButton listen { "ESCUCHAR NIVELADA" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt;
     LabelledKnob amount, level, breath;
