@@ -4,7 +4,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "AlignEngine.h"
 
-/** Pimp My Background: lines up a vocal double (the "dub", on the track's own input) with a
+/** LACH Background (ex Pimp My Background): lines up a vocal double (the "dub", on the track's own input) with a
     guide vocal.
 
     Where the guide comes from: put another copy of the plugin on the guide track and set

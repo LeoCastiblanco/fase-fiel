@@ -256,7 +256,7 @@ void VoxScreen::paint (juce::Graphics& g)
                     juce::Justification::centred, false);
         g.setColour (textDim);
         g.setFont (font (14.0f));
-        g.drawText (juce::String::fromUTF8 ("Las pistas con Pimp My Background en modo DOBLE la usan solas. No hace falta Sidechain."),
+        g.drawText (juce::String::fromUTF8 ("Las pistas con LACH Background en modo DOBLE la usan solas. No hace falta Sidechain."),
                     bottomLane.withTrimmedTop (bottomLane.getHeight() * 0.25f + 26.0f).removeFromTop (22.0f),
                     juce::Justification::centred, false);
         if (numPeaks > 0 && len > 0)
@@ -782,12 +782,12 @@ void VoxSyncEditor::drawOutputMeter (juce::Graphics& g)
 
     g.setColour (textDim);
     g.setFont (wide (8.5f, 0.3f));
-    g.drawText ("NIVEL DE SALIDA", box.getX() + 12, box.getY() + 4, 110, 12, juce::Justification::centredLeft, false);
+    g.drawText ("NIVEL DE SALIDA", box.getX() + 12, box.getY() + 7, 110, 12, juce::Justification::centredLeft, false);
     const float peakDb = juce::Decibels::gainToDecibels (juce::jmax (meterL, meterR), -60.0f);
     g.setColour (meterColour (peakDb));
     g.setFont (mono (11.0f));
     g.drawText (peakDb <= -59.9f ? juce::String ("-inf") : (peakDb > 0.0f ? "+" : "") + juce::String (peakDb, 1),
-                box.getRight() - 64, box.getY() + 3, 52, 14, juce::Justification::centredRight, false);
+                box.getRight() - 64, box.getY() + 6, 52, 14, juce::Justification::centredRight, false);
 
     // Two segmented bars, -48 dB to 0 dB.
     constexpr int segments = 24;
@@ -795,7 +795,7 @@ void VoxSyncEditor::drawOutputMeter (juce::Graphics& g)
     const float segW = barW / (float) segments;
     for (int ch = 0; ch < 2; ++ch)
     {
-        const float y = box.getY() + 19 + (float) ch * 11;
+        const float y = box.getY() + 26 + (float) ch * 13;
         g.setColour (textDim);
         g.setFont (mono (9.5f));
         g.drawText (ch == 0 ? "L" : "R", box.getX() + 10, y - 1.5f, 12, 11, juce::Justification::centred, false);
@@ -805,12 +805,12 @@ void VoxSyncEditor::drawOutputMeter (juce::Graphics& g)
             const float segDb = -48.0f + 48.0f * (float) (i + 1) / (float) segments;
             const bool lit = db >= segDb - 48.0f / (float) segments;
             g.setColour (meterColour (segDb).withAlpha (lit ? 1.0f : 0.13f));
-            g.fillRect (barX + (float) i * segW, y, segW - 1.5f, 8.0f);
+            g.fillRect (barX + (float) i * segW, y, segW - 1.5f, 9.0f);
         }
     }
 
     // Clip light: stays red for 2 seconds after the output goes over 0 dB (click to clear).
-    const auto led = juce::Rectangle<float> (box.getRight() - 42, box.getY() + 18, 32, 19);
+    const auto led = juce::Rectangle<float> (box.getRight() - 42, box.getY() + 25, 32, 22);
     g.setColour (clipHold > 0 ? alert : alert.withAlpha (0.12f));
     g.fillRoundedRectangle (led, 3.0f);
     if (clipHold > 0)
@@ -883,42 +883,19 @@ void VoxSyncEditor::paint (juce::Graphics& g)
     g.fillRect (b);
     drawGrid (g, b, 20.0f, 0.025f);
 
-    // Header: hexagon emblem with two waves merging into one.
-    {
-        const auto c = juce::Point<float> (52.0f, 46.0f);
-        juce::Path hex;
-        for (int i = 0; i < 6; ++i)
-        {
-            const float a = juce::MathConstants<float>::pi / 3.0f * (float) i + juce::MathConstants<float>::pi / 6.0f;
-            const auto p = juce::Point<float> (c.x + 26.0f * std::cos (a), c.y + 26.0f * std::sin (a));
-            if (i == 0) hex.startNewSubPath (p); else hex.lineTo (p);
-        }
-        hex.closeSubPath();
-        g.setColour (juce::Colour (0xff061430));
-        g.fillPath (hex);
-        drawGlowPath (g, hex, cyan, 1.4f);
-        for (int w = 0; w < 2; ++w)
-        {
-            juce::Path wave;
-            for (int i = 0; i <= 40; ++i)
-            {
-                const float t = (float) i / 40.0f;
-                const float shift = (w == 0 ? 1.0f : -1.0f) * 0.22f * (1.0f - t);
-                const float px = c.x - 16.0f + t * 32.0f;
-                const float py = c.y - std::sin ((t + shift) * juce::MathConstants<float>::twoPi * 1.5f) * 8.0f;
-                if (i == 0) wave.startNewSubPath (px, py); else wave.lineTo (px, py);
-            }
-            g.setColour (w == 0 ? blue : cyan);
-            g.strokePath (wave, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
-    }
-
+    // Header: the LACH brand at the top-left, then the plugin's name.
+    g.setOpacity (1.0f);   // images are drawn with the current colour's alpha
+    if (brandLogo.isValid())
+        g.drawImage (brandLogo, juce::Rectangle<float> (24, 15, 136, 48),
+                     juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid | juce::RectanglePlacement::onlyReduceInSize);
+    g.setColour (line);
+    g.fillRect (174.0f, 20.0f, 1.0f, 44.0f);
     g.setColour (text);
     g.setFont (wide (28.0f, 0.16f));
-    g.drawText ("PIMP MY BACKGROUND", juce::Rectangle<float> (92, 18, 620, 36), juce::Justification::centredLeft, false);
+    g.drawText ("BACKGROUND", juce::Rectangle<float> (190, 18, 360, 36), juce::Justification::centredLeft, false);
     g.setColour (cyan);
     g.setFont (wide (10.5f, 0.35f));
-    g.drawText (juce::String::fromUTF8 ("ALINEADOR DE VOCES AUTOMÁTICO"), juce::Rectangle<float> (94, 54, 360, 16),
+    g.drawText (juce::String::fromUTF8 ("ALINEADOR DE VOCES AUTOMÁTICO"), juce::Rectangle<float> (192, 54, 360, 16),
                 juce::Justification::centredLeft, false);
 
     g.setColour (textDim);
@@ -943,10 +920,6 @@ void VoxSyncEditor::paint (juce::Graphics& g)
         }
     }
 
-    // Small LACH logo above the output meter.
-    if (brandLogo.isValid())
-        g.drawImage (brandLogo, juce::Rectangle<float> ((float) meterArea.getRight() - 66.0f, 6.0f, 66.0f, 22.0f),
-                     juce::RectanglePlacement::xRight | juce::RectanglePlacement::yMid | juce::RectanglePlacement::onlyReduceInSize);
     drawOutputMeter (g);
 
     // Panels.

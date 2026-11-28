@@ -99,7 +99,7 @@ private:
     void repaintMeter();
     static juce::Colour meterColour (float db);
 
-    const juce::Rectangle<int> meterArea { 740, 30, 176, 42 };
+    const juce::Rectangle<int> meterArea { 740, 12, 176, 58 };
     float meterL = 0.0f, meterR = 0.0f;
     int clipHold = 0;
 

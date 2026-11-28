@@ -578,12 +578,12 @@ void VoxSyncProcessor::launchJob (bool analyse)
 //==============================================================================
 juce::File VoxSyncProcessor::dataFolder()
 {
-    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Pimp My Background");
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LACH Background");
 }
 
 juce::File VoxSyncProcessor::getExportFile() const
 {
-    return dataFolder().getChildFile ("Pimp My Background " + captureId + " alineada.wav");
+    return dataFolder().getChildFile ("LACH Background " + captureId + " alineada.wav");
 }
 
 int VoxSyncProcessor::copyPeaks (std::vector<float>& guide, std::vector<float>& dub, std::vector<float>& aligned) const
@@ -637,7 +637,10 @@ void VoxSyncProcessor::loadCapturesFromDisk (juce::String id, double rate, juce:
     busy = true;
     pool.addJob ([this, id, rate, length]
     {
-        const auto folder = dataFolder().getChildFile ("Capturas");
+        auto folder = dataFolder().getChildFile ("Capturas");
+        if (! folder.getChildFile (id + " guia.wav").existsAsFile())   // saved before the rename
+            folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory)
+                         .getChildFile ("Pimp My Background").getChildFile ("Capturas");
         juce::AudioFormatManager fm;
         fm.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> g (fm.createReaderFor (folder.getChildFile (id + " guia.wav")));

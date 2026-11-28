@@ -1,4 +1,6 @@
-# Pimp My Background · Alineador de voces
+# LACH Background · Alineador de voces
+
+(Antes se llamaba *Pimp My Background*. Tus proyectos guardados lo siguen encontrando.)
 
 Plugin (VST3 y AU) que **alinea automáticamente una voz doblada con una voz guía**: corrige cuándo empieza y termina cada sílaba de tu doble para que caiga junto a la guía, sin cambiarle el tono.
 
@@ -23,8 +25,8 @@ Después de capturar, el plugin:
 
 ## Paso a paso en Ableton Live
 
-1. En la pista de la **voz guía** pon **Pimp My Background** y elige **GUÍA**.
-2. En cada pista de **doble** pon **Pimp My Background** (queda en **DOBLE**) y pulsa **CAPTURAR** en cada una.
+1. En la pista de la **voz guía** pon **LACH Background** y elige **GUÍA**.
+2. En cada pista de **doble** pon **LACH Background** (queda en **DOBLE**) y pulsa **CAPTURAR** en cada una.
 3. Pon el cursor al inicio de la canción y dale **PLAY**. Puede ser **la canción completa** (hasta 10 minutos).
 4. Al final dale **STOP**. Cada doble muestra **ALINEANDO...** unos segundos (una canción de 4 minutos tarda unos 2 segundos en las pruebas).
 5. Dale **PLAY** otra vez: todos los dobles suenan alineados.
@@ -61,17 +63,17 @@ FUERZA y FLEXIBILIDAD se aplican al momento (vuelve a calcular en segundo plano)
 ## Descargar e instalar (Mac)
 
 Descarga directa (siempre la última versión):
-**https://github.com/LeoCastiblanco/fase-fiel/releases/download/background-descarga/PimpMyBackground-macOS.zip**
+**https://github.com/LeoCastiblanco/fase-fiel/releases/download/background-descarga/LACHBackground-macOS.zip**
 
 1. Abre el zip.
-2. Copia `Pimp My Background.vst3` a `/Library/Audio/Plug-Ins/VST3/` (y si quieres `Pimp My Background.component` a `/Library/Audio/Plug-Ins/Components/`).
+2. Copia `LACH Background.vst3` a `/Library/Audio/Plug-Ins/VST3/` (y si quieres `LACH Background.component` a `/Library/Audio/Plug-Ins/Components/`).
 3. Abre la **Terminal** y pega esto (te pide tu contraseña de la Mac; al escribirla no se ve nada, es normal):
    ```
-   sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Pimp My Background.vst3" "/Library/Audio/Plug-Ins/Components/Pimp My Background.component"
+   sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/LACH Background.vst3" "/Library/Audio/Plug-Ins/Components/LACH Background.component"
    ```
-4. En Ableton: **Settings → Plug-Ins → Rescan**. Aparece en **Plug-Ins → LEO → Pimp My Background**.
+4. En Ableton: **Settings → Plug-Ins → Rescan**. Aparece en **Plug-Ins → LEO → LACH Background**.
 
-**Windows:** copia `Pimp My Background.vst3` a `C:\Program Files\Common Files\VST3\`.
+**Windows:** copia `LACH Background.vst3` a `C:\Program Files\Common Files\VST3\`.
 
 ## Compilar (opcional)
 
