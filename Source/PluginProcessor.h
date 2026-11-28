@@ -63,6 +63,9 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
+    /** Window size (1.0 = 100 %), saved with the session. */
+    std::atomic<float> uiScale { 1.0f };
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void installSample (int slot);

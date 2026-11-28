@@ -354,6 +354,37 @@ namespace
         dir.deleteRecursively();
     }
 
+    /** The window can be resized; the size is kept with the session. */
+    void resizeTest (const juce::File& snapshotFile)
+    {
+        std::cout << "\nWindow size test" << std::endl;
+        juce::MemoryBlock saved;
+        {
+            FaseFielProcessor p;
+            p.prepareToPlay (48000.0, 512);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            check (ed->getWidth() == 1000 && ed->getHeight() == 640, "opens at 100 % (1000 x 640)");
+            ed->setSize (1500, 960);
+            check (std::abs (p.uiScale.load() - 1.5f) < 0.001f, "dragged to 150 %");
+            if (snapshotFile != juce::File())
+            {
+                auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                juce::PNGImageFormat png;
+                auto f = snapshotFile.getSiblingFile (snapshotFile.getFileNameWithoutExtension() + "-150.png");
+                f.deleteFile();
+                juce::FileOutputStream os (f);
+                check (os.openedOk() && png.writeImageToStream (img, os), "150 % view rendered");
+            }
+            ed.reset();
+            p.getStateInformation (saved);
+        }
+        FaseFielProcessor p2;
+        p2.setStateInformation (saved.getData(), (int) saved.getSize());
+        std::unique_ptr<juce::AudioProcessorEditor> ed2 (p2.createEditor());
+        check (ed2->getWidth() == 1500 && ed2->getHeight() == 960, "reopens at the saved size ("
+                                       + juce::String (ed2->getWidth()) + " x " + juce::String (ed2->getHeight()) + ")");
+    }
+
     void snapshot (const juce::File& file)
     {
         std::cout << "\nRendering interface to " << file.getFullPathName() << std::endl;
@@ -405,6 +436,7 @@ int main (int argc, char** argv)
     wetMatchesDryTest (44100.0);
     dynamicsAndGhostTest (48000.0);
     dropTest();
+    resizeTest (argc > 1 ? juce::File (juce::String (argv[1])) : juce::File());
 
     if (argc > 1)
         snapshot (juce::File (juce::String (argv[1])));

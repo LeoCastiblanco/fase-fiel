@@ -316,6 +316,7 @@ void FaseFielProcessor::getStateInformation (juce::MemoryBlock& destData)
         for (int s = 0; s < numSlots; ++s)
             state.setProperty (slotPrefix (s) + "file", sources[(size_t) s].file.getFullPathName(), nullptr);
     }
+    state.setProperty ("uiScale", uiScale.load(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -327,6 +328,8 @@ void FaseFielProcessor::setStateInformation (const void* data, int sizeInBytes)
         return;
 
     auto state = juce::ValueTree::fromXml (*xml);
+    uiScale.store ((float) juce::jlimit (0.5, 2.0, (double) state.getProperty ("uiScale", 1.0)));
+    state.removeProperty ("uiScale", nullptr);
     apvts.replaceState (state);
 
     for (int s = 0; s < numSlots; ++s)

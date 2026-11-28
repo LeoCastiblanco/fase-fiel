@@ -460,20 +460,38 @@ void WaveformDisplay::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-FaseFielEditor::FaseFielEditor (FaseFielProcessor& p)
-    : AudioProcessorEditor (p), proc (p), display (p), kick (p, 0),
+RackView::RackView (FaseFielProcessor& p)
+    : proc (p), display (p), kick (p, 0),
       mix    (p.apvts, "mix", "WET / DRY",
               "0 %: solo la pista original. 100 %: solo los samples. En medio: mezcla de los dos, siempre en fase."),
       output (p.apvts, "output", "SALIDA", "Volumen final del plugin.")
 {
-    setLookAndFeel (&lnf);
     brandLogo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
     addAndMakeVisible (display);
     addAndMakeVisible (kick);
     addAndMakeVisible (mix);
     addAndMakeVisible (output);
-    setSize (1000, 640);
+    setSize (designWidth, designHeight);
     startTimerHz (30);
+}
+
+//==============================================================================
+FaseFielEditor::FaseFielEditor (FaseFielProcessor& p)
+    : AudioProcessorEditor (p), proc (p), rack (p)
+{
+    setLookAndFeel (&lnf);
+    addAndMakeVisible (rack);
+
+    // Drag the bottom-right corner to make the plugin bigger or smaller (50 % to 200 %).
+    // The shape stays the same, and the size is saved with your session.
+    constexpr double w = RackView::designWidth, h = RackView::designHeight;
+    const double scale = juce::jlimit (0.5, 2.0, (double) proc.uiScale.load()); // read before any resize stores a new one
+    setResizable (true, true);
+    setResizeLimits ((int) (w * 0.5), (int) (h * 0.5), (int) (w * 2.0), (int) (h * 2.0));
+    if (auto* c = getConstrainer())
+        c->setFixedAspectRatio (w / h);
+
+    setSize (juce::roundToInt (w * scale), juce::roundToInt (h * scale));
 }
 
 juce::File FaseFielEditor::findAudioFile (const juce::StringArray& items)
@@ -498,9 +516,9 @@ juce::File FaseFielEditor::findAudioFile (const juce::StringArray& items)
 
 void FaseFielEditor::dropItems (const juce::StringArray& items)
 {
-    kick.setDragHighlight (false);
+    rack.getKick().setDragHighlight (false);
     if (const auto f = findAudioFile (items); f != juce::File())
-        kick.loadFile (f);
+        rack.getKick().loadFile (f);
 }
 
 FaseFielEditor::~FaseFielEditor()
@@ -508,13 +526,20 @@ FaseFielEditor::~FaseFielEditor()
     setLookAndFeel (nullptr);
 }
 
-void FaseFielEditor::timerCallback()
+void FaseFielEditor::resized()
+{
+    const float scale = (float) getWidth() / (float) RackView::designWidth;
+    rack.setTransform (juce::AffineTransform::scale (scale));
+    proc.uiScale.store (scale);
+}
+
+void RackView::timerCallback()
 {
     display.update();
     kick.refresh();
 }
 
-void FaseFielEditor::resized()
+void RackView::resized()
 {
     kick.setBounds   (36, 110, 700, 280);
     mix.setBounds    (756, 160, 108, 150);
@@ -522,7 +547,7 @@ void FaseFielEditor::resized()
     display.setBounds (36, 414, 928, 212);
 }
 
-void FaseFielEditor::paint (juce::Graphics& g)
+void RackView::paint (juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
 

@@ -86,10 +86,35 @@ private:
 };
 
 //==============================================================================
+/** The whole rack, always laid out at its design size (1000 x 640). The editor
+    scales it to the window size with a transform, so any size costs no extra CPU. */
+class RackView : public juce::Component, private juce::Timer
+{
+public:
+    static constexpr int designWidth = 1000, designHeight = 640;
+
+    explicit RackView (FaseFielProcessor&);
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+    SlotPanel& getKick() { return kick; }
+    void refreshNow() { timerCallback(); }
+
+private:
+    void timerCallback() override;
+
+    juce::Image brandLogo;
+    FaseFielProcessor& proc;
+    WaveformDisplay display;
+    SlotPanel kick;
+    LabelledKnob mix, output;
+};
+
+//==============================================================================
 class FaseFielEditor : public juce::AudioProcessorEditor,
                        public juce::FileDragAndDropTarget,
-                       public juce::TextDragAndDropTarget,
-                       private juce::Timer
+                       public juce::TextDragAndDropTarget
 {
 public:
     explicit FaseFielEditor (FaseFielProcessor&);
@@ -100,33 +125,28 @@ public:
 
     // Drop a sample anywhere on the plugin.
     bool isInterestedInFileDrag (const juce::StringArray& files) override { return findAudioFile (files) != juce::File(); }
-    void fileDragEnter (const juce::StringArray&, int, int) override { kick.setDragHighlight (true); }
-    void fileDragExit (const juce::StringArray&) override { kick.setDragHighlight (false); }
+    void fileDragEnter (const juce::StringArray&, int, int) override { rack.getKick().setDragHighlight (true); }
+    void fileDragExit (const juce::StringArray&) override { rack.getKick().setDragHighlight (false); }
     void filesDropped (const juce::StringArray& files, int, int) override { dropItems (files); }
 
     // Some apps drag a path or a file:// link as text.
     bool isInterestedInTextDrag (const juce::String& t) override { return findAudioFile (lines (t)) != juce::File(); }
-    void textDragEnter (const juce::String&, int, int) override { kick.setDragHighlight (true); }
-    void textDragExit (const juce::String&) override { kick.setDragHighlight (false); }
+    void textDragEnter (const juce::String&, int, int) override { rack.getKick().setDragHighlight (true); }
+    void textDragExit (const juce::String&) override { rack.getKick().setDragHighlight (false); }
     void textDropped (const juce::String& t, int, int) override { dropItems (lines (t)); }
 
-    void paint (juce::Graphics&) override;
     void resized() override;
 
     /** Refresh the screen and lights right away (used by the tests). */
-    void refreshNow() { timerCallback(); }
+    void refreshNow() { rack.refreshNow(); }
 
 private:
-    void timerCallback() override;
     static juce::StringArray lines (const juce::String& t) { return juce::StringArray::fromLines (t); }
     void dropItems (const juce::StringArray& items);
 
     RackLookAndFeel lnf;
-    juce::Image brandLogo;
     FaseFielProcessor& proc;
-    WaveformDisplay display;
-    SlotPanel kick;
-    LabelledKnob mix, output;
+    RackView rack;
     juce::TooltipWindow tooltips { this, 600 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FaseFielEditor)
