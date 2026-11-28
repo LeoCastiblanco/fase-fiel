@@ -591,6 +591,59 @@ namespace
         }
     }
 
+    /** A SIGUE mic with a hit that starts before the guide hit (a flam on a tom or snare):
+        the cut must go before it, so it moves with the guide hit instead of staying behind. */
+    void testLeadingHits()
+    {
+        std::cout << "\nHits on SIGUE mics just before the guide hit (flams, rolls)" << std::endl;
+        juce::Random rng (77);
+        const int len = (int) (spq * 8 + sr);
+        std::vector<float> guide ((size_t) len, 0.0f), follow ((size_t) len, 0.0f);
+        auto kickS = drumSound (kick, rng), snareS = drumSound (snare, rng);
+        auto mix = [] (std::vector<float>& dst, const std::vector<float>& src, juce::int64 at, float g)
+        {
+            for (size_t i = 0; i < src.size() && at + (juce::int64) i < (juce::int64) dst.size(); ++i)
+                dst[(size_t) (at + (juce::int64) i)] += g * src[i];
+        };
+        std::vector<juce::int64> flams;
+        const int lead = (int) (0.025 * sr);
+        for (int b = 1; b < 7; ++b)
+        {
+            const auto k = (juce::int64) (0.25 * sr + b * spq) + (juce::int64) ((b % 3 + 1) * 0.004 * sr); // 4-12 ms late
+            mix (guide, kickS, k, 0.9f);
+            mix (follow, kickS, k + 40, 0.15f);       // kick bleed
+            mix (follow, snareS, k - lead, 0.8f);     // flam played 25 ms before the kick
+            flams.push_back (k - lead);
+        }
+        auto onsets = DrumEngine::mergeOnsets ({ DrumEngine::detectOnsets (guide.data(), len, sr) }, sr);
+        std::vector<std::vector<DrumEngine::Onset>> others { DrumEngine::detectOnsets (follow.data(), len, sr) };
+        auto act = DrumEngine::makeActivity (0, len);
+        for (auto* x : { &guide, &follow })
+            DrumEngine::addTrackActivity (act, [x] (juce::int64 i) { return (i >= 0 && i < (juce::int64) x->size()) ? (*x)[(size_t) i] : 0.0f; });
+        DrumEngine::addLeadingHits (onsets, others, sr);
+        DrumEngine::chooseCuts (onsets, act, sr);
+
+        int before = 0;
+        for (size_t i = 0; i < flams.size() && i < onsets.size(); ++i)
+            if (onsets[i].cut < flams[i] - (juce::int64) (0.001 * sr)) ++before;
+        check (onsets.size() == flams.size() && before == (int) flams.size(),
+               "the cut goes before the flam on the SIGUE mic (" + juce::String (before) + " of " + juce::String ((int) flams.size()) + ", " + juce::String ((int) onsets.size()) + " kicks found)");
+
+        auto grid = makeGrid();
+        grid.division = 4;
+        auto map = DrumEngine::buildMap (onsets, grid, 1.0f, 0, len, sr);
+        auto out = renderTrack (map, follow);
+        int together = 0;
+        for (size_t i = 0; i < flams.size() && i < map.hits.size(); ++i)
+        {
+            const int lag = bestLag (follow, out, flams[i], (int) (0.010 * sr), (int) (0.015 * sr));
+            if (-lag == map.hits[i].shift || lag == map.hits[i].shift) ++together;
+            if (getenv ("PMD_DEBUG")) std::cout << "flam " << flams[i] << " cut " << map.hits[i].cut << " shift " << map.hits[i].shift << " lag " << lag << std::endl;
+        }
+        check (map.numMoved >= 5 && together == (int) flams.size(),
+               "the flam moves together with its kick (" + juce::String (together) + " of " + juce::String ((int) flams.size()) + ")");
+    }
+
     void testPlugin (const juce::String& picturePath)
     {
         std::cout << "\nPlugin: 6 copies in a simulated Ableton" << std::endl;
@@ -709,6 +762,19 @@ namespace
             juce::FileOutputStream os (out);
             juce::PNGImageFormat png;
             check (png.writeImageToStream (img, os), "interface picture saved: " + out.getFullPathName());
+
+            // Drag the corner: everything grows together and the size is kept with the song.
+            ed->setSize (DrumsEditor::designW * 3 / 4, DrumsEditor::designH * 3 / 4);
+            ed->refreshNow();
+            auto small = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            juce::File out2 = out.getSiblingFile (out.getFileNameWithoutExtension() + "-75.png");
+            out2.deleteFile();
+            juce::FileOutputStream os2 (out2);
+            png.writeImageToStream (small, os2);
+            const auto btn = ed->getTrackList().getScreenBounds();
+            check (ed->isResizable() && std::abs (procs[0]->getEditorScale() - 0.75f) < 0.01f && small.getWidth() == DrumsEditor::designW * 3 / 4,
+                   "window resizes by dragging the corner (75 %), size saved with the song");
+            juce::ignoreUnused (btn);
         }
 
         // Clean the saved recordings of this test.
@@ -724,6 +790,7 @@ int main (int argc, char** argv)
     std::cout << "Pimp My Drums tests" << std::endl;
     testEngine();
     testTriplets();
+    testLeadingHits();
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
     std::cout << (failures == 0 ? "\nALL TESTS PASSED" : "\nSOME TESTS FAILED: " + std::to_string (failures)) << std::endl;
     return failures == 0 ? 0 : 1;

@@ -107,6 +107,7 @@ public:
     void resized() override;
     void refreshNow() { timerCallback(); }
     TrackList& getTrackList() { return tracks; }
+    static constexpr int designW = 1180, designH = 780;
 
 private:
     void timerCallback() override;
@@ -128,6 +129,7 @@ private:
     juce::String shownStatus;
     juce::uint32 exportShownUntil = 0;
     bool wasExporting = false;
+    float scale = 1.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrumsEditor)
 };

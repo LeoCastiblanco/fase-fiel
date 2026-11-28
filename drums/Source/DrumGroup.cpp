@@ -168,7 +168,7 @@ void DrumGroup::align()
         auto failWith = [this] (Fail f) { fail = f; stage = Stage::failed; busy = false; };
         DrumEngine::Activity activity;
 
-        std::vector<std::vector<DrumEngine::Onset>> perTrack;
+        std::vector<std::vector<DrumEngine::Onset>> perTrack, followers;
         juce::int64 r0 = std::numeric_limits<juce::int64>::max(), r1 = 0;
         double sr = 0.0;
         {
@@ -214,12 +214,21 @@ void DrumGroup::align()
                 if (! juce::approximatelyEqual (p->getRate(), sr)) continue;
                 const auto& cap = p->getCapture();
                 DrumEngine::addTrackActivity (activity, [&cap] (juce::int64 i) { return cap.getMono (i); });
+                if (! p->isGuide())
+                {
+                    for (juce::int64 i = r0; i < r1; ++i)
+                        mono[(size_t) (i - r0)] = cap.getMono (i);
+                    auto hits = DrumEngine::detectOnsets (mono.data(), r1 - r0, sr);
+                    for (auto& h : hits) h.pos += r0;
+                    followers.push_back (std::move (hits));
+                }
                 progress = 0.5 + 0.3 * (double) ++done / (double) juce::jmax<size_t> (1, members.size());
             }
         }
 
         auto merged = DrumEngine::mergeOnsets (perTrack, sr);
         if (merged.empty()) { failWith (Fail::noHits); return; }
+        DrumEngine::addLeadingHits (merged, followers, sr);
         DrumEngine::chooseCuts (merged, activity, sr);
         activity = {};
 

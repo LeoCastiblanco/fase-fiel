@@ -14,6 +14,7 @@ Cómo se mueve cada golpe:
 - **Fades de 4 ms con curva**, que se adaptan en cada pista: potencia constante en colas tipo ruido (crash, ride), ganancia constante en colas tonales (bombo). Sin clicks ni bajones de volumen, también con un crash largo sonando encima de los cortes.
 - Golpes de la misma línea de la grilla (un flam, un hi-hat justo antes del bombo) se mueven **juntos**, guiados por el más fuerte.
 - Si un golpe ya está casi en la grilla, **no se corta**.
+- Si un micrófono SIGUE tiene un golpe que empieza un poco antes del de la GUÍA (un repique, un flam, un hi-hat adelantado), el corte va **antes** de ese golpe, para que se mueva junto y no quede atrás.
 
 ## Cómo funciona en Ableton
 
@@ -37,6 +38,7 @@ Ableton no deja que un plugin edite los clips, así que el plugin **graba lo que
 | **ALINEAR** | Busca los golpes en las pistas GUÍA y alinea toda la batería. Vuelve a dárselo si cambias algo en las pistas. |
 | **CUÁNTO** | 100 %: pegado a la grilla. Menos: se acerca a la grilla pero conserva parte del groove. Se aplica al momento. |
 | **ESTA PISTA: GUÍA / SIGUE** | GUÍA dice dónde están los golpes. SIGUE se mueve igual que las GUÍA. |
+| **Tamaño de la ventana** | Arrastra la esquina de abajo a la derecha: todo crece o se achica igual (de 50 % a 200 %). Cada pista recuerda su tamaño con la canción. |
 | **GRILLA** | Figura: negras (1/4), corcheas (1/8), semicorcheas (1/16) o fusas (1/32). |
 | **RECTO / TRESILLO / AUTO** | **RECTO**: grilla normal. **TRESILLO**: 3 golpes en el tiempo de 2 (tresillo de negra, de corchea o de semicorchea, según la figura elegida). **AUTO**: decide tiempo por tiempo si lo tocaste recto o en tresillo, ideal para música latina que mezcla los dos. En la pantalla, los tiempos en tresillo se ven teñidos y con un pequeño "3". |
 | **EXPORTAR WAVS** | Una WAV por pista, ya alineada. |

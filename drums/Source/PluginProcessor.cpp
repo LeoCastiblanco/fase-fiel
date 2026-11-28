@@ -300,6 +300,7 @@ void DrumsProcessor::getStateInformation (juce::MemoryBlock& dest)
     if (auto xml = state.createXml())
     {
         xml->setAttribute ("uid", uid);
+        xml->setAttribute ("uiScale", (double) editorScale.load());
         {
             const juce::SpinLock::ScopedLockType sl (nameLock);
             xml->setAttribute ("customName", customName);
@@ -316,10 +317,11 @@ void DrumsProcessor::setStateInformation (const void* data, int size)
 
     if (auto u = xml->getStringAttribute ("uid"); u.isNotEmpty()) uid = u;
     setCustomName (xml->getStringAttribute ("customName"));
+    editorScale = juce::jlimit (0.5f, 2.0f, (float) xml->getDoubleAttribute ("uiScale", 1.0));
     group.restoreState (*xml);
     const auto session = xml->getStringAttribute ("session");
 
-    for (auto* a : { "uid", "customName", "amount", "division", "feel", "session", "regionStart", "regionEnd",
+    for (auto* a : { "uid", "uiScale", "customName", "amount", "division", "feel", "session", "regionStart", "regionEnd",
                      "regionRate", "gridBpm", "gridPpq", "gridSample", "onsets" })
         xml->removeAttribute (a);
     apvts.replaceState (juce::ValueTree::fromXml (*xml));

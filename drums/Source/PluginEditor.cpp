@@ -704,7 +704,13 @@ DrumsEditor::DrumsEditor (DrumsProcessor& p)
     exportButton.setTooltip (fromUtf8 ("Guarda cada pista ya alineada como WAV (empiezan en el compás 1) en Música/Pimp My Drums."));
     addAndMakeVisible (exportButton);
 
-    setSize (1180, 780);
+    // Drag the corner to make the whole window bigger or smaller (same proportions).
+    // Everything is drawn scaled; nothing extra runs while you are not resizing.
+    setResizable (true, true);
+    setResizeLimits (designW / 2, designH / 2, designW * 2, designH * 2);
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) designW / (double) designH);
+    const float s0 = juce::jlimit (0.5f, 2.0f, proc.getEditorScale());
+    setSize (juce::roundToInt (designW * s0), juce::roundToInt (designH * s0));
     startTimerHz (20);
     timerCallback();
 }
@@ -717,12 +723,13 @@ DrumsEditor::~DrumsEditor()
 
 void DrumsEditor::buildBackground()
 {
-    const int w = getWidth(), h = getHeight();
-    background = juce::Image (juce::Image::RGB, w, h, true);
+    const int w = designW, h = designH;
+    background = juce::Image (juce::Image::RGB, juce::jmax (1, getWidth()), juce::jmax (1, getHeight()), true);
     juce::Graphics g (background);
+    g.addTransform (juce::AffineTransform::scale (scale));
 
     g.drawImageAt (Sun::makeWood (w, h, juce::Colour (0xff4f2810), 3u), 0, 0);
-    const auto body = getLocalBounds().toFloat().reduced (22.0f);
+    const auto body = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (22.0f);
     g.setColour (juce::Colours::black.withAlpha (0.6f));
     g.fillRoundedRectangle (body.translated (0.0f, 6.0f), 18.0f);
     {
@@ -769,6 +776,8 @@ void DrumsEditor::buildBackground()
 
 void DrumsEditor::resized()
 {
+    scale = juce::jmax (0.25f, (float) getWidth() / (float) designW);
+    proc.setEditorScale (scale);
     tracks.setBounds (50, 122, 1080, 389);
     amount.setBounds (70, 586, 140, 140);
     alignButton.setBounds (322, 572, 456, 108);
@@ -776,12 +785,16 @@ void DrumsEditor::resized()
     grid.setBounds (806, 642, 290, 28);
     feel.setBounds (806, 674, 290, 28);
     exportButton.setBounds (806, 710, 290, 32);
+    const auto t = juce::AffineTransform::scale (scale);
+    for (auto* c : std::initializer_list<juce::Component*> { &tracks, &amount, &alignButton, &role, &grid, &feel, &exportButton })
+        c->setTransform (t);
     buildBackground();
 }
 
 void DrumsEditor::paint (juce::Graphics& g)
 {
     g.drawImageAt (background, 0, 0);
+    g.addTransform (juce::AffineTransform::scale (scale));
     Sun::drawLcd (g, { 218.0f, 640.0f, 86.0f, 32.0f }, juce::String (juce::roundToInt (amount.getValue())) + " %", 18.0f);
     Sun::drawLcd (g, { 330.0f, 690.0f, 440.0f, 32.0f }, shownStatus, 13.5f);
 }

@@ -44,6 +44,9 @@ public:
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock&) override;
+    /** Window size chosen by dragging the corner (1 = normal), saved with the song. */
+    float getEditorScale() const { return editorScale.load(); }
+    void setEditorScale (float s) { editorScale = s; }
     void setStateInformation (const void*, int) override;
     void updateTrackProperties (const TrackProperties&) override;
 
@@ -115,6 +118,7 @@ private:
     float lpIn[2] {}, lpOut[2] {}, lpCoef = 0.03f;
 
     juce::String uid, hostName, customName;
+    std::atomic<float> editorScale { 1.0f };
     juce::Colour hostColour;
     mutable juce::SpinLock nameLock;
     int trackNumber = 0;

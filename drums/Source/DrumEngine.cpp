@@ -224,9 +224,10 @@ namespace DrumEngine
         int64 previous = std::numeric_limits<int64>::min() / 2;
         for (auto& o : onsets)
         {
-            const int64 lo = std::max (o.pos - earliest, previous + keepAway);
-            const int64 hi = o.pos - latest;
-            int64 best = o.pos - preferred;
+            const int64 ref = (o.lead > 0 && o.lead < o.pos) ? o.lead : o.pos;
+            const int64 lo = std::max (ref - earliest, previous + keepAway);
+            const int64 hi = ref - latest;
+            int64 best = std::max (ref - preferred, previous + keepAway);
             if (lo < hi)
             {
                 double bestCost = 1.0e30;
@@ -235,11 +236,34 @@ namespace DrumEngine
                     double cost = 0.0;
                     for (int64 t = c - before; t < c + after; t += a.hop) cost += a.at (t);
                     // A small preference for the usual 5 ms (when it is equally quiet).
-                    cost += 0.002 * (double) std::abs (c - (o.pos - preferred)) / (double) preferred;
+                    cost += 0.002 * (double) std::abs (c - (ref - preferred)) / (double) preferred;
                     if (cost < bestCost) { bestCost = cost; best = c; }
                 }
             }
             o.cut = best;
+            previous = o.pos;
+        }
+    }
+
+    void addLeadingHits (std::vector<Onset>& onsets, const std::vector<std::vector<Onset>>& others, double sr)
+    {
+        const int64 reach = (int64) std::lround (0.045 * sr);     // how early a companion hit may start
+        const int64 clear = (int64) std::lround (0.015 * sr);     // and still be after the previous hit
+        const int64 tooClose = (int64) std::lround (0.0015 * sr); // same attack, just bleed
+        int64 previous = std::numeric_limits<int64>::min() / 2;
+        for (auto& o : onsets)
+        {
+            const int64 lo = std::max (o.pos - reach, previous + clear);
+            int64 lead = 0;
+            for (auto& track : others)
+            {
+                auto it = std::lower_bound (track.begin(), track.end(), lo,
+                                            [] (const Onset& a, int64 v) { return a.pos < v; });
+                for (; it != track.end() && it->pos < o.pos - tooClose; ++it)
+                    if (it->strengthDb >= -24.0f && (lead == 0 || it->pos < lead))
+                        lead = it->pos;
+            }
+            o.lead = lead;
             previous = o.pos;
         }
     }

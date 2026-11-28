@@ -102,6 +102,7 @@ namespace DrumEngine
         int64 pos = 0;
         float strengthDb = 0.0f;
         int64 cut = 0;   // where to cut before it (0 = a fixed 5 ms before)
+        int64 lead = 0;  // earliest attack of this same hit in any microphone (0 = pos)
     };
 
     /** How busy the whole kit is at each moment (high frequencies, every microphone
@@ -123,6 +124,12 @@ namespace DrumEngine
     /** Picks the cut before every hit: 2..20 ms before it, where all the microphones are
         quietest (so a hi-hat or a tom starting just before is never cut in half). */
     void chooseCuts (std::vector<Onset>& onsets, const Activity&, double sampleRate);
+
+    /** Hits on the SIGUE microphones that start a little before a guide hit (a flam, a
+        roll, a hi-hat played early) belong to it: the cut must go before them too, or
+        their attack would be split off and left behind. Sets Onset::lead. */
+    void addLeadingHits (std::vector<Onset>& onsets, const std::vector<std::vector<Onset>>& otherTracks,
+                         double sampleRate);
 
     /** Finds the hits in one microphone. Positions are relative to x[0]. */
     std::vector<Onset> detectOnsets (const float* x, int64 length, double sampleRate,
