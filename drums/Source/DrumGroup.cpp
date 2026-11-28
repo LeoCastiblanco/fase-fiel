@@ -127,7 +127,11 @@ juce::File DrumGroup::getLastExportFolder() const
 
 juce::File DrumGroup::captureFileFor (const juce::String& session, const juce::String& uid) const
 {
-    return DrumsProcessor::dataFolder().getChildFile ("Capturas").getChildFile (session).getChildFile (uid + ".wav");
+    auto f = DrumsProcessor::dataFolder().getChildFile ("Capturas").getChildFile (session).getChildFile (uid + ".wav");
+    // Songs saved before the rename keep their recordings in the old folder.
+    auto old = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Pimp My Drums")
+                   .getChildFile ("Capturas").getChildFile (session).getChildFile (uid + ".wav");
+    return (! f.existsAsFile() && old.existsAsFile()) ? old : f;
 }
 
 //==============================================================================

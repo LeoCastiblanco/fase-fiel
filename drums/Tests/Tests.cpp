@@ -756,6 +756,7 @@ namespace
             ed->getTrackList().setView ((juce::int64) (0.25 * sr + 3.6 * spq), 2.0);
             ed->refreshNow();
             ed->refreshNow();
+            check (ed->getWidth() == DrumsEditor::designW, "the window opens at its saved size (" + juce::String (ed->getWidth()) + " px wide)");
             auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
             juce::File out = juce::File::getCurrentWorkingDirectory().getChildFile (picturePath);
             out.deleteFile();

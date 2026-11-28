@@ -181,6 +181,14 @@ void DrumsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         }
     }
 
+    // Output meter (what leaves this track).
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const float mag = buffer.getMagnitude (juce::jmin (ch, numCh - 1), 0, n);
+        if (mag > outPeak[ch].load (std::memory_order_relaxed)) outPeak[ch].store (mag, std::memory_order_relaxed);
+        if (mag >= 1.0f) clipped.store (true, std::memory_order_relaxed);
+    }
+
     // 3. Phase meter feed: low-passed original and output, every 4th sample.
     if (canMeter && pos >= 0)
     {
@@ -291,7 +299,7 @@ void DrumsProcessor::timerCallback()
 //==============================================================================
 juce::File DrumsProcessor::dataFolder()
 {
-    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Pimp My Drums");
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LACH Drums");
 }
 
 void DrumsProcessor::getStateInformation (juce::MemoryBlock& dest)

@@ -1,4 +1,4 @@
-name: Build Pimp My Drums
+name: Build LACH Drums
 
 on:
   push:
@@ -65,9 +65,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p PimpMyDrums
-          cp -R "build/PimpMyDrums_artefacts/Release/VST3/Pimp My Drums.vst3" PimpMyDrums/
-          if [ -d "build/PimpMyDrums_artefacts/Release/AU/Pimp My Drums.component" ]; then
-            cp -R "build/PimpMyDrums_artefacts/Release/AU/Pimp My Drums.component" PimpMyDrums/
+          cp -R "build/PimpMyDrums_artefacts/Release/VST3/LACH Drums.vst3" PimpMyDrums/
+          if [ -d "build/PimpMyDrums_artefacts/Release/AU/LACH Drums.component" ]; then
+            cp -R "build/PimpMyDrums_artefacts/Release/AU/LACH Drums.component" PimpMyDrums/
           fi
           cp README.md PimpMyDrums/LEEME.md
           case "${{ runner.os }}" in

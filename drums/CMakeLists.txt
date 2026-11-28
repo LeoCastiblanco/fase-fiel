@@ -32,7 +32,7 @@ juce_add_plugin(PimpMyDrums
     BUNDLE_ID com.lachmusic.pimpmydrums
     PLUGIN_MANUFACTURER_CODE Leom
     PLUGIN_CODE Lpmd
-    PRODUCT_NAME "Pimp My Drums"
+    PRODUCT_NAME "LACH Drums"
     FORMATS ${PMD_FORMATS}
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
@@ -80,7 +80,7 @@ if(PMD_BUILD_TESTS)
     juce_add_console_app(PimpMyDrumsTests PRODUCT_NAME "PimpMyDrumsTests")
     target_sources(PimpMyDrumsTests PRIVATE Tests/Tests.cpp ${PMD_SOURCES})
     target_compile_definitions(PimpMyDrumsTests PRIVATE ${PMD_DEFS}
-        JucePlugin_Name="Pimp My Drums")
+        JucePlugin_Name="LACH Drums")
     target_link_libraries(PimpMyDrumsTests PRIVATE
         PimpMyDrumsAssets
         juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp

@@ -105,7 +105,10 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
     void refreshNow() { timerCallback(); }
+    /** Output meter area (design coordinates), top right. */
+    static juce::Rectangle<float> meterArea() { return { 868.0f, 62.0f, 256.0f, 40.0f }; }
     TrackList& getTrackList() { return tracks; }
     static constexpr int designW = 1180, designH = 780;
 
@@ -130,6 +133,10 @@ private:
     juce::uint32 exportShownUntil = 0;
     bool wasExporting = false;
     float scale = 1.0f;
+    float level[2] { 0.0f, 0.0f }, hold[2] { 0.0f, 0.0f };
+    int holdFrames[2] { 0, 0 };
+    bool clipShown = false;
+    void drawMeter (juce::Graphics&);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrumsEditor)
 };

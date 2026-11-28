@@ -455,7 +455,7 @@ void TrackList::drawLeft (juce::Graphics& g, juce::Rectangle<float> area)
     {
         g.setColour (Sun::labelDim);
         g.setFont (Sun::font (15.0f));
-        g.drawText (fromUtf8 ("Pon Pimp My Drums en cada pista de batería"), area, juce::Justification::centred);
+        g.drawText (fromUtf8 ("Pon LACH Drums en cada pista de batería"), area, juce::Justification::centred);
     }
 }
 
@@ -701,15 +701,15 @@ DrumsEditor::DrumsEditor (DrumsProcessor& p)
     addAndMakeVisible (feel);
 
     exportButton.onClick = [this] { group.exportWavs(); };
-    exportButton.setTooltip (fromUtf8 ("Guarda cada pista ya alineada como WAV (empiezan en el compás 1) en Música/Pimp My Drums."));
+    exportButton.setTooltip (fromUtf8 ("Guarda cada pista ya alineada como WAV (empiezan en el compás 1) en Música/LACH Drums."));
     addAndMakeVisible (exportButton);
 
     // Drag the corner to make the whole window bigger or smaller (same proportions).
     // Everything is drawn scaled; nothing extra runs while you are not resizing.
+    const float s0 = juce::jlimit (0.5f, 2.0f, proc.getEditorScale()); // before the limits touch the size
     setResizable (true, true);
     setResizeLimits (designW / 2, designH / 2, designW * 2, designH * 2);
     if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) designW / (double) designH);
-    const float s0 = juce::jlimit (0.5f, 2.0f, proc.getEditorScale());
     setSize (juce::roundToInt (designW * s0), juce::roundToInt (designH * s0));
     startTimerHz (20);
     timerCallback();
@@ -752,18 +752,50 @@ void DrumsEditor::buildBackground()
     // Header.
     Sun::drawBadge (g, { 88.0f, 76.0f }, 34.0f);
     g.setFont (Sun::wide (40.0f, 0.2f));
+    const juce::Rectangle<float> titleBox (142.0f, 40.0f, 640.0f, 46.0f);
+    float textX = titleBox.getX();
+    if (logo.isValid())
+    {
+        // The LACH logo is the brand, then the plugin's own name.
+        const float lh = 40.0f, lw = lh * (float) logo.getWidth() / (float) logo.getHeight();
+        g.drawImage (logo, juce::Rectangle<float> (textX, 42.0f, lw, lh), juce::RectanglePlacement::centred);
+        textX += lw + 18.0f;
+    }
+    else
+    {
+        g.setColour (juce::Colour (0xfffff3da));
+        g.drawText ("LACH", titleBox, juce::Justification::centredLeft);
+        textX += Sun::wide (40.0f, 0.2f).getStringWidthFloat ("LACH ");
+    }
+    const auto nameBox = titleBox.withLeft (textX);
     g.setColour (juce::Colour (0xff5a1d07));
-    g.drawText ("PIMP MY DRUMS", juce::Rectangle<float> (142.0f, 40.0f, 640.0f, 46.0f).translated (0.0f, 2.5f), juce::Justification::centredLeft);
+    g.drawText ("DRUMS", nameBox.translated (0.0f, 2.5f), juce::Justification::centredLeft);
     g.setColour (juce::Colour (0xfffff3da));
-    g.drawText ("PIMP MY DRUMS", juce::Rectangle<float> (142.0f, 40.0f, 640.0f, 46.0f), juce::Justification::centredLeft);
+    g.drawText ("DRUMS", nameBox, juce::Justification::centredLeft);
     g.setFont (Sun::wide (12.5f, 0.55f));
     g.setColour (juce::Colour (0xff2a0d03));
     g.drawText (fromUtf8 ("ALINEADOR DE BATERÍA MULTICANAL · SIEMPRE EN FASE"),
-                juce::Rectangle<float> (144.0f, 88.0f, 760.0f, 18.0f), juce::Justification::centredLeft);
-    if (logo.isValid())
+                juce::Rectangle<float> (144.0f, 88.0f, 700.0f, 18.0f), juce::Justification::centredLeft);
+    g.setFont (Sun::wide (10.0f, 0.4f));
+    g.setColour (juce::Colour (0xfffff3da));
+    g.drawText ("SALIDA", juce::Rectangle<float> (meterArea().getX() - 6.0f, meterArea().getY() - 24.0f, 120.0f, 14.0f), juce::Justification::centredLeft);
+    // Output meter frame (the bars are drawn live in paint()).
     {
-        const float lh = 62.0f, lw = lh * (float) logo.getWidth() / (float) logo.getHeight();
-        g.drawImage (logo, juce::Rectangle<float> ((float) w - 56.0f - lw, 42.0f, lw, lh), juce::RectanglePlacement::centred);
+        const auto m = meterArea();
+        g.setColour (juce::Colour (0xcc120804));
+        g.fillRoundedRectangle (m.expanded (6.0f, 5.0f), 7.0f);
+        g.setColour (juce::Colour (0xff8a5a2a));
+        g.drawRoundedRectangle (m.expanded (6.0f, 5.0f), 7.0f, 1.2f);
+        g.setFont (Sun::wide (8.5f, 0.2f));
+        g.setColour (juce::Colour (0xffd9b98a));
+        g.drawText ("L", juce::Rectangle<float> (m.getX(), m.getY() + 2.0f, 10.0f, 10.0f), juce::Justification::centred);
+        g.drawText ("R", juce::Rectangle<float> (m.getX(), m.getY() + 16.0f, 10.0f, 10.0f), juce::Justification::centred);
+        const float x0 = m.getX() + 14.0f, x1 = m.getRight() - 46.0f;
+        for (int db : { -48, -24, -12, -6, 0 })
+        {
+            const float x = x0 + (x1 - x0) * (1.0f + (float) db / 60.0f);
+            g.drawText (juce::String (db), juce::Rectangle<float> (x - 12.0f, m.getY() + 28.0f, 24.0f, 10.0f), juce::Justification::centred);
+        }
     }
 
     // Bottom panel.
@@ -797,6 +829,63 @@ void DrumsEditor::paint (juce::Graphics& g)
     g.addTransform (juce::AffineTransform::scale (scale));
     Sun::drawLcd (g, { 218.0f, 640.0f, 86.0f, 32.0f }, juce::String (juce::roundToInt (amount.getValue())) + " %", 18.0f);
     Sun::drawLcd (g, { 330.0f, 690.0f, 440.0f, 32.0f }, shownStatus, 13.5f);
+    drawMeter (g);
+}
+
+void DrumsEditor::drawMeter (juce::Graphics& g)
+{
+    const auto m = meterArea();
+    const float x0 = m.getX() + 14.0f, x1 = m.getRight() - 46.0f;
+    auto xOf = [&] (float gain)
+    {
+        const float db = juce::jlimit (-60.0f, 0.0f, juce::Decibels::gainToDecibels (gain, -60.0f));
+        return x0 + (x1 - x0) * (1.0f + db / 60.0f);
+    };
+    const float xYellow = xOf (juce::Decibels::decibelsToGain (-6.0f)), xRed = xOf (juce::Decibels::decibelsToGain (-1.0f));
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const juce::Rectangle<float> bar (x0, m.getY() + 3.0f + (float) ch * 14.0f, x1 - x0, 9.0f);
+        g.setColour (juce::Colour (0xff2a1608));
+        g.fillRoundedRectangle (bar, 2.5f);
+        const float x = xOf (level[ch]);
+        auto seg = [&] (float a, float b, juce::Colour c)
+        {
+            const float r = juce::jmin (b, x);
+            if (r > a) { g.setColour (c); g.fillRect (juce::Rectangle<float> (a, bar.getY(), r - a, bar.getHeight())); }
+        };
+        seg (x0, xYellow, juce::Colour (0xff8fd14f));
+        seg (xYellow, xRed, juce::Colour (0xffffc23a));
+        seg (xRed, x1, juce::Colour (0xffff4a2a));
+        if (hold[ch] > 0.0f)
+        {
+            const float hx = xOf (hold[ch]);
+            g.setColour (hx >= xRed ? juce::Colour (0xffff4a2a) : juce::Colour (0xfffff3da));
+            g.fillRect (juce::Rectangle<float> (hx - 1.0f, bar.getY(), 2.0f, bar.getHeight()));
+        }
+    }
+    // Clip light: red when something went over 0 dB (click it to clear).
+    const juce::Rectangle<float> clip (m.getRight() - 38.0f, m.getY() + 3.0f, 38.0f, 23.0f);
+    g.setColour (clipShown ? juce::Colour (0xffff3b1f) : juce::Colour (0xff3a1a0c));
+    g.fillRoundedRectangle (clip, 4.0f);
+    if (clipShown)
+    {
+        g.setColour (juce::Colour (0x66ff3b1f));
+        g.drawRoundedRectangle (clip.expanded (2.0f), 5.0f, 2.0f);
+    }
+    g.setFont (Sun::wide (9.0f, 0.2f));
+    g.setColour (clipShown ? juce::Colours::white : juce::Colour (0xff8a6a4a));
+    g.drawText ("CLIP", clip, juce::Justification::centred);
+}
+
+void DrumsEditor::mouseDown (const juce::MouseEvent& e)
+{
+    if (meterArea().expanded (6.0f).contains (e.position / scale))
+    {
+        proc.resetClip();
+        clipShown = false;
+        for (auto& h : hold) h = 0.0f;
+        repaint (getLocalBounds());
+    }
 }
 
 juce::String DrumsEditor::statusText() const
@@ -804,7 +893,7 @@ juce::String DrumsEditor::statusText() const
     const int n = group.size();
     const auto pistas = juce::String (n) + (n == 1 ? " PISTA" : " PISTAS");
     if (group.isExporting()) return "EXPORTANDO WAVS...";
-    if (juce::Time::getMillisecondCounter() < exportShownUntil) return fromUtf8 ("WAVS EN MÚSICA / PIMP MY DRUMS");
+    if (juce::Time::getMillisecondCounter() < exportShownUntil) return fromUtf8 ("WAVS EN MÚSICA / LACH DRUMS");
 
     switch (group.getStage())
     {
@@ -858,7 +947,19 @@ void DrumsEditor::timerCallback()
     if (s != shownStatus)
     {
         shownStatus = s;
-        repaint (330, 690, 440, 32);
+        repaint (juce::Rectangle<float> (330.0f, 690.0f, 440.0f, 32.0f).transformedBy (juce::AffineTransform::scale (scale)).getSmallestIntegerContainer().expanded (1));
     }
-    repaint (218, 640, 86, 32);
+    repaint (juce::Rectangle<float> (218.0f, 640.0f, 86.0f, 32.0f).transformedBy (juce::AffineTransform::scale (scale)).getSmallestIntegerContainer().expanded (1));
+
+    // Output meter: fast up, smooth fall, 1.5 s peak hold.
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const float p = proc.takePeak (ch);
+        level[ch] = juce::jmax (p, level[ch] * 0.80f);
+        if (level[ch] < 1.0e-4f) level[ch] = 0.0f;
+        if (p >= hold[ch]) { hold[ch] = p; holdFrames[ch] = 30; }
+        else if (--holdFrames[ch] <= 0) hold[ch] = level[ch];
+    }
+    clipShown = proc.hasClipped();
+    repaint (meterArea().expanded (8.0f).transformedBy (juce::AffineTransform::scale (scale)).getSmallestIntegerContainer());
 }

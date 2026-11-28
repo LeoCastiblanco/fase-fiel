@@ -1,4 +1,6 @@
-# Pimp My Drums · Alineador de batería multicanal
+# LACH Drums · Alineador de batería multicanal
+
+(Antes se llamaba Pimp My Drums. Las canciones guardadas con el nombre viejo abren igual.)
 
 Plugin (VST3 y AU) que **pega la batería a la grilla en todas las pistas a la vez** (bombo, caja, toms, overheads, room... 15 o más) **sin desfasar los micrófonos**: le das **ALINEAR** y listo.
 
@@ -20,12 +22,12 @@ Cómo se mueve cada golpe:
 
 Ableton no deja que un plugin edite los clips, así que el plugin **graba lo que suena** y lo vuelve a tocar ya alineado. Tus clips originales nunca se tocan: apaga el plugin en Ableton y oyes el original.
 
-1. Pon **Pimp My Drums** en **cada pista de batería**. Las copias se conectan solas entre ellas (no hay que rutear nada).
+1. Pon **LACH Drums** en **cada pista de batería**. Las copias se conectan solas entre ellas (no hay que rutear nada).
 2. En las pistas que marcan los golpes (normalmente **bombo** y **caja**) elige **GUÍA**. Las demás quedan en **SIGUE**. La primera copia que pones ya arranca en GUÍA.
 3. Dale **PLAY** a la parte que quieres editar (puede ser la canción entera, hasta 10 minutos). Todas las copias graban a la vez.
 4. Dale **ALINEAR** en cualquiera de las copias: se alinean **todas** juntas.
 5. Dale **PLAY** otra vez: cada pista suena pegada a la grilla.
-6. (Opcional) **EXPORTAR WAVS**: guarda cada pista alineada en `Música/Pimp My Drums`. Empiezan en el compás 1: arrástralas a tus pistas.
+6. (Opcional) **EXPORTAR WAVS**: guarda cada pista alineada en `Música/LACH Drums`. Empiezan en el compás 1: arrástralas a tus pistas.
 
 **La pantalla:**
 - **Izquierda:** todas las pistas que tienen el plugin, desde cualquier copia que abras. Ves la onda **original** (marrón) y la **alineada** (ámbar), las **líneas punteadas son los cortes, iguales en todas las pistas**, y la grilla. Clic en **GUÍA/SIGUE** para cambiar el modo de esa pista. Doble clic en el nombre para renombrarla. Rueda: más pistas (scroll). Cmd + rueda o pellizcar: zoom. Arrastra la onda para moverte, doble clic para volver a seguir la canción.
@@ -38,6 +40,7 @@ Ableton no deja que un plugin edite los clips, así que el plugin **graba lo que
 | **ALINEAR** | Busca los golpes en las pistas GUÍA y alinea toda la batería. Vuelve a dárselo si cambias algo en las pistas. |
 | **CUÁNTO** | 100 %: pegado a la grilla. Menos: se acerca a la grilla pero conserva parte del groove. Se aplica al momento. |
 | **ESTA PISTA: GUÍA / SIGUE** | GUÍA dice dónde están los golpes. SIGUE se mueve igual que las GUÍA. |
+| **SALIDA** (arriba a la derecha) | Medidor de lo que sale de esta pista: verde normal, amarillo cerca del tope, rojo arriba de -1 dB. La luz **CLIP** se prende si algo pasó de 0 dB; haz clic en el medidor para apagarla. |
 | **Tamaño de la ventana** | Arrastra la esquina de abajo a la derecha: todo crece o se achica igual (de 50 % a 200 %). Cada pista recuerda su tamaño con la canción. |
 | **GRILLA** | Figura: negras (1/4), corcheas (1/8), semicorcheas (1/16) o fusas (1/32). |
 | **RECTO / TRESILLO / AUTO** | **RECTO**: grilla normal. **TRESILLO**: 3 golpes en el tiempo de 2 (tresillo de negra, de corchea o de semicorchea, según la figura elegida). **AUTO**: decide tiempo por tiempo si lo tocaste recto o en tresillo, ideal para música latina que mezcla los dos. En la pantalla, los tiempos en tresillo se ven teñidos y con un pequeño "3". |
@@ -45,7 +48,7 @@ Ableton no deja que un plugin edite los clips, así que el plugin **graba lo que
 
 **Consejos**
 - Tempo fijo (esta versión no sigue cambios de tempo).
-- La edición se guarda con tu proyecto: al abrirlo de nuevo, el plugin la recupera solo (las grabaciones quedan en `Música/Pimp My Drums/Capturas`).
+- La edición se guarda con tu proyecto: al abrirlo de nuevo, el plugin la recupera solo (las grabaciones quedan en `Música/LACH Drums/Capturas`).
 - Si cambias los clips después de alinear, dale PLAY de nuevo a esa parte y otra vez ALINEAR.
 
 ## Descargar e instalar (Mac)
@@ -54,14 +57,14 @@ Descarga directa (siempre la última versión):
 **https://github.com/LeoCastiblanco/fase-fiel/releases/download/drums-descarga/PimpMyDrums-macOS.zip**
 
 1. Abre el zip.
-2. Copia `Pimp My Drums.vst3` a `/Library/Audio/Plug-Ins/VST3/` (y si quieres `Pimp My Drums.component` a `/Library/Audio/Plug-Ins/Components/`).
+2. Copia `LACH Drums.vst3` a `/Library/Audio/Plug-Ins/VST3/` (y si quieres `LACH Drums.component` a `/Library/Audio/Plug-Ins/Components/`).
 3. Abre la **Terminal** y pega esto (te pide tu contraseña de la Mac; al escribirla no se ve nada, es normal):
    ```
-   sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Pimp My Drums.vst3" "/Library/Audio/Plug-Ins/Components/Pimp My Drums.component"
+   sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/LACH Drums.vst3" "/Library/Audio/Plug-Ins/Components/LACH Drums.component"
    ```
-4. En Ableton: **Settings → Plug-Ins → Rescan**. Aparece en **Plug-Ins → LEO → Pimp My Drums**.
+4. En Ableton: **Settings → Plug-Ins → Rescan**. Aparece en **Plug-Ins → LEO → LACH Drums**.
 
-**Windows:** copia `Pimp My Drums.vst3` a `C:\Program Files\Common Files\VST3\`.
+**Windows:** copia `LACH Drums.vst3` a `C:\Program Files\Common Files\VST3\`.
 
 ## Compilar (opcional)
 

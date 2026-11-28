@@ -46,6 +46,10 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     /** Window size chosen by dragging the corner (1 = normal), saved with the song. */
     float getEditorScale() const { return editorScale.load(); }
+    /** Output meter: loudest sample since the last call (per channel), and whether anything clipped. */
+    float takePeak (int ch) { return outPeak[ch & 1].exchange (0.0f); }
+    bool hasClipped() const { return clipped.load(); }
+    void resetClip() { clipped = false; }
     void setEditorScale (float s) { editorScale = s; }
     void setStateInformation (const void*, int) override;
     void updateTrackProperties (const TrackProperties&) override;
@@ -119,6 +123,8 @@ private:
 
     juce::String uid, hostName, customName;
     std::atomic<float> editorScale { 1.0f };
+    std::atomic<float> outPeak[2] { {0.0f}, {0.0f} };
+    std::atomic<bool> clipped { false };
     juce::Colour hostColour;
     mutable juce::SpinLock nameLock;
     int trackNumber = 0;
