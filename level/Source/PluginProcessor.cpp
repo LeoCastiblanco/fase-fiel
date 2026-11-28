@@ -85,9 +85,24 @@ LevelEngine::Settings LevelProcessor::currentSettings() const
 }
 
 //==============================================================================
-void LevelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void LevelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    process (buffer, midi);
+
+    // Output meter (after the leveling): what leaves the plugin.
+    const int n = buffer.getNumSamples();
+    const int numCh = juce::jmin (2, getTotalNumOutputChannels());
+    for (int c = 0; c < 2; ++c)
+    {
+        const float p = peakOf (buffer.getReadPointer (juce::jmin (c, numCh - 1)), n);
+        outMeter[c] = juce::jmax (p, outMeter[c].load() * 0.88f);
+        if (p > 1.0f) clipped = true;
+    }
+}
+
+void LevelProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
     const int n = buffer.getNumSamples();
     const int numIn = getTotalNumInputChannels(), numOut = getTotalNumOutputChannels();
     for (int c = numIn; c < numOut; ++c) buffer.clear (c, 0, n);

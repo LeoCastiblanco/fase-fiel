@@ -63,6 +63,10 @@ public:
     juce::int64 getCaptureLength() const noexcept { return captureLength.load(); }
     double getCaptureRate() const noexcept { return captureRate; }
     float getInputLevel() const noexcept { return inMeter.load(); }
+    /** Output peak per side (linear, decays), and whether it went over 0 dBFS (stays lit until reset). */
+    float getOutputLevel (int channel) const noexcept { return outMeter[juce::jlimit (0, 1, channel)].load(); }
+    bool hasClipped() const noexcept { return clipped.load(); }
+    void resetClip() noexcept { clipped = false; }
     /** Current volume change being applied (dB), for the meter. */
     float getCurrentGainDb() const noexcept { return currentGainDb.load(); }
 
@@ -95,6 +99,7 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void process (juce::AudioBuffer<float>&, juce::MidiBuffer&);
     void timerCallback() override;
     void cancelBackgroundWork();
     void launchAnalysis();
@@ -119,6 +124,8 @@ private:
     std::atomic<Stage> stage { Stage::empty };
     std::atomic<bool> hostPlaying { false };
     std::atomic<float> inMeter { 0.0f }, currentGainDb { 0.0f };
+    std::atomic<float> outMeter[2] { { 0.0f }, { 0.0f } };
+    std::atomic<bool> clipped { false };
     std::atomic<double> progress { 0.0 };
     double currentRate = 44100.0, captureRate = 0.0;
     juce::int64 freeRunningPos = 0;

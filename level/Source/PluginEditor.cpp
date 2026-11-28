@@ -19,6 +19,9 @@ namespace
     }
 
     constexpr float curveRangeDb = 24.0f;
+    // The name on the header (white + amber).
+    const char* const productFirst = "PIMP MY";
+    const char* const productSecond = "LEVEL";
 }
 
 //==============================================================================
@@ -532,8 +535,95 @@ void DragTile::mouseUp (const juce::MouseEvent&)
 }
 
 //==============================================================================
+OutputMeter::OutputMeter (LevelProcessor& p) : proc (p)
+{
+    setTooltip (juce::String::fromUTF8 ("Salida del plugin. Verde: bien. Amarillo: cerca del tope. Rojo: se pasa de 0 dB. "
+                                        "La luz CLIP queda encendida si se pasó; haz clic para apagarla."));
+}
+
+bool OutputMeter::update()
+{
+    bool changed = false;
+    for (int c = 0; c < 2; ++c)
+    {
+        const float v = std::round (peakHeight (proc.getOutputLevel (c)) * 200.0f) / 200.0f;
+        if (v >= hold[c]) { hold[c] = v; holdTicks[c] = 45; }
+        else if (--holdTicks[c] <= 0) hold[c] = juce::jmax (v, hold[c] - 0.02f);
+        if (! juce::approximatelyEqual (v, shown[c]) || holdTicks[c] <= 0) { shown[c] = v; changed = true; }
+    }
+    if (proc.hasClipped() != shownClip) { shownClip = proc.hasClipped(); changed = true; }
+    return changed;
+}
+
+void OutputMeter::mouseDown (const juce::MouseEvent&)
+{
+    proc.resetClip();
+    update();
+    repaint();
+}
+
+void OutputMeter::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    auto clip = r.removeFromRight (40.0f).reduced (4.0f, 6.0f);
+    r.removeFromRight (6.0f);
+    auto label = r.removeFromLeft (14.0f);
+    auto scale = r.removeFromBottom (12.0f);
+    const float barH = (r.getHeight() - 4.0f) / 2.0f;
+
+    // Scale: -48 ... 0 dB on the 60 dB peak scale used everywhere in the plugin.
+    auto xOf = [&] (float db) { return r.getX() + r.getWidth() * juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f); };
+    const float yellowAt = xOf (-6.0f), redAt = xOf (0.0f);
+    for (int c = 0; c < 2; ++c)
+    {
+        auto bar = juce::Rectangle<float> (r.getX(), r.getY() + c * (barH + 4.0f), r.getWidth(), barH);
+        g.setColour (juce::Colours::black.withAlpha (0.7f));
+        g.fillRoundedRectangle (bar, 2.0f);
+        const float x = r.getX() + r.getWidth() * juce::jmax (0.0f, shown[c]);
+        auto lit = bar.withRight (x);
+        auto seg = [&] (float from, float to, juce::Colour col)
+        {
+            auto part = lit.withLeft (juce::jmax (lit.getX(), from)).withRight (juce::jmin (lit.getRight(), to));
+            if (part.getWidth() > 0.0f) { g.setColour (col); g.fillRect (part); }
+        };
+        seg (bar.getX(), yellowAt, juce::Colour (0xff3ddc6a));
+        seg (yellowAt, redAt, juce::Colour (0xffffd23f));
+        seg (redAt, bar.getRight(), rec);
+        // Peak hold.
+        const float hx = r.getX() + r.getWidth() * hold[c];
+        if (hold[c] > 0.01f)
+        {
+            g.setColour (hx >= redAt ? rec : cream.withAlpha (0.85f));
+            g.fillRect (juce::jmin (hx, bar.getRight() - 2.0f), bar.getY(), 2.0f, bar.getHeight());
+        }
+        g.setFont (mono (9.0f));
+        g.setColour (textDim);
+        g.drawText (c == 0 ? "L" : "R", label.withY (bar.getY()).withHeight (bar.getHeight()), juce::Justification::centredLeft, false);
+    }
+    g.setFont (mono (8.5f));
+    for (int db : { -48, -24, -12, -6, 0 })
+    {
+        const float x = xOf ((float) db);
+        g.setColour (textDim.withAlpha (0.8f));
+        g.fillRect (x - 0.5f, scale.getY(), 1.0f, 3.0f);
+        g.drawText (juce::String (db), juce::Rectangle<float> (x - 14.0f, scale.getY() + 2.0f, 28.0f, 10.0f), juce::Justification::centred, false);
+    }
+    // CLIP light.
+    g.setColour (shownClip ? rec : juce::Colour (0xff2a1514));
+    g.fillRoundedRectangle (clip, 3.0f);
+    if (shownClip)
+    {
+        g.setColour (rec.withAlpha (0.35f));
+        g.drawRoundedRectangle (clip.expanded (2.0f), 4.0f, 2.0f);
+    }
+    g.setFont (wide (9.0f, 0.1f));
+    g.setColour (shownClip ? juce::Colours::white : textDim.withAlpha (0.6f));
+    g.drawText ("CLIP", clip, juce::Justification::centred, false);
+}
+
+//==============================================================================
 LevelPanel::LevelPanel (LevelProcessor& p)
-    : proc (p), screen (p), dragTile (p),
+    : proc (p), screen (p), dragTile (p), meter (p),
       amount (p.apvts, "amount", juce::String::fromUTF8 ("CUÁNTO"),
               juce::String::fromUTF8 ("Qué tan parejo queda. 100 %: todo al mismo volumen. 60-80 %: más parejo pero conserva algo de tu dinámica. 0 %: sin cambios."),
               amber),
@@ -561,7 +651,7 @@ LevelPanel::LevelPanel (LevelProcessor& p)
     listenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "listen", listen);
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &screen, &dragTile, &captureButton, &clearButton, &listen, &amount, &level, &breath })
+             &screen, &dragTile, &meter, &captureButton, &clearButton, &listen, &amount, &level, &breath })
         addAndMakeVisible (c);
     setSize (LevelEditor::baseWidth, LevelEditor::baseHeight);
     startTimerHz (30);
@@ -587,6 +677,7 @@ void LevelPanel::timerCallback()
 {
     screen.update();
     dragTile.update();
+    if (meter.update()) meter.repaint();
     const auto st = proc.getStage();
     const bool recording = st == Stage::armed || st == Stage::capturing;
     captureButton.setButtonText (recording ? "DETENER" : "CAPTURAR");
@@ -609,6 +700,7 @@ void LevelPanel::timerCallback()
 void LevelPanel::resized()
 {
     screen.setBounds (24, 78, 892, 300);
+    meter.setBounds (626, 20, 290, 44);
     captureButton.setBounds (42, 430, 200, 46);
     clearButton.setBounds (42, 484, 200, 30);
     amount.setBounds (292, 424, 124, 120);
@@ -631,26 +723,29 @@ void LevelPanel::paint (juce::Graphics& g)
     }
     drawScrews (g, b);
 
-    // Header.
-    g.setFont (wide (26.0f, 0.12f));
-    g.setColour (cream);
-    {
-        const auto f = g.getCurrentFont();
-        const float w1 = juce::GlyphArrangement::getStringWidth (f, "PIMP MY ");
-        const float w2 = juce::GlyphArrangement::getStringWidth (f, "LEVEL");
-        g.drawText ("PIMP MY", juce::Rectangle<float> (30.0f, 18.0f, w1 + 4.0f, 40.0f), juce::Justification::centredLeft, false);
-        g.setColour (amber);
-        g.drawText ("LEVEL", juce::Rectangle<float> (30.0f + w1, 18.0f, w2 + 8.0f, 40.0f), juce::Justification::centredLeft, false);
-        g.setFont (font (12.5f));
-        g.setColour (textDim);
-        g.drawText ("nivelador natural de voz", juce::Rectangle<float> (30.0f + w1 + w2 + 22.0f, 22.0f, 220.0f, 34.0f), juce::Justification::centredLeft, false);
-    }
+    // Header: the LACH logo on the left with the plugin's name; the output meter sits on the right.
+    float x = 30.0f;
     if (brandLogo.isValid())
     {
-        const float h = 34.0f, w = h * (float) brandLogo.getWidth() / (float) juce::jmax (1, brandLogo.getHeight());
-        g.setOpacity (0.9f);
-        g.drawImage (brandLogo, juce::Rectangle<float> (b.getRight() - 30.0f - w, 21.0f, w, h), juce::RectanglePlacement::centred);
-        g.setOpacity (1.0f);
+        const float h = 26.0f, w = h * (float) brandLogo.getWidth() / (float) juce::jmax (1, brandLogo.getHeight());
+        g.drawImage (brandLogo, juce::Rectangle<float> (x, 25.0f, w, h), juce::RectanglePlacement::centred);
+        x += w + 16.0f;
+        g.setColour (edge.brighter (0.2f));
+        g.fillRect (x - 8.0f, 24.0f, 1.0f, 28.0f);
+    }
+    {
+        g.setFont (wide (24.0f, 0.12f));
+        const auto f = g.getCurrentFont();
+        const juce::String first = productFirst, second = productSecond;
+        const float w1 = first.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (f, first + " ");
+        const float w2 = juce::GlyphArrangement::getStringWidth (f, second);
+        g.setColour (cream);
+        g.drawText (first, juce::Rectangle<float> (x, 18.0f, w1 + 4.0f, 40.0f), juce::Justification::centredLeft, false);
+        g.setColour (amber);
+        g.drawText (second, juce::Rectangle<float> (x + w1, 18.0f, w2 + 8.0f, 40.0f), juce::Justification::centredLeft, false);
+        g.setFont (font (12.0f));
+        g.setColour (textDim);
+        g.drawText ("nivelador natural de voz", juce::Rectangle<float> (x + w1 + w2 + 18.0f, 22.0f, 200.0f, 34.0f), juce::Justification::centredLeft, false);
     }
 
     // Panels.

@@ -79,6 +79,24 @@ private:
 };
 
 //==============================================================================
+/** Output meter (top right, same in every LACH plugin): green, yellow near the top, red
+    when it goes over 0 dBFS. The CLIP light stays on until you click it. */
+class OutputMeter : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit OutputMeter (LevelProcessor&);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    bool update(); // true if it needs a repaint
+
+private:
+    LevelProcessor& proc;
+    float shown[2] { -1.0f, -1.0f }, hold[2] { 0.0f, 0.0f };
+    int holdTicks[2] { 0, 0 };
+    bool shownClip = false;
+};
+
+//==============================================================================
 /** Everything, laid out at the base size; the editor scales this as a whole. */
 class LevelPanel : public juce::Component, private juce::Timer
 {
@@ -97,6 +115,7 @@ private:
     juce::Image brandLogo;
     LevelScreen screen;
     DragTile dragTile;
+    OutputMeter meter;
     juce::TextButton captureButton { "CAPTURAR" }, clearButton { "BORRAR" };
     juce::ToggleButton listen { "ESCUCHAR NIVELADA" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt;
