@@ -2,7 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
-#include "RackLookAndFeel.h"
+#include "NeonLookAndFeel.h"
 
 //==============================================================================
 /** A labelled knob attached to a parameter. */
@@ -70,7 +70,7 @@ private:
     void timerCallback() override;
     juce::String statusText() const;
 
-    RackLookAndFeel lnf;
+    NeonLookAndFeel lnf;
     juce::Image brandLogo;
     VoxSyncProcessor& proc;
     VoxScreen screen;

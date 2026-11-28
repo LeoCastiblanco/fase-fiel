@@ -45,7 +45,7 @@ set(VOXSYNC_SOURCES
     Source/AlignEngine.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/RackLookAndFeel.cpp)
+    Source/NeonLookAndFeel.cpp)
 
 target_sources(VoxSync PRIVATE ${VOXSYNC_SOURCES})
 

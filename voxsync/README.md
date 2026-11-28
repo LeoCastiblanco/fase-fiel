@@ -17,17 +17,17 @@ Ableton todavía no tiene ARA, así que el plugin no puede "ver" los clips. Por 
 
 1. Pon **LACH VoxSync** en la pista de la **voz doblada** (la que quieres corregir).
 2. En el plugin, abre la sección **Sidechain** (el triángulo/flecha en la barra del dispositivo) y en **Audio From** elige la pista de la **voz guía**.
-   - El LED verde **GUÍA** se enciende cuando llega la guía. El LED morado **TU VOZ** cuando llega el doble.
+   - El medidor **GUÍA** se mueve cuando llega la guía y el medidor **TU VOZ** cuando llega el doble.
 3. Pulsa **CAPTURAR** (el LED rojo parpadea).
 4. Pon el cursor al inicio de la sección y dale **PLAY**. Deja que suene toda la parte que quieres alinear.
 5. Dale **STOP**. La pantalla muestra **ALINEANDO...** unos segundos.
 6. Dale **PLAY** otra vez: ya escuchas el doble alineado.
 
-En la pantalla, arriba ves la **guía en verde** con la **voz alineada en rosa** encima (deben coincidir) y abajo tu **voz original en morado**.
+En la pantalla, arriba ves la **guía en azul** con la **voz alineada en celeste brillante** encima (deben coincidir) y abajo tu **voz original en violeta**.
 
 ### Para dejarla como audio
 
-- **Arrastra** el recuadro rosa **ARRASTRA LA VOZ** a una pista de audio nueva y suéltalo en el **compás 1**: es un WAV con la voz ya alineada, en su sitio. (Si haces clic en el recuadro, te muestra el archivo en Finder.)
+- **Arrastra** el recuadro **ARRASTRA LA VOZ** a una pista de audio nueva y suéltalo en el **compás 1**: es un WAV con la voz ya alineada, en su sitio. (Si haces clic en el recuadro, te muestra el archivo en Finder.)
 - O usa **Freeze → Flatten** en la pista.
 
 Los archivos quedan en la carpeta **Música → LACH VoxSync**.
