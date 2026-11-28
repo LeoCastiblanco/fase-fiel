@@ -1,0 +1,391 @@
+// Test program for LACH VoxSync.
+//  1. Engine: a "double" sung with words early/late and longer/shorter is aligned to the
+//     guide; every syllable must land on the guide (measured on the loudness envelope).
+//  2. Engine: aligning a take to itself changes nothing.
+//  3. Plugin: simulated host — capture with the transport, stop, wait, play back.
+//  4. Renders a picture of the interface (optional argument: output PNG path).
+
+#include <juce_audio_utils/juce_audio_utils.h>
+#include "../Source/AlignEngine.h"
+#include "../Source/PluginProcessor.h"
+#include "../Source/PluginEditor.h"
+
+namespace
+{
+    int failures = 0;
+
+    void check (bool ok, const juce::String& what)
+    {
+        std::cout << (ok ? "  [OK]   " : "  [FAIL] ") << what << std::endl;
+        if (! ok) ++failures;
+    }
+
+    struct Syllable { double start, length, pitch; int vowel; float gain; };
+
+    // Formants (Hz) of a few vowels: a, e, i, o, u.
+    const double formants[5][3] = { { 800, 1200, 2500 }, { 450, 1900, 2600 }, { 300, 2300, 3000 },
+                                    { 500, 850, 2500 }, { 330, 800, 2300 } };
+
+    /** A sung syllable: a short noisy consonant then a vowel with vibrato and formants. */
+    void addSyllable (std::vector<float>& out, double sr, const Syllable& s, juce::Random& rng, float brightness)
+    {
+        const int start = (int) (s.start * sr), len = (int) (s.length * sr);
+        const int consonant = (int) (0.025 * sr);
+        double phase = 0.0;
+        float noiseLp = 0.0f;
+        for (int n = 0; n < len + (int) (0.06 * sr); ++n)
+        {
+            const int k = start + n;
+            if (k < 0 || k >= (int) out.size()) continue;
+            const double t = n / sr;
+
+            float env;
+            if (n < consonant) env = 0.6f;
+            else if (n < consonant + (int) (0.015 * sr)) env = (float) (n - consonant) / (float) (0.015 * sr);
+            else if (n < len) env = 1.0f;
+            else env = std::exp (-(float) (n - len) / (float) (0.012 * sr));
+
+            float v = 0.0f;
+            if (n < consonant)
+            {
+                const float w = rng.nextFloat() * 2.0f - 1.0f;
+                v = 0.5f * (w - noiseLp);   // bright "s/t" burst
+                noiseLp += 0.3f * (w - noiseLp);
+            }
+            if (n >= consonant)
+            {
+                const double f0 = s.pitch * (1.0 + 0.012 * std::sin (juce::MathConstants<double>::twoPi * 5.5 * t));
+                phase += juce::MathConstants<double>::twoPi * f0 / sr;
+                for (int h = 1; h <= 30; ++h)
+                {
+                    const double fh = f0 * h;
+                    if (fh > sr * 0.45) break;
+                    double a = 1.0 / h;
+                    for (int f = 0; f < 3; ++f)
+                    {
+                        const double bw = 90.0 + 40.0 * f;
+                        const double d = (fh - formants[s.vowel][f]) / bw;
+                        a *= 1.0 + (f == 0 ? 6.0 : 3.0 * brightness) / (1.0 + d * d);
+                    }
+                    v += (float) (0.03 * a * std::sin (phase * h));
+                }
+            }
+            out[(size_t) k] += s.gain * env * v;
+        }
+    }
+
+    std::vector<float> sing (const std::vector<Syllable>& syl, double sr, int length, uint64_t seed, float brightness)
+    {
+        std::vector<float> out ((size_t) length, 0.0f);
+        juce::Random rng ((juce::int64) seed);
+        for (auto& s : syl) addSyllable (out, sr, s, rng, brightness);
+        for (auto& v : out) v += 0.0005f * (rng.nextFloat() * 2.0f - 1.0f); // room noise
+        return out;
+    }
+
+    /** Loudness envelope in dB, one value per millisecond. */
+    std::vector<float> envelope (const std::vector<float>& x, double sr)
+    {
+        const int win = (int) (0.005 * sr);
+        std::vector<float> e ((size_t) ((double) x.size() / sr * 1000.0));
+        double acc = 0.0;
+        size_t next = 0;
+        for (size_t i = 0; i < x.size() && next < e.size(); ++i)
+        {
+            acc += (double) x[i] * x[i];
+            if (i >= (size_t) win) acc -= (double) x[i - (size_t) win] * x[i - (size_t) win];
+            while (next < e.size() && (double) i >= (double) next * sr / 1000.0)
+                e[next++] = juce::Decibels::gainToDecibels ((float) std::sqrt (juce::jmax (0.0, acc) / win), -60.0f);
+        }
+        return e;
+    }
+
+    /** For every guide syllable: the time (ms) where the take's syllable starts, relative to the guide. */
+    std::vector<double> onsetErrors (const std::vector<float>& take, const std::vector<Syllable>& guide, double sr, bool ends = false)
+    {
+        const auto e = envelope (take, sr);
+        const float thr = *std::max_element (e.begin(), e.end()) - 24.0f;
+        std::vector<double> errs;
+        for (auto& s : guide)
+        {
+            const int g = (int) std::lround ((ends ? s.start + s.length + 0.02 : s.start) * 1000.0);
+            // The take's syllable start nearest to the guide's: where its level rises through thr.
+            int best = 999;
+            for (int t = juce::jmax (1, g - 110); t < juce::jmin ((int) e.size(), g + 110); ++t)
+                if ((ends ? (e[(size_t) t - 1] > thr && e[(size_t) t] <= thr) : (e[(size_t) t - 1] <= thr && e[(size_t) t] > thr))
+                    && std::abs (t - g) < std::abs (best))
+                    best = t - g;
+            errs.push_back ((double) best);
+        }
+        return errs;
+    }
+
+    void stats (const std::vector<double>& errs, double& meanAbs, double& maxAbs)
+    {
+        meanAbs = 0.0; maxAbs = 0.0;
+        for (auto e : errs) { meanAbs += std::abs (e); maxAbs = juce::jmax (maxAbs, std::abs (e)); }
+        meanAbs /= juce::jmax ((size_t) 1, errs.size());
+    }
+
+    struct Takes { std::vector<Syllable> guide, dub; int length; };
+
+    Takes makeTakes (double sr, uint64_t seed)
+    {
+        Takes t;
+        juce::Random rng ((juce::int64) seed);
+        double pos = 0.4;
+        while (pos < 13.0)
+        {
+            const double len = 0.12 + 0.28 * rng.nextDouble();
+            Syllable g { pos, len, 170.0 + 120.0 * rng.nextDouble(), rng.nextInt (5), 0.8f };
+            t.guide.push_back (g);
+            pos += len + 0.05 + (rng.nextFloat() < 0.25f ? 0.35 : 0.08) * rng.nextDouble();
+        }
+        // The double: each syllable up to 60 ms early or late, 15 % longer/shorter, quieter, other voice.
+        double prevEnd = 0.0;
+        for (auto& g : t.guide)
+        {
+            Syllable d = g;
+            d.start = juce::jmax (prevEnd + 0.02, g.start + (rng.nextDouble() * 2.0 - 1.0) * 0.06);
+            d.length = g.length * (0.85 + 0.3 * rng.nextDouble());
+            d.pitch *= 1.0 + 0.01 * (rng.nextDouble() * 2.0 - 1.0);
+            d.gain = 0.5f;
+            t.dub.push_back (d);
+            prevEnd = d.start + d.length + 0.03;
+        }
+        t.length = (int) (14.0 * sr);
+        return t;
+    }
+
+    void testEngine (double sr)
+    {
+        std::cout << "Engine at " << sr << " Hz" << std::endl;
+        const auto t = makeTakes (sr, 2024);
+        const auto guide = sing (t.guide, sr, t.length, 1, 1.0f);
+        const auto dub = sing (t.dub, sr, t.length, 2, 0.6f);
+
+        double beforeMean, beforeMax, afterMean, afterMax;
+        stats (onsetErrors (dub, t.guide, sr), beforeMean, beforeMax);
+
+        const auto startTime = juce::Time::getMillisecondCounterHiRes();
+        AlignEngine::Settings s;
+        s.strength = 1.0f; s.flexibility = 0.6f;
+        const auto aligned = AlignEngine::align (guide.data(), t.length, dub.data(), t.length, sr, s);
+        const auto ms = juce::Time::getMillisecondCounterHiRes() - startTime;
+
+        check ((int) aligned.size() == t.length, "aligned take has the guide's length");
+        stats (onsetErrors (aligned, t.guide, sr), afterMean, afterMax);
+        std::cout << "         syllable start vs guide: before " << beforeMean << " ms avg / " << beforeMax
+                  << " ms max  ->  after " << afterMean << " ms avg / " << afterMax << " ms max"
+                  << "   (" << (int) ms << " ms to align 14 s)" << std::endl;
+        check (beforeMean > 20.0, "the double starts out of time");
+        check (afterMean < 5.0, "after aligning, syllables start within 5 ms of the guide on average");
+        check (afterMax < 25.0, "after aligning, no syllable is more than 25 ms off");
+        {
+            const auto eg = onsetErrors (guide, t.guide, sr, true), ea = onsetErrors (aligned, t.guide, sr, true), eb = onsetErrors (dub, t.guide, sr, true);
+            double em = 0.0, bm = 0.0;
+            for (size_t i = 0; i < ea.size(); ++i) { em += std::abs (ea[i] - eg[i]); bm += std::abs (eb[i] - eg[i]); }
+            em /= (double) ea.size(); bm /= (double) ea.size();
+            std::cout << "         syllable ends vs guide: before " << bm << " ms avg -> after " << em << " ms avg" << std::endl;
+            check (em < 10.0, "syllable ends follow the guide too (longer/shorter notes)");
+        }
+
+        // FUERZA 0 % leaves the take as it was.
+        s.strength = 0.0f;
+        const auto untouched = AlignEngine::align (guide.data(), t.length, dub.data(), t.length, sr, s);
+        double m0, x0;
+        stats (onsetErrors (untouched, t.guide, sr), m0, x0);
+        check (std::abs (m0 - beforeMean) < 3.0, "FUERZA 0 % keeps the original timing");
+
+        // Rendering with "no change" gives back the same audio.
+        {
+            const int hop = AlignEngine::hopFor (sr);
+            std::vector<double> idMap ((size_t) (t.length / hop + 1));
+            for (size_t i = 0; i < idMap.size(); ++i) idMap[i] = (double) i * hop;
+            const auto y = AlignEngine::render (guide.data(), t.length, idMap, hop, t.length, sr);
+            double n2 = 0.0, d2 = 0.0;
+            for (int i = 0; i < t.length; ++i) { const double d = y[(size_t) i] - guide[(size_t) i]; n2 += d * d; d2 += (double) guide[(size_t) i] * guide[(size_t) i]; }
+            std::cout << "         identity render difference: " << 10.0 * std::log10 (n2 / d2 + 1.0e-12) << " dB" << std::endl;
+            check (n2 / d2 < 1.0e-4, "the time-stretcher is transparent when nothing moves");
+
+            const auto p = AlignEngine::findPath (guide.data(), t.length, guide.data(), t.length, sr, 0.75);
+            double dev = 0.0;
+            for (size_t i = 0; i < p.dubStepForGuideStep.size(); ++i) dev = juce::jmax (dev, (double) std::abs (p.dubStepForGuideStep[i] - (float) i));
+            std::cout << "         self path largest deviation: " << dev << " steps" << std::endl;
+            check (dev < 0.5, "a take compared with itself is found to be already in time");
+        }
+
+        // The same take aligned to itself is (almost) unchanged.
+        s.strength = 1.0f;
+        const auto self = AlignEngine::align (guide.data(), t.length, guide.data(), t.length, sr, s);
+        double num = 0.0, den = 0.0;
+        for (int i = 0; i < t.length; ++i)
+        {
+            const double d = self[(size_t) i] - guide[(size_t) i];
+            num += d * d; den += (double) guide[(size_t) i] * guide[(size_t) i];
+        }
+        const double errDb = 10.0 * std::log10 (num / den + 1.0e-12);
+        std::cout << "         self-alignment difference: " << errDb << " dB" << std::endl;
+        check (errDb < -25.0, "aligning a take to itself leaves it unchanged");
+
+        // Pitch is preserved: compare zero crossings of a sustained vowel.
+        int zcG = 0, zcA = 0;
+        for (auto& g : t.guide)
+        {
+            const int a = (int) ((g.start + 0.05) * sr), b = (int) ((g.start + g.length - 0.02) * sr);
+            for (int i = a + 1; i < b; ++i)
+            {
+                zcG += (guide[(size_t) i - 1] < 0.0f) != (guide[(size_t) i] < 0.0f);
+                zcA += (aligned[(size_t) i - 1] < 0.0f) != (aligned[(size_t) i] < 0.0f);
+            }
+        }
+        const double ratio = (double) zcA / juce::jmax (1, zcG);
+        std::cout << "         pitch ratio aligned/guide: " << ratio << std::endl;
+        check (std::abs (ratio - 1.0) < 0.06, "pitch is not changed by the alignment");
+    }
+
+    /** Runs the plugin like a host: the dub on the main input, the guide on the sidechain. */
+    void testPlugin (const juce::String& screenshot)
+    {
+        std::cout << "Plugin (simulated host)" << std::endl;
+        const double sr = 48000.0;
+        const int block = 512;
+        const auto t = makeTakes (sr, 77);
+        const auto guide = sing (t.guide, sr, t.length, 3, 1.0f);
+        const auto dub = sing (t.dub, sr, t.length, 4, 0.6f);
+
+        struct Head : juce::AudioPlayHead
+        {
+            juce::int64 pos = 0; bool playing = false;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo p;
+                p.setIsPlaying (playing);
+                p.setTimeInSamples (pos);
+                p.setBpm (120.0);
+                return p;
+            }
+        } head;
+
+        VoxSyncProcessor proc;
+        juce::AudioProcessor::BusesLayout layout;
+        layout.inputBuses.add (juce::AudioChannelSet::stereo());
+        layout.inputBuses.add (juce::AudioChannelSet::stereo());
+        layout.outputBuses.add (juce::AudioChannelSet::stereo());
+        check (proc.setBusesLayout (layout), "accepts stereo in + stereo sidechain");
+        proc.setPlayHead (&head);
+        proc.setRateAndBufferSizeDetails (sr, block);
+        proc.prepareToPlay (sr, block);
+
+        // The song section starts 2 s into the timeline.
+        const juce::int64 songOffset = (juce::int64) (2.0 * sr);
+        juce::AudioBuffer<float> buf (4, block);
+        juce::MidiBuffer midi;
+        std::vector<float> out ((size_t) t.length, 0.0f);
+
+        auto runPass = [&] (bool record)
+        {
+            head.playing = true;
+            for (int p = 0; p < t.length; p += block)
+            {
+                head.pos = songOffset + p;
+                const int n = juce::jmin (block, t.length - p);
+                buf.setSize (4, n, false, false, true);
+                for (int i = 0; i < n; ++i)
+                {
+                    buf.setSample (0, i, dub[(size_t) (p + i)]);  buf.setSample (1, i, dub[(size_t) (p + i)]);
+                    buf.setSample (2, i, guide[(size_t) (p + i)]); buf.setSample (3, i, guide[(size_t) (p + i)]);
+                }
+                proc.processBlock (buf, midi);
+                if (! record)
+                    for (int i = 0; i < n; ++i) out[(size_t) (p + i)] = buf.getSample (0, i);
+            }
+            head.playing = false;
+            buf.setSize (4, block, false, false, true);
+            buf.clear();
+            proc.processBlock (buf, midi); // the host stops
+        };
+
+        proc.startCapture();
+        check (proc.getStage() == VoxSyncProcessor::Stage::armed, "CAPTURAR arms the capture");
+        runPass (true);
+        check (proc.getStage() == VoxSyncProcessor::Stage::analysing, "STOP starts the alignment");
+        check (proc.getCaptureOrigin() == songOffset, "the capture remembers where on the timeline it started");
+        check (proc.waitUntilIdle (60000) && proc.getStage() == VoxSyncProcessor::Stage::ready, "alignment finishes");
+
+        runPass (false);
+        double mean, mx, before, bmx;
+        stats (onsetErrors (out, t.guide, sr), mean, mx);
+        stats (onsetErrors (dub, t.guide, sr), before, bmx);
+        std::cout << "         playback vs guide: before " << before << " ms avg -> after " << mean
+                  << " ms avg / " << mx << " ms max" << std::endl;
+        check (mean < 6.0 && mx < 40.0, "on playback the track plays the aligned double, in time with the guide");
+        check (proc.isExportReady() && proc.getExportFile().existsAsFile(), "the aligned WAV for dragging was written");
+
+        // The exported WAV starts at the beginning of the song.
+        {
+            juce::AudioFormatManager fm;
+            fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (proc.getExportFile()));
+            check (r != nullptr && r->lengthInSamples == songOffset + t.length, "the WAV lines up when dropped at bar 1");
+        }
+
+        // FUERZA moved -> renders again by itself.
+        const int gen = proc.getRenderGeneration();
+        proc.apvts.getParameter ("strength")->setValueNotifyingHost (0.0f);
+        proc.runBackgroundNow();
+        proc.waitUntilIdle (30000);
+        check (proc.getRenderGeneration() > gen, "moving FUERZA renders the voice again");
+
+        // State is saved and restored with the song.
+        juce::MemoryBlock state;
+        proc.getStateInformation (state);
+        {
+            VoxSyncProcessor restored;
+            restored.setRateAndBufferSizeDetails (sr, block);
+            restored.prepareToPlay (sr, block);
+            restored.setStateInformation (state.getData(), (int) state.getSize());
+            juce::Thread::sleep (100);
+            check (restored.waitUntilIdle (60000) && restored.getStage() == VoxSyncProcessor::Stage::ready
+                       && restored.getCaptureLength() == t.length,
+                   "reopening the song brings the alignment back");
+        }
+
+        if (screenshot.isNotEmpty())
+        {
+            proc.apvts.getParameter ("strength")->setValueNotifyingHost (1.0f);
+            proc.waitUntilIdle (30000);
+            head.pos = songOffset + (juce::int64) (5.3 * sr);
+            buf.clear();
+            proc.processBlock (buf, midi);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+            if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get())) e->refreshNow();
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+            juce::File out (juce::File::getCurrentWorkingDirectory().getChildFile (screenshot));
+            out.deleteFile();
+            juce::PNGImageFormat png;
+            if (auto os = out.createOutputStream()) png.writeImageToStream (img, *os);
+            std::cout << "  interface picture: " << out.getFullPathName() << std::endl;
+
+            // And one of the empty state.
+            proc.clearAll();
+            if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get())) e->refreshNow();
+            auto img2 = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+            auto out2 = out.getSiblingFile (out.getFileNameWithoutExtension() + "-vacio.png");
+            out2.deleteFile();
+            if (auto os = out2.createOutputStream()) png.writeImageToStream (img2, *os);
+        }
+        proc.clearAll();
+    }
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    testEngine (44100.0);
+    testEngine (48000.0);
+    testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
+
+    std::cout << (failures == 0 ? "ALL TESTS PASSED" : juce::String (failures) + " TEST(S) FAILED") << std::endl;
+    return failures == 0 ? 0 : 1;
+}

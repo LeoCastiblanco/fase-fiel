@@ -1,0 +1,134 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include "AlignEngine.h"
+
+/** LACH VoxSync: lines up a vocal double (the "dub", on the track's own input) with a
+    guide vocal (arriving on the sidechain).
+
+    Hosts without ARA (Ableton Live) can't hand the plugin the audio clips, so it works
+    by capture: press CAPTURAR, play the song section, stop. The plugin has recorded both
+    voices against the song timeline, aligns the dub to the guide in the background, and
+    from then on plays the aligned dub in place of the track, locked to the timeline. */
+class VoxSyncProcessor : public juce::AudioProcessor, private juce::Timer
+{
+public:
+    VoxSyncProcessor();
+    ~VoxSyncProcessor() override;
+
+    enum class Stage { empty, armed, capturing, analysing, ready, failed };
+
+    //==============================================================================
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    //==============================================================================
+    // Buttons on the interface (message thread).
+    void startCapture();     // CAPTURAR: arms, recording starts with the next PLAY
+    void stopCapture();      // DETENER: stop now and align what was recorded
+    void realign();          // ALINEAR: analyse the captured takes again
+    void clearAll();         // BORRAR
+
+    Stage getStage() const noexcept { return stage.load(); }
+    double getProgress() const noexcept { return progress.load(); }
+    double getSampleRateUsed() const noexcept { return captureRate; }
+    juce::int64 getCaptureLength() const noexcept { return captureLength.load(); }
+    juce::int64 getCaptureOrigin() const noexcept { return captureOrigin.load(); }
+    juce::int64 getPlayPosition() const noexcept { return lastTimelinePos.load(); }
+    bool isHostPlaying() const noexcept { return hostPlaying.load(); }
+
+    /** Level meters for the two inputs (0..1, decays). Shows whether the guide arrives. */
+    float getGuideLevel() const noexcept { return guideMeter.load(); }
+    float getDubLevel() const noexcept { return dubMeter.load(); }
+    bool guideWasMissingDuringCapture() const noexcept { return missingGuide.load(); }
+
+    /** Waveform overview at 'peakResolution' samples per value. */
+    static constexpr int peakResolution = 256;
+    int copyPeaks (std::vector<float>& guide, std::vector<float>& dub, std::vector<float>& aligned) const;
+
+    /** The aligned dub as a WAV file (mono, starts at the beginning of the song). */
+    juce::File getExportFile() const;
+    bool isExportReady() const noexcept { return exportReady.load(); }
+
+    /** Goes up by one every time a new aligned version is ready. */
+    int getRenderGeneration() const noexcept { return renderGeneration.load(); }
+
+    static juce::File dataFolder();
+
+    juce::AudioProcessorValueTreeState apvts;
+
+    /** For the tests: wait until background work has finished. */
+    bool waitUntilIdle (int timeoutMs);
+    void runBackgroundNow() { timerCallback(); }
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void timerCallback() override;
+    void ensureCapacity (double sr);
+    void launchJob (bool analyse);
+    void saveCapturesToDisk();
+    void loadCapturesFromDisk (juce::String id, double rate, juce::int64 length);
+    void rebuildInputPeaks (juce::int64 length);
+    void cancelBackgroundWork();
+
+    struct Rendered
+    {
+        std::shared_ptr<const std::vector<float>> audio; // shared so the WAV export can read it unlocked
+        std::vector<float> peaks;
+    };
+
+    // Capture: mono sums of the guide (sidechain) and the dub (main input), indexed by
+    // position on the song timeline relative to captureOrigin.
+    std::vector<float> guideCap, dubCap, guidePeaks, dubPeaks;
+    std::atomic<juce::int64> captureLength { 0 }, captureOrigin { 0 }, lastTimelinePos { 0 };
+    std::atomic<Stage> stage { Stage::empty };
+    std::atomic<bool> hostPlaying { false }, missingGuide { false };
+    std::atomic<float> guideMeter { 0.0f }, dubMeter { 0.0f };
+    std::atomic<double> progress { 0.0 };
+    double currentRate = 44100.0, captureRate = 0.0;
+    juce::int64 freeRunningPos = 0;
+    float guideSeenPeak = 0.0f;
+
+    // Result, swapped in by the worker; the audio thread only try-locks it.
+    std::unique_ptr<Rendered> rendered;
+    mutable juce::SpinLock renderLock;
+
+    // Background work.
+    juce::ThreadPool pool { 1 };
+    AlignEngine::CancelFlag cancelFlag { false };
+    std::atomic<bool> busy { false }, wantAnalyse { false }, exportReady { false };
+    std::atomic<int> renderGeneration { 0 };
+    AlignEngine::Path path;          // only touched by the worker (or when idle)
+    float lastStrength = -1.0f, lastFlex = -1.0f;
+    juce::String captureId;
+
+    std::atomic<float>* strengthParam = nullptr;
+    std::atomic<float>* flexParam = nullptr;
+    std::atomic<float>* outputParam = nullptr;
+    std::atomic<float>* listenParam = nullptr;
+    juce::LinearSmoothedValue<float> outGain;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoxSyncProcessor)
+};
