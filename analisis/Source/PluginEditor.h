@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "PluginProcessor.h"
+#include "PluginBrowser.h"
 
 //==============================================================================
 /** "Lab notebook" look: dark ink frame, cream graph paper, coloured ink curves. */
@@ -125,10 +126,14 @@ public:
     void refreshNow() { shownGeneration = -1; timerCallback(); }
     GraphView& getGraph() { return graph; }
     void showTab (GraphView::Mode);
+    PluginBrowser& getBrowser() { return browser; }
+    void openBrowser() { showLoadMenu(); }
 
 private:
     void timerCallback() override;
     void showLoadMenu();
+    void browseForFile();
+    void closeBrowser();
     void load (const juce::File&);
     void openPluginWindow();
     void closePluginWindow();
@@ -147,6 +152,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt, autoAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> levelAtt;
     std::unique_ptr<juce::FileChooser> chooser;
+    PluginBrowser browser;
     std::unique_ptr<HostedWindow> window;
 
     AnalysisResult shown;

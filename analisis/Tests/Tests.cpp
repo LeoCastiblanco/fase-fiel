@@ -6,6 +6,7 @@
 #include "../Source/Analyzer.h"
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
+#include "../Source/PluginList.h"
 
 namespace
 {
@@ -256,6 +257,40 @@ int main (int argc, char** argv)
         check (ms < 4000.0, "one analysis takes " + juce::String (juce::roundToInt (ms)) + " ms");
     }
 
+    std::cout << "Plugin menu: A-Z and by company" << std::endl;
+    {
+        auto dir = juce::File::createTempFile ("plugins");
+        dir.createDirectory();
+        auto bundle = [&] (const juce::String& name, const juce::String& id, const juce::String& info, const juce::String& moduleVendor = {})
+        {
+            auto b = dir.getChildFile (name);
+            b.getChildFile ("Contents/Resources").createDirectory();
+            b.getChildFile ("Contents/Info.plist").replaceWithText (
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>"
+                "<key>CFBundleIdentifier</key><string>" + id + "</string>"
+                "<key>CFBundleGetInfoString</key><string>" + info + "</string></dict></plist>", false, false, nullptr);
+            if (moduleVendor.isNotEmpty())
+                b.getChildFile ("Contents/Resources/moduleinfo.json").replaceWithText ("{ \"Factory Info\": { \"Vendor\": \"" + moduleVendor + "\" } }");
+            return b;
+        };
+        juce::Array<juce::File> files {
+            bundle ("Pro-Q 3.vst3", "com.fabfilter.Pro-Q3", juce::String::fromUTF8 ("FabFilter Pro-Q 3.24, Copyright © 2002-2023 FabFilter")),
+            bundle ("Battery 4.vst3", "Battery 4.vst3", juce::String::fromUTF8 ("4.3.1 (R0), Copyright © 2025 Native Instruments GmbH")),
+            bundle ("LACH Level.vst3", "com.lachmusic.lachlevel", "", "LEO"),
+            bundle ("ana 2.vst3", "com.sonicacademy.ana2", ""),
+            bundle ("Mystery.vst3", "", ""),
+            bundle ("Auto-Tune Pro.vst3", "com.Antares.AutoTune", ""),
+        };
+        const auto list = PluginList::describe (files);
+        juce::StringArray names, vendors;
+        for (auto& e : list) { names.add (e.name); vendors.add (e.vendor); }
+        check (names.joinIntoString (",") == "ana 2,Auto-Tune Pro,Battery 4,LACH Level,Mystery,Pro-Q 3", "sorted A-Z: " + names.joinIntoString (","));
+        check (vendors.joinIntoString (",") == "Sonic Academy,Antares,Native Instruments,LACH,Otros,FabFilter", "companies: " + vendors.joinIntoString (","));
+        check (PluginList::vendors (list).joinIntoString (",") == "LACH,Antares,FabFilter,Native Instruments,Sonic Academy,Otros",
+               "folders: " + PluginList::vendors (list).joinIntoString (","));
+        dir.deleteRecursively();
+    }
+
     // ---- Pictures of the interface ------------------------------------------------------
     if (argc > 1)
     {
@@ -288,6 +323,32 @@ int main (int argc, char** argv)
             ed->getPanel().showTab (GraphView::Mode::distortion);
             savePicture (ed->getPanel(), pic ("-distorsion"));
         }
+        // Plugin browser with a search.
+        {
+            std::vector<PluginEntry> fake;
+            auto add = [&] (const char* n, const char* v, bool au = false) { fake.push_back ({ juce::File ("/tmp/" + juce::String (n) + ".vst3"), n, v, au }); };
+            for (auto* n : { "LACH Level", "LACH Background", "LACH Drums", "LACH Sound Replacement" }) add (n, "LACH");
+            for (auto* n : { "Pro-Q 3", "Pro-L 2", "Pro-C 2", "Pro-R 2", "Saturn 2", "Pro-DS", "Timeless 3", "Volcano 3" }) add (n, "FabFilter");
+            for (auto* n : { "Ozone 11 Equalizer", "Nectar 4", "RX 11 Repair Assistant", "Neutron 4" }) add (n, "iZotope");
+            for (auto* n : { "LA-2A Classic", "1176 Classic", "Pultec EQP-1A" }) add (n, "Universal Audio");
+            add ("Auto-Tune Pro", "Antares"); add ("Battery 4", "Native Instruments"); add ("Serum", "Xfer Records");
+            add ("Pro-Q 3", "FabFilter", true);
+            std::sort (fake.begin(), fake.end(), [] (auto& a, auto& b) { return a.name.compareNatural (b.name) < 0; });
+            std::unique_ptr<PiEditor> ed (static_cast<PiEditor*> (proc.createEditor()));
+            auto& panel = ed->getPanel();
+            panel.openBrowser();
+            panel.getBrowser().setPlugins (fake);
+            savePicture (panel, pic ("-buscador"));
+            panel.getBrowser().setSearchText ("pro");
+            check (panel.getBrowser().getNumShown() == 7, "search 'pro' finds 7 (Pro-*, Auto-Tune Pro): " + juce::String (panel.getBrowser().getNumShown()));
+            savePicture (panel, pic ("-buscador-pro"));
+            panel.getBrowser().setSearchText ("izotope");
+            check (panel.getBrowser().getNumShown() == 4, "search by company 'izotope' finds 4");
+            panel.getBrowser().setSearchText ("");
+            panel.getBrowser().selectVendor (1);
+            check (panel.getBrowser().getNumShown() == 4 && panel.getBrowser().getShownName (0) == "LACH Background", "folder LACH shows the 4 LACH plugins A-Z");
+        }
+
         Gain gain (6.0f);
         proc.setResultForTests (measure (gain), "LACH Level");
         {

@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include "PluginList.h"
 
 namespace lab
 {
@@ -510,6 +511,11 @@ PiPanel::PiPanel (PiProcessor& p) : proc (p), meter (p)
                                                              &analyseButton, &listen, &autoButton, &level })
         addAndMakeVisible (c);
 
+    browser.onPick = [this] (const juce::File& f) { closeBrowser(); load (f); };
+    browser.onBrowseFile = [this] { browseForFile(); };
+    browser.onClose = [this] { closeBrowser(); };
+    addChildComponent (browser);
+
     proc.onPluginChanging = [this] { closePluginWindow(); };
     setSize (PiEditor::baseWidth, PiEditor::baseHeight);
     refreshNow();
@@ -549,6 +555,7 @@ void PiPanel::resized()
     level.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 22);
 
     bands.setBounds (24, 520, 952, 126);
+    browser.setBounds (24, 124, 952, 522);
 }
 
 void PiPanel::updatePluginButtons()
@@ -582,36 +589,29 @@ void PiPanel::timerCallback()
 
 void PiPanel::showLoadMenu()
 {
-    juce::PopupMenu vst3, au;
-    const auto files = PiProcessor::findPluginFiles();
-    for (int i = 0; i < files.size(); ++i)
-    {
-        auto& menu = files[i].hasFileExtension ("component") ? au : vst3;
-        const bool lach = files[i].getFileNameWithoutExtension().startsWithIgnoreCase ("LACH");
-        menu.addItem (i + 1, files[i].getFileNameWithoutExtension() + (lach ? "  *" : ""));
-    }
-    juce::PopupMenu m;
-    m.addSectionHeader (u ("ELIGE EL PLUGIN A ANALIZAR"));
-    if (vst3.getNumItems() > 0) m.addSubMenu ("VST3", vst3);
-    if (au.getNumItems() > 0) m.addSubMenu ("Audio Units (AU)", au);
-    m.addSeparator();
-    m.addItem (100000, u ("Buscar el archivo..."));
+    // Browser with a search box, companies on the left and plugins A-Z on the right.
+    browser.setPlugins (PluginList::describe (PiProcessor::findPluginFiles()));
+    browser.setVisible (true);
+    browser.toFront (false);
+    browser.focusSearch();
+}
 
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (loadButton),
-                     [this, files] (int id)
-                     {
-                         if (id <= 0) return;
-                         if (id < 100000) { load (files[id - 1]); return; }
-                         chooser = std::make_unique<juce::FileChooser> (u ("Elige un plugin (.vst3 o .component)"),
-                                                                        juce::File ("/Library/Audio/Plug-Ins"), "*.vst3;*.component");
-                         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
-                                                   | juce::FileBrowserComponent::canSelectDirectories,
-                                               [this] (const juce::FileChooser& fc)
-                                               {
-                                                   const auto f = fc.getResult();
-                                                   if (f != juce::File()) load (f);
-                                               });
-                     });
+void PiPanel::closeBrowser()
+{
+    browser.setVisible (false);
+}
+
+void PiPanel::browseForFile()
+{
+    chooser = std::make_unique<juce::FileChooser> (u ("Elige un plugin (.vst3 o .component)"),
+                                                   juce::File ("/Library/Audio/Plug-Ins"), "*.vst3;*.component");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::canSelectDirectories,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              const auto f = fc.getResult();
+                              if (f != juce::File()) { closeBrowser(); load (f); }
+                          });
 }
 
 void PiPanel::load (const juce::File& f)

@@ -43,6 +43,8 @@ juce_add_plugin(PIAnalisis
 
 set(PIA_SOURCES
     Source/Analyzer.cpp
+    Source/PluginList.cpp
+    Source/PluginBrowser.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
 
