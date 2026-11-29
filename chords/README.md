@@ -22,13 +22,14 @@ Instrumento (VST3 y AU) que **toca acordes completos con una sola tecla**, siemp
 | **TONALIDAD** | Nota y escala. Frigia y Menor armónica suenan muy bien en reggaetón y trap. |
 | **ESTILO / PROGRESIÓN** | Progresiones típicas de cada género. Al elegir una, la escala cambia sola a la que corresponde. |
 | **TOCAR CON EL DAW** | Toca la progresión sola cuando le das play, 1 acorde por compás (o 2 tiempos / 2 compases). |
-| **COLOR** | Añade 7, 9, 11, 6, add9, o cambia la 3ª por sus2/sus4. **TIPO** fuerza Mayor, Menor, Disminuido o Aumentado. |
+| **COLOR** | Añade 7, 9, 11, 6, add9, o cambia la 3ª por sus2/sus4. **TIPO** fuerza Mayor, Menor, Disminuido o Aumentado. Las tensiones salen de la escala (por ejemplo F con 11 en C mayor da Fmaj7(#11)); si una tensión sería "nota de evitar" se omite y el pad dice "sin 11". En los dominantes se permiten b9 y b13 (E7(b9) en La menor armónica). |
 | **REGISTRO** | Qué tan agudos o graves suenan los acordes. |
 | **RASGUEO** | Separa las notas como una guitarra. |
 | **HUMANO** | Pequeñas variaciones de tiempo y fuerza. |
 | **APERTURA** | Cerrado (notas juntas), Abierto o Amplio (suena más grande). |
 | **CONDUCCIÓN** | Cada acorde elige la inversión más cercana al anterior, como un pianista. |
 | **BAJO** | Apagado, Raíz, Raíz + octava o Raíz + quinta, en tres octavas. |
+| **ARPEGIADOR** | Toca el acorde nota por nota, a tempo con el DAW. Modo (arriba, abajo, arriba y abajo, al azar, acorde rítmico), velocidad (1/4 a 1/32, con tresillos), octavas, duración de cada nota y swing. |
 | **TECLADO MIDI** | "Teclas blancas = grados" o "Nota real": cada nota toca el acorde de la tonalidad más cercano. |
 
 ## Página SONIDO

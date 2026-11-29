@@ -46,6 +46,12 @@ APVTS::ParameterLayout ChordsProcessor::createLayout()
     l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "progIndex", 1 }, u ("Progresión"), 0, 15, 0));
     boolean ("autoPlay", u ("Tocar progresión"), false);
     choice ("chordLen", u ("Duración"), { u ("1 compás"), "2 tiempos", u ("2 compases") }, 0);
+    boolean ("arpOn", "Arpegiador", false);
+    choice ("arpMode", "Modo arpegio", { "Arriba", "Abajo", "Arriba y abajo", "Abajo y arriba", "Al azar", u ("Acorde rítmico") }, 0);
+    choice ("arpRate", "Velocidad arpegio", { "1/4", "1/8", "1/8 tresillo", "1/16", "1/16 tresillo", "1/32" }, 3);
+    choice ("arpOct", "Octavas arpegio", { "1 oct", "2 oct", "3 oct" }, 0);
+    lin ("arpGate", u ("Duración nota"), 0.05f, 1.0f, 0.6f);
+    lin ("arpSwing", "Swing", 0.0f, 1.0f, 0.0f);
 
     // --- Sound (everything a preset stores)
     choice ("engine", "Motor", Sound::engineNames(), 0);
@@ -122,6 +128,7 @@ void ChordsProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     chordCount.fill (0);
     bassCount.fill (0);
     autoStep = -1;
+    numArpOffs = 0; arpIndex = 0; arpParity = 0; arpNextTime = -1;
     publishSounding();
 }
 
@@ -254,9 +261,13 @@ void ChordsProcessor::triggerOn (int sourceId, const Theory::Chord& chord, float
     for (int i = 0; i < (int) triggers.size(); ++i) if (! triggers[(size_t) i].active) { slot = i; break; }
     if (slot < 0) { triggerOff (triggers[0].source, offset, out); slot = 0; }
 
+    const bool arp = raw (apvts, "arpOn") > 0.5f;
+    const bool arpWasEmpty = ! arpHasNotes();
     auto& t = triggers[(size_t) slot];
     t.active = true;
     t.source = sourceId;
+    t.arp = arp;
+    t.vel = velocity;
     t.chord = Theory::voice (chord, rawi (apvts, "register"), rawi (apvts, "spread"), lastVoicing, raw (apvts, "voiceLead") > 0.5f);
     t.bassV = Theory::bass (chord, rawi (apvts, "bassMode"), rawi (apvts, "bassOct"));
     lastVoicing = t.chord;
@@ -268,7 +279,12 @@ void ChordsProcessor::triggerOn (int sourceId, const Theory::Chord& chord, float
         if (numPending >= (int) pending.size()) return;
         pending[(size_t) numPending++] = { clock + offset + (juce::int64) delay, note, vel, isBass, slot };
     };
-    for (int i = 0; i < t.chord.count; ++i)
+    if (arp && arpWasEmpty)
+    {
+        arpIndex = 0; arpParity = 0;
+        arpNextTime = clock + offset;      // when the DAW is stopped, start right away
+    }
+    for (int i = 0; i < (arp ? 0 : t.chord.count); ++i)
     {
         const double jitter = human * rng.nextDouble() * 0.012 * sr;
         const float v = juce::jlimit (0.05f, 1.0f, velocity * (1.0f - human * 0.25f * rng.nextFloat()));
@@ -299,7 +315,7 @@ void ChordsProcessor::triggerOff (int sourceId, int offset, juce::MidiBuffer& ou
                 }
             return false;
         };
-        for (int i = 0; i < t.chord.count; ++i)
+        for (int i = 0; i < (t.arp ? 0 : t.chord.count); ++i)
         {
             const int n = t.chord.notes[(size_t) i];
             if (notStarted (n, false)) continue;
@@ -340,6 +356,98 @@ void ChordsProcessor::firePending (juce::int64 upTo, juce::int64 blockStart, juc
         {
             synth.noteOn (p.note, p.vel);
             if (chordCount[(size_t) p.note]++ == 0) out.addEvent (juce::MidiMessage::noteOn (1, p.note, p.vel), offset);
+        }
+    }
+}
+
+bool ChordsProcessor::arpHasNotes() const
+{
+    for (auto& t : triggers) if (t.active && t.arp && t.chord.count > 0) return true;
+    return false;
+}
+
+double ChordsProcessor::arpStepSamples (double bpm) const
+{
+    static const double beats[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
+    return beats[juce::jlimit (0, 5, rawi (apvts, "arpRate"))] * 60.0 / juce::jmax (30.0, bpm) * sr;
+}
+
+void ChordsProcessor::arpStep (int offset, double stepSamples, juce::MidiBuffer& out)
+{
+    // Notes held for the arpeggiator, low to high.
+    std::array<int, 32> base {};
+    int nb = 0;
+    float vel = 0.8f;
+    for (auto& t : triggers)
+    {
+        if (! (t.active && t.arp)) continue;
+        vel = t.vel;
+        for (int i = 0; i < t.chord.count && nb < (int) base.size(); ++i)
+        {
+            const int n = t.chord.notes[(size_t) i];
+            bool dup = false;
+            for (int k = 0; k < nb; ++k) dup = dup || base[(size_t) k] == n;
+            if (! dup) base[(size_t) nb++] = n;
+        }
+    }
+    if (nb == 0) return;
+    std::sort (base.begin(), base.begin() + nb);
+
+    const int mode = rawi (apvts, "arpMode");
+    const int octaves = rawi (apvts, "arpOct") + 1;
+    const float human = raw (apvts, "humanize");
+    const juce::int64 offTime = clock + offset + (juce::int64) juce::jmax (8.0, raw (apvts, "arpGate") * stepSamples * 0.98);
+
+    auto play = [&] (int note)
+    {
+        note = juce::jlimit (0, 127, note);
+        const float v = juce::jlimit (0.05f, 1.0f, vel * (1.0f - human * 0.3f * rng.nextFloat()));
+        synth.noteOn (note, v);
+        if (chordCount[(size_t) note]++ == 0) out.addEvent (juce::MidiMessage::noteOn (1, note, v), offset);
+        if (numArpOffs < (int) arpOffs.size()) arpOffs[(size_t) numArpOffs++] = { offTime, note };
+    };
+
+    if (mode == 5)                                   // rhythmic chord: the whole chord on every step
+    {
+        for (int i = 0; i < nb; ++i) play (base[(size_t) i]);
+    }
+    else
+    {
+        const int n = nb * octaves;
+        auto noteAt = [&] (int idx) { return base[(size_t) (idx % nb)] + 12 * (idx / nb); };
+        const int i = arpIndex;
+        int idx = 0;
+        switch (mode)
+        {
+            case 0: idx = i % n; break;
+            case 1: idx = n - 1 - i % n; break;
+            case 2: case 3:
+            {
+                const int period = juce::jmax (1, 2 * n - 2);
+                const int j = i % period;
+                idx = j < n ? j : period - j;
+                if (mode == 3) idx = n - 1 - idx;
+                break;
+            }
+            default: idx = rng.nextInt (n); break;
+        }
+        play (noteAt (juce::jlimit (0, n - 1, idx)));
+    }
+    ++arpIndex;
+}
+
+void ChordsProcessor::fireArpOffs (juce::int64 upTo, juce::int64 blockStart, juce::MidiBuffer& out)
+{
+    for (int i = 0; i < numArpOffs;)
+    {
+        const auto a = arpOffs[(size_t) i];
+        if (a.time > upTo) { ++i; continue; }
+        arpOffs[(size_t) i] = arpOffs[(size_t) --numArpOffs];
+        const int offset = (int) juce::jmax ((juce::int64) 0, a.time - blockStart);
+        if (chordCount[(size_t) a.note] > 0 && --chordCount[(size_t) a.note] == 0)
+        {
+            synth.noteOff (a.note);
+            out.addEvent (juce::MidiMessage::noteOff (1, a.note), offset);
         }
     }
 }
@@ -411,6 +519,28 @@ void ChordsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             if (auto ts = pos->getTimeSignature()) { numerator = ts->numerator; denominator = ts->denominator; }
         }
 
+    hostPlaying = playing;
+    currentBpm = bpm;
+    const double arpStepLen = arpStepSamples (bpm);
+    const float swing = raw (apvts, "arpSwing") * 0.33f;
+    if (playing && (raw (apvts, "arpOn") > 0.5f || arpHasNotes()))
+    {
+        // Arpeggiator steps locked to the song grid (with swing on the off-beats).
+        static const double beatsTab[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
+        const double stepBeats = beatsTab[juce::jlimit (0, 5, rawi (apvts, "arpRate"))];
+        const double ppqPerSample = bpm / 60.0 / sr;
+        const double sw = swing * stepBeats;
+        auto k = (juce::int64) std::floor ((ppq - sw) / stepBeats);
+        for (int guard = 0; guard < 256; ++guard, ++k)
+        {
+            const double t = (double) k * stepBeats + ((k & 1) != 0 ? sw : 0.0);
+            if (t < ppq - 1.0e-9) continue;
+            const int off = (int) std::floor ((t - ppq) / ppqPerSample + 0.5);
+            if (off >= n) break;
+            push ({ juce::jmax (0, off), 5, 0, 0, 0.0f });
+        }
+    }
+
     if (raw (apvts, "autoPlay") > 0.5f && playing)
     {
         const int steps = (int) currentProgression().steps.size();
@@ -455,6 +585,7 @@ void ChordsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             case 1: triggerOff ((a.channel << 8) | a.value, a.pos, out); break;
             case 2:
                 for (auto& t : triggers) if (t.active) triggerOff (t.source, a.pos, out);
+                fireArpOffs (std::numeric_limits<juce::int64>::max(), clock, out);
                 numPending = 0;
                 synth.allNotesOff();
                 chordCount.fill (0); bassCount.fill (0);
@@ -463,6 +594,10 @@ void ChordsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             case 3:
                 triggerOn (autoSource, chordForStep (a.value), a.vel, a.pos, out);
                 autoStep = a.value; playingStep = a.value;
+                break;
+            case 5:
+                fireArpOffs (clock + a.pos, clock, out);
+                arpStep (a.pos, arpStepLen, out);
                 break;
             default:
                 triggerOff (autoSource, a.pos, out);
@@ -475,10 +610,23 @@ void ChordsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     for (;;)
     {
         while (ai < na && actions[(size_t) ai].pos <= pos) exec (actions[(size_t) ai++]);
+        fireArpOffs (clock + pos, clock, out);
+        if (! hostPlaying && arpHasNotes())
+        {
+            // DAW stopped: the arpeggiator runs on its own clock at the song tempo.
+            if (arpNextTime < clock) arpNextTime = clock + pos;
+            while (arpNextTime <= clock + pos)
+            {
+                arpStep (pos, arpStepLen, out);
+                arpNextTime += (juce::int64) std::llround (arpStepLen * ((arpParity++ & 1) == 0 ? 1.0 + swing : 1.0 - swing));
+            }
+        }
         firePending (clock + pos, clock, out);
         int next = n;
         if (ai < na) next = juce::jmin (next, actions[(size_t) ai].pos);
         for (int i = 0; i < numPending; ++i) next = juce::jmin (next, (int) juce::jmin ((juce::int64) n, pending[(size_t) i].time - clock));
+        for (int i = 0; i < numArpOffs; ++i) next = juce::jmin (next, (int) juce::jmin ((juce::int64) n, arpOffs[(size_t) i].time - clock));
+        if (! hostPlaying && arpHasNotes()) next = juce::jmin (next, (int) juce::jmin ((juce::int64) n, arpNextTime - clock));
         next = juce::jlimit (pos + 1, n, next);
         synth.render (L + pos, R + pos, BL + pos, BR + pos, next - pos);
         pos = next;

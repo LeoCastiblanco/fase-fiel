@@ -4,6 +4,21 @@
 #include <iostream>
 
 static int failures = 0;
+
+/** A fake DAW transport: playing at 120 BPM, position advanced by the test. */
+struct FakeHead : juce::AudioPlayHead
+{
+    double ppq = 0.0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setBpm (120.0);
+        p.setIsPlaying (true);
+        p.setPpqPosition (ppq);
+        p.setTimeSignature (TimeSignature { 4, 4 });
+        return p;
+    }
+};
 #define CHECK(cond, msg) do { if (! (cond)) { ++failures; std::cout << "FALLA: " << msg << "\n"; } else std::cout << "ok: " << msg << "\n"; } while (0)
 
 static juce::String notes (const Theory::Chord& c)
@@ -32,6 +47,14 @@ static void theoryTests()
     CHECK (Theory::chordName (Theory::diatonic (9, 2, 4, 0), 9, 2) == "E", "V de La menor armónica = E");
     CHECK (Theory::chordName (Theory::diatonic (4, 4, 1, 0), 4, 4) == "F", "II de Mi frigio = F");
     CHECK (Theory::roman (Theory::diatonic (9, 1, 5, 0)) == "VI", "romano VI");
+    // Tensions follow the scale
+    CHECK (Theory::chordName (Theory::diatonic (0, 0, 3, Theory::c11), 0, 0) == "Fmaj7(#11)", "IV con 11 en C mayor = Fmaj7(#11) (B, no Bb)");
+    CHECK (Theory::diatonic (0, 0, 4, Theory::c11).dropped == Theory::c11, "V con 11: la 11 es nota de evitar, se omite");
+    CHECK (Theory::chordName (Theory::diatonic (9, 2, 4, Theory::c9), 9, 2) == "E7(b9)", "V9 en La menor armónica = E7(b9)");
+    CHECK (Theory::diatonic (4, 4, 0, Theory::c9).dropped != 0, "i con 9 en Mi frigio: b9 se omite");
+    CHECK (Theory::diatonic (0, 0, 2, Theory::six).dropped == Theory::six, "iii con 6 en C mayor: b6 se omite");
+    CHECK (Theory::chordName (Theory::diatonic (9, 1, 0, Theory::c11), 9, 1) == "Am11", "i con 11 en La menor = Am11");
+    CHECK (Theory::chordName (Theory::diatonic (0, 0, 4, Theory::c9), 0, 0) == "G9", "V9 en C mayor = G9");
     CHECK (Theory::degreeForPitchClass (0, 0, 1) == 0, "C# en C mayor cae al grado I");
 
     // Voice leading: C G Am F should move little.
@@ -141,6 +164,55 @@ static void processorTests (const juce::File& pics)
     proc.loadPreset (idx);
     CHECK (std::abs (proc.apvts.getRawParameterValue ("cutoff")->load() - cut) < 1.0f, "cargar preset propio devuelve los mismos ajustes");
     Presets::userFolder().getChildFile ("Prueba LACH.lachpreset").deleteFile();
+
+    // Arpeggiator (DAW stopped: runs on its own clock at 120 BPM, 1/16 = 8 notes per second)
+    {
+        proc.loadPreset (0);
+        proc.prepareToPlay (sr, block);
+        auto setP = [&] (const char* id, float v) { auto* p = proc.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+        setP ("arpOn", 1.0f); setP ("arpRate", 3.0f); setP ("arpMode", 0.0f); setP ("bassMode", 0.0f);
+        int ons = 0, maxTogether = 0, together = 0;
+        juce::Array<int> seq;
+        for (int b = 0; b < (int) (1.0 * sr / block); ++b)
+        {
+            juce::MidiBuffer m;
+            if (b == 0) m.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+            proc.processBlock (buf, m);
+            for (const auto e : m)
+            {
+                if (e.getMessage().isNoteOn()) { ++ons; ++together; seq.add (e.getMessage().getNoteNumber()); maxTogether = juce::jmax (maxTogether, together); }
+                if (e.getMessage().isNoteOff()) --together;
+            }
+        }
+        CHECK (ons >= 7 && ons <= 9, "arpegiador: ~8 notas por segundo a 1/16 y 120 BPM (" + juce::String (ons) + ")");
+        CHECK (maxTogether == 1, "arpegiador: una nota a la vez");
+        CHECK (seq.size() >= 4 && seq[0] < seq[1] && seq[1] < seq[2] && seq[3] == seq[0], "arpegiador hacia arriba repite el ciclo de 3 notas");
+        juce::MidiBuffer off; off.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+        proc.processBlock (buf, off);
+        for (int b = 0; b < 4; ++b) { juce::MidiBuffer e; proc.processBlock (buf, e); }
+        CHECK (! proc.isChordNoteOn (seq[0]) && ! proc.isChordNoteOn (seq[1]) && ! proc.isChordNoteOn (seq[2]), "al soltar, el arpegio se detiene");
+        // Same with the DAW playing: steps land on the song's 1/16 grid.
+        FakeHead head;
+        proc.setPlayHead (&head);
+        head.ppq = 0.1;    // start a little after a grid line
+        int ons2 = 0, firstOff = -1, blocksRun = 0;
+        for (int b = 0; b < (int) (1.0 * sr / block); ++b, ++blocksRun)
+        {
+            juce::MidiBuffer m;
+            if (b == 0) m.addEvent (juce::MidiMessage::noteOn (1, 62, 0.8f), 0);
+            proc.processBlock (buf, m);
+            for (const auto e : m)
+                if (e.getMessage().isNoteOn()) { if (firstOff < 0) firstOff = b * block + e.samplePosition; ++ons2; }
+            head.ppq += block * 2.0 / sr;
+        }
+        const int expectedFirst = (int) std::round ((0.25 - 0.1) / 2.0 * sr);
+        CHECK (ons2 >= 7 && ons2 <= 9, "arpegiador con el DAW: ~8 notas por segundo (" + juce::String (ons2) + ")");
+        CHECK (std::abs (firstOff - expectedFirst) <= 2, "arpegiador con el DAW: la primera nota cae en la rejilla de 1/16");
+        juce::MidiBuffer off2; off2.addEvent (juce::MidiMessage::noteOff (1, 62), 0);
+        proc.processBlock (buf, off2);
+        proc.setPlayHead (nullptr);
+        setP ("arpOn", 0.0f); setP ("bassMode", 1.0f);
+    }
 
     // Progression + MIDI file
     proc.selectProgression (1, 0);

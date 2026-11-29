@@ -64,15 +64,42 @@ Chord diatonic (int keyPc, int scale, int degree, int colours, int typeOverride)
         default: break;
     }
 
+    const bool sus = (colours & (sus2 | sus4)) != 0;
+    const bool majorThird = ! sus && third == 4;
+    const bool dominant = majorThird && fifth == 7 && seventh == 10;
+
+    // Tensions from the scale, one octave up.
+    const int ninth = deg (degree + 1) - r + 12;      // 13 = b9, 14 = 9, 15 = #9
+    const int eleventh = deg (degree + 3) - r + 12;   // 17 = 11, 18 = #11
+    const int thirteenth = sixth;                     // 8 = b13, 9 = 13 (kept in the low octave as a 6th)
+    int dropped = 0;
+
     std::vector<int> iv { 0 };
     if (colours & sus2)      iv.push_back (2);
     if (colours & sus4)      iv.push_back (5);
-    if (! (colours & (sus2 | sus4))) iv.push_back (third);
+    if (! sus) iv.push_back (third);
     iv.push_back (fifth);
     if (colours & (c7 | c9 | c11)) iv.push_back (seventh);
-    if (colours & six)       iv.push_back (sixth);
-    if (colours & (c9 | add9)) iv.push_back (14);
-    if (colours & c11)       iv.push_back (17);
+
+    if (colours & six)
+    {
+        if (thirteenth == 9) iv.push_back (9);
+        else if (dominant)   iv.push_back (20);       // b13 on a dominant, an octave up
+        else                 dropped |= six;          // b6 over a 5th is an avoid note
+    }
+    if (colours & (c9 | add9))
+    {
+        const bool ok = ninth == 14 || (dominant && (ninth == 13 || ninth == 15));
+        if (ok) iv.push_back (ninth);
+        else    dropped |= (colours & (c9 | add9));
+    }
+    if (colours & c11)
+    {
+        // A natural 11 clashes with a major 3rd (avoid note); #11 is fine; on minor chords the 11 is fine.
+        const bool ok = eleventh == 18 ? majorThird || sus : ! majorThird;
+        if (ok) iv.push_back (eleventh);
+        else    dropped |= c11;
+    }
 
     std::sort (iv.begin(), iv.end());
     iv.erase (std::unique (iv.begin(), iv.end()), iv.end());
@@ -80,6 +107,7 @@ Chord diatonic (int keyPc, int scale, int degree, int colours, int typeOverride)
     Chord c;
     c.root = (keyPc + r) % 12;
     c.degree = degree;
+    c.dropped = dropped;
     c.count = (int) juce::jmin ((size_t) 8, iv.size());
     for (int i = 0; i < c.count; ++i) c.iv[(size_t) i] = iv[(size_t) i];
     return c;
@@ -131,6 +159,11 @@ juce::String chordName (const Chord& c, int keyPc, int scale)
     const bool dim7 = dim && c.has (9) && s7 == 0;
     const bool nine = c.has (14), eleven = c.has (17);
     const bool six = c.has (9) && ! dim;
+    juce::String alt;                                    // altered tensions, written in brackets
+    if (c.has (13)) alt << "b9";
+    if (c.has (15)) alt << (alt.isEmpty() ? "" : ",") << "#9";
+    if (c.has (18)) alt << (alt.isEmpty() ? "" : ",") << "#11";
+    if (c.has (20)) alt << (alt.isEmpty() ? "" : ",") << "b13";
 
     juce::String n = noteName (c.root, keyPc, scale);
     juce::String q;
@@ -158,6 +191,7 @@ juce::String chordName (const Chord& c, int keyPc, int scale)
         q = (s7 == 10 ? "7" : s7 == 11 ? "maj7" : "") + sus;
         if (nine && s7 == 0) q += "(add9)";
     }
+    if (alt.isNotEmpty()) q << "(" << alt << ")";
     return n + q;
 }
 

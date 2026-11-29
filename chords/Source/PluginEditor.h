@@ -141,6 +141,10 @@ private:
     Knob bassLevel;
     DragTile dragChords, dragBass;
     Choice kbMode;
+    juce::ToggleButton arpOn { "ACTIVAR" };
+    std::unique_ptr<ButtonAttachment> arpAtt;
+    Choice arpMode, arpRate, arpOct;
+    Knob arpGate, arpSwing;
     int shownGenre = -1, shownProg = -1;
 };
 
@@ -196,7 +200,7 @@ private:
 class ChordsEditor : public juce::AudioProcessorEditor
 {
 public:
-    static constexpr int baseWidth = 1000, baseHeight = 720;
+    static constexpr int baseWidth = 1000, baseHeight = 790;
     explicit ChordsEditor (ChordsProcessor&);
     ~ChordsEditor() override;
     void resized() override;

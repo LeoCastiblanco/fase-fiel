@@ -142,6 +142,16 @@ void PadRow::paint (juce::Graphics& g)
             g.drawRoundedRectangle (r.reduced (1.0f), 6.0f, 1.5f);
         }
 
+        if (chord.dropped != 0)
+        {
+            juce::StringArray left;
+            if (chord.dropped & (Theory::c9 | Theory::add9)) left.add ("9");
+            if (chord.dropped & Theory::c11) left.add ("11");
+            if (chord.dropped & Theory::six) left.add ("6");
+            g.setFont (font (10.0f));
+            g.setColour ((lit ? juce::Colour (0xff2a1a05) : textDim).withAlpha (0.8f));
+            g.drawText ("sin " + left.joinIntoString ("/"), r.reduced (10.0f, 8.0f).removeFromTop (14.0f), juce::Justification::topLeft, false);
+        }
         auto t = r.reduced (10.0f, 8.0f);
         const auto dark = juce::Colour (0xff2a1a05);
         g.setColour (lit ? dark : text);
@@ -461,7 +471,12 @@ ChordsPage::ChordsPage (ChordsProcessor& p)
       bassLevel (s, "bassLevel", "Nivel"),
       dragChords (p, false), dragBass (p, true),
       kbMode (s, "kbMode", "Teclado MIDI", u8 ("Teclas blancas = grados: C D E F G A B tocan los 7 acordes de la tonalidad (las negras añaden la 7ª). "
-                                               "Nota real: cada nota toca el acorde de la tonalidad más cercano."))
+                                               "Nota real: cada nota toca el acorde de la tonalidad más cercano.")),
+      arpMode (s, "arpMode", "Modo", u8 ("Orden de las notas. Acorde rítmico: el acorde entero repetido a tempo.")),
+      arpRate (s, "arpRate", "Velocidad", u8 ("Cada cuánto suena una nota, siguiendo el tempo del DAW.")),
+      arpOct (s, "arpOct", "Octavas", u8 ("Cuántas octavas recorre el arpegio.")),
+      arpGate (s, "arpGate", u8 ("Duración"), u8 ("Notas cortas (staccato) o largas (ligadas).")),
+      arpSwing (s, "arpSwing", "Swing", u8 ("Retrasa las notas de contratiempo para darle groove."))
 {
     for (auto* c : { &key, &scale }) addAndMakeVisible (c);
     key.box.setTooltip ("Tonalidad");
@@ -523,6 +538,10 @@ ChordsPage::ChordsPage (ChordsProcessor& p)
     addAndMakeVisible (dragChords);
     addAndMakeVisible (dragBass);
     addAndMakeVisible (kbMode);
+    arpAtt = std::make_unique<ButtonAttachment> (s, "arpOn", arpOn);
+    arpOn.setTooltip (u8 ("Arpegiador: toca las notas del acorde una por una, a tempo con el DAW."));
+    addAndMakeVisible (arpOn);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &arpMode, &arpRate, &arpOct, &arpGate, &arpSwing }) addAndMakeVisible (c);
     updateProgressionUi();
 }
 
@@ -553,22 +572,28 @@ void ChordsPage::paint (juce::Graphics& g)
     drawPanel (g, { 24, 8, 222, 100 }, "TONALIDAD");
     drawPanel (g, { 258, 8, 360, 100 }, "ESTILO");
     drawPanel (g, { 630, 8, 346, 100 }, u8 ("PROGRESIÓN"));
-    drawPanel (g, { 24, 424, 262, 222 }, "COLOR");
-    drawPanel (g, { 298, 424, 330, 222 }, "FORMA");
-    drawPanel (g, { 640, 424, 156, 222 }, "BAJO");
-    drawPanel (g, { 808, 424, 168, 222 }, "MIDI");
+    drawPanel (g, { 24, 384, 952, 94 }, "ARPEGIADOR");
+    drawPanel (g, { 24, 488, 262, 222 }, "COLOR");
+    drawPanel (g, { 298, 488, 330, 222 }, "FORMA");
+    drawPanel (g, { 640, 488, 156, 222 }, "BAJO");
+    drawPanel (g, { 808, 488, 168, 222 }, "MIDI");
 
+    const float ly = 272.0f;
     g.setFont (wide (9.5f, 0.25f, false));
     g.setColour (textDim);
-    g.drawText (u8 ("TECLADO · 2 OCTAVAS"), juce::Rectangle<float> (24, 290, 300, 14), juce::Justification::centredLeft, false);
+    g.drawText (u8 ("TECLADO · 2 OCTAVAS"), juce::Rectangle<float> (24, ly, 300, 14), juce::Justification::centredLeft, false);
     g.setColour (amber);
-    g.drawText (u8 ("■ ACORDE"), juce::Rectangle<float> (200, 290, 100, 14), juce::Justification::centredLeft, false);
+    g.drawText (u8 ("■ ACORDE"), juce::Rectangle<float> (200, ly, 100, 14), juce::Justification::centredLeft, false);
     g.setColour (bass);
-    g.drawText (u8 ("■ BAJO"), juce::Rectangle<float> (290, 290, 100, 14), juce::Justification::centredLeft, false);
+    g.drawText (u8 ("■ BAJO"), juce::Rectangle<float> (290, ly, 100, 14), juce::Justification::centredLeft, false);
     g.setColour (pink);
-    g.drawText (u8 ("● SIGUIENTE SUGERIDO"), juce::Rectangle<float> (370, 290, 200, 14), juce::Justification::centredLeft, false);
+    g.drawText (u8 ("● SIGUIENTE SUGERIDO"), juce::Rectangle<float> (370, ly, 200, 14), juce::Justification::centredLeft, false);
     g.setColour (textDim);
-    g.drawText ("OCTAVA", juce::Rectangle<float> (836, 290, 60, 14), juce::Justification::centredRight, false);
+    g.drawText ("OCTAVA", juce::Rectangle<float> (836, ly, 60, 14), juce::Justification::centredRight, false);
+
+    g.setFont (font (11.0f));
+    g.drawFittedText (u8 ("Sigue el tempo del DAW. Con el DAW parado usa su último tempo. El bajo sigue sonando largo."),
+                      juce::Rectangle<int> (790, 404, 170, 60), juce::Justification::centredLeft, 4);
 }
 
 void ChordsPage::resized()
@@ -586,29 +611,37 @@ void ChordsPage::resized()
     autoPlay.setBounds (646, 74, 190, 26);
     chordLen.setBounds (842, 74, 120, 26);
 
-    cards.setBounds (24, 118, 952, 72);
-    pads.setBounds (24, 200, 952, 82);
-    octDown.setBounds (902, 288, 24, 18);
-    octUp.setBounds (930, 288, 24, 18);
-    piano.setBounds (24, 310, 952, 104);
+    cards.setBounds (24, 116, 952, 64);
+    pads.setBounds (24, 188, 952, 78);
+    octDown.setBounds (902, 270, 24, 18);
+    octUp.setBounds (930, 270, 24, 18);
+    piano.setBounds (24, 292, 952, 84);
 
-    chordType.setBounds (40, 456, 230, 44);
+    arpOn.setBounds (40, 428, 110, 30);
+    arpMode.setBounds (160, 412, 160, 46);
+    arpRate.setBounds (332, 412, 130, 46);
+    arpOct.setBounds (474, 412, 96, 46);
+    arpGate.setBounds (590, 388, 76, 86);
+    arpSwing.setBounds (680, 388, 76, 86);
+
+    const int y = 64;   // bottom row offset
+    chordType.setBounds (40, 456 + y, 230, 44);
     for (int i = 0; i < colours.size(); ++i)
-        colours[i]->setBounds (40 + (i % 4) * 58, 512 + (i / 4) * 40, 52, 32);
+        colours[i]->setBounds (40 + (i % 4) * 58, 512 + y + (i / 4) * 40, 52, 32);
 
-    registerKnob.setBounds (310, 452, 76, 92);
-    strum.setBounds (392, 452, 76, 92);
-    humanize.setBounds (474, 452, 76, 92);
-    spread.setBounds (314, 560, 150, 44);
-    voiceLead.setBounds (476, 574, 140, 30);
+    registerKnob.setBounds (310, 452 + y, 76, 92);
+    strum.setBounds (392, 452 + y, 76, 92);
+    humanize.setBounds (474, 452 + y, 76, 92);
+    spread.setBounds (314, 560 + y, 150, 44);
+    voiceLead.setBounds (476, 574 + y, 140, 30);
 
-    bassMode.setBounds (654, 456, 128, 44);
-    bassOct.setBounds (654, 506, 128, 44);
-    bassLevel.setBounds (676, 552, 84, 88);
+    bassMode.setBounds (654, 456 + y, 128, 44);
+    bassOct.setBounds (654, 506 + y, 128, 44);
+    bassLevel.setBounds (676, 552 + y, 84, 88);
 
-    dragChords.setBounds (822, 452, 140, 52);
-    dragBass.setBounds (822, 512, 140, 52);
-    kbMode.setBounds (822, 576, 140, 44);
+    dragChords.setBounds (822, 452 + y, 140, 52);
+    dragBass.setBounds (822, 512 + y, 140, 52);
+    kbMode.setBounds (822, 576 + y, 140, 44);
 }
 
 //==============================================================================
@@ -666,16 +699,16 @@ void SoundPage::paint (juce::Graphics& g)
     drawPanel (g, { 770, 8, 206, 250 }, "VOLUMEN");
     drawPanel (g, { 24, 270, 560, 150 }, "MOVIMIENTO");
     drawPanel (g, { 596, 270, 380, 150 }, "BAJO Y SALIDA");
-    drawPanel (g, { 24, 432, 952, 214 }, "EFECTOS");
+    drawPanel (g, { 24, 432, 952, 282 }, "EFECTOS");
 
     g.setFont (wide (9.5f, 0.25f, false));
     g.setColour (textDim);
-    g.drawText ("CHORUS", juce::Rectangle<float> (40, 470, 240, 14), juce::Justification::centred, false);
-    g.drawText ("CINTA", juce::Rectangle<float> (290, 470, 240, 14), juce::Justification::centred, false);
-    g.drawText ("DELAY", juce::Rectangle<float> (540, 470, 240, 14), juce::Justification::centred, false);
-    g.drawText ("REVERB", juce::Rectangle<float> (790, 470, 170, 14), juce::Justification::centred, false);
+    g.drawText ("CHORUS", juce::Rectangle<float> (40, 500, 240, 14), juce::Justification::centred, false);
+    g.drawText ("CINTA", juce::Rectangle<float> (290, 500, 240, 14), juce::Justification::centred, false);
+    g.drawText ("DELAY", juce::Rectangle<float> (540, 500, 240, 14), juce::Justification::centred, false);
+    g.drawText ("REVERB", juce::Rectangle<float> (790, 500, 170, 14), juce::Justification::centred, false);
     g.setColour (edge);
-    for (float x : { 285.0f, 535.0f, 785.0f }) g.fillRect (x, 470.0f, 1.0f, 160.0f);
+    for (float x : { 285.0f, 535.0f, 785.0f }) g.fillRect (x, 500.0f, 1.0f, 180.0f);
 
     g.setFont (font (10.5f));
     g.setColour (textDim);
@@ -720,10 +753,10 @@ void SoundPage::resized()
     bassLevel.setBounds (764, 304, kw, kh);
     volume.setBounds (848, 304, kw, kh);
 
-    chorusMix.setBounds (46, 500, kw, kh); chorusRate.setBounds (46 + 78, 500, kw, kh); chorusDepth.setBounds (46 + 156, 500, kw, kh);
-    tapeDrive.setBounds (296, 500, kw, kh); tapeWow.setBounds (296 + 78, 500, kw, kh); tone.setBounds (296 + 156, 500, kw, kh);
-    delayMix.setBounds (546, 500, kw, kh); delayFb.setBounds (546 + 78, 500, kw, kh); delayDiv.setBounds (546 + 156, 520, 76, 44);
-    reverbMix.setBounds (800, 500, kw, kh); reverbSize.setBounds (800 + 80, 500, kw, kh);
+    chorusMix.setBounds (46, 540, kw, kh); chorusRate.setBounds (46 + 78, 540, kw, kh); chorusDepth.setBounds (46 + 156, 540, kw, kh);
+    tapeDrive.setBounds (296, 540, kw, kh); tapeWow.setBounds (296 + 78, 540, kw, kh); tone.setBounds (296 + 156, 540, kw, kh);
+    delayMix.setBounds (546, 540, kw, kh); delayFb.setBounds (546 + 78, 540, kw, kh); delayDiv.setBounds (546 + 156, 560, 76, 44);
+    reverbMix.setBounds (800, 540, kw, kh); reverbSize.setBounds (800 + 80, 540, kw, kh);
 }
 
 //==============================================================================

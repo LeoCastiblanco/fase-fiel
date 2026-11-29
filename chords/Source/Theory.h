@@ -31,10 +31,14 @@ namespace Theory
         int count = 0;                // number of intervals
         std::array<int, 8> iv {};     // semitones above the root, ascending, iv[0] == 0
         int degree = 0;               // 0..6 in the key
+        int dropped = 0;              // colours left out because they'd be "avoid notes" in this scale
         bool has (int semis) const noexcept;
     };
 
-    /** The chord built on a degree (0..6) of the key, with colours and an optional type override. */
+    /** The chord built on a degree (0..6) of the key, with colours and an optional type override.
+        Tensions (9, 11, 13/6) come from the scale. A tension that would be an "avoid note"
+        (a half step above a chord tone) is left out and marked in Chord::dropped, except
+        b9 and b13 on dominant chords (e.g. E7b9 in A harmonic minor), which are allowed. */
     Chord diatonic (int keyPc, int scale, int degree, int colours, int typeOverride = typeAuto);
 
     /** Nearest scale degree for a pitch class (exact if in the scale, otherwise the one just below). */

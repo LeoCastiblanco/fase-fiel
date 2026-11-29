@@ -96,7 +96,10 @@ private:
         bool active = false;
         int source = 0;                // (channel << 8) | value, or autoSource
         Theory::Voicing chord, bassV;
+        bool arp = false;              // chord notes are played by the arpeggiator
+        float vel = 0.8f;
     };
+    struct ArpOff { juce::int64 time; int note; };
     struct Pending { juce::int64 time; int note; float vel; bool bass; int trigger; };
 
     void triggerOn (int sourceId, const Theory::Chord&, float velocity, int sampleOffset, juce::MidiBuffer& out);
@@ -114,6 +117,17 @@ private:
     Theory::Voicing lastVoicing;
     juce::int64 clock = 0;
     int autoStep = -1;
+
+    // Arpeggiator
+    void arpStep (int offset, double stepSamples, juce::MidiBuffer& out);
+    void fireArpOffs (juce::int64 upTo, juce::int64 blockStart, juce::MidiBuffer& out);
+    bool arpHasNotes() const;
+    double arpStepSamples (double bpm) const;
+    std::array<ArpOff, 128> arpOffs;
+    int numArpOffs = 0, arpIndex = 0, arpParity = 0;
+    juce::int64 arpNextTime = -1;      // free-running clock (DAW stopped)
+    bool hostPlaying = false;
+    double currentBpm = 120.0;
     juce::Random rng;
 
     Sound::Synth synth;
