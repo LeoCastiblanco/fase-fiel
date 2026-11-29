@@ -1,0 +1,107 @@
+name: Build LACH Chords
+
+on:
+  push:
+    branches: [ main, 'claude/**' ]
+    paths: [ 'chords/**', '.github/workflows/chords.yml' ]
+  pull_request:
+    paths: [ 'chords/**', '.github/workflows/chords.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # lets the build publish the download
+
+defaults:
+  run:
+    working-directory: chords
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            cmake_extra: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          - name: Windows
+            os: windows-latest
+            cmake_extra: ""
+          - name: Linux
+            os: ubuntu-24.04
+            cmake_extra: ""
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_extra }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Run tests
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a ./build/LACHChordsTests_artefacts/Release/LACHChordsTests interfaz.png
+          elif [ -f build/LACHChordsTests_artefacts/Release/LACHChordsTests.exe ]; then
+            build/LACHChordsTests_artefacts/Release/LACHChordsTests.exe
+          else
+            build/LACHChordsTests_artefacts/Release/LACHChordsTests
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p LACHChords
+          cp -R "build/LACHChords_artefacts/Release/VST3/LACH Chords.vst3" LACHChords/
+          if [ -d "build/LACHChords_artefacts/Release/AU/LACH Chords.component" ]; then
+            cp -R "build/LACHChords_artefacts/Release/AU/LACH Chords.component" LACHChords/
+          fi
+          cp README.md LACHChords/LEEME.md
+          case "${{ runner.os }}" in
+            macOS)
+              # Sign (ad-hoc) after everything is inside the bundle, so macOS and Ableton accept it.
+              for b in LACHChords/*.vst3 LACHChords/*.component; do
+                [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
+              done
+              ditto -c -k --keepParent LACHChords "LACHChords-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path LACHChords -DestinationPath LACHChords-Windows.zip" ;;
+            *)       zip -qr "LACHChords-Linux.zip" LACHChords ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LACHChords-${{ matrix.name }}
+          path: chords/LACHChords-${{ matrix.name }}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: interfaz
+          path: chords/interfaz*.png
+
+      # Every push refreshes one Release, so the newest build is always at
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/chords-descarga/LACHChords-macOS.zip
+      - name: Publish release download
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: chords-descarga
+          target_commitish: ${{ github.sha }}
+          name: LACH Chords (ultima version)
+          body: |
+            Descarga el zip de tu sistema (Mac: LACHChords-macOS.zip), abrelo y sigue LEEME.md.
+          make_latest: false
+          files: chords/LACHChords-${{ matrix.name }}.zip
