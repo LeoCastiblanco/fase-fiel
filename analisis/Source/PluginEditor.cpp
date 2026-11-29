@@ -137,7 +137,7 @@ float GraphView::freqRange() const
             if (res.freqs[i] < res.sampleRate * 0.5) m = std::max (m, std::abs (res.magDb[c][i]));
     for (float r : { 3.0f, 6.0f, 12.0f, 24.0f, 48.0f })
         if (m * 1.15f <= r) return r;
-    return 96.0f;
+    return 60.0f; // deep cuts just run off the bottom
 }
 
 void GraphView::paintFrequencyGrid (juce::Graphics& g, juce::Rectangle<float> a)
@@ -180,9 +180,12 @@ void GraphView::paintCurve (juce::Graphics& g, juce::Rectangle<float> a, const s
     for (size_t i = 0; i < v.size(); ++i)
     {
         if (res.freqs[i] >= res.sampleRate * 0.5) break;
+        if (std::isnan (v[i])) { started = false; continue; }   // no sound here
         const float x = xOfHz (res.freqs[i]);
         const float y = juce::jmap (juce::jlimit (lo, hi, v[i]), lo, hi, a.getBottom(), a.getY());
-        if (! started) { p.startNewSubPath (x, y); started = true; }
+        // Phase wraps around at ±180°: start a new line instead of drawing a vertical jump.
+        const bool wrap = mode == Mode::phase && i > 0 && ! std::isnan (v[i - 1]) && std::abs (v[i] - v[i - 1]) > 180.0f;
+        if (! started || wrap) { p.startNewSubPath (x, y); started = true; }
         else p.lineTo (x, y);
     }
     g.setColour (col);
@@ -284,7 +287,9 @@ void GraphView::paint (juce::Graphics& g)
                 g.setColour (lab::paperInk.withAlpha (0.35f));
                 g.drawVerticalLine (juce::roundToInt (hoverX), a.getY(), a.getBottom());
                 const float v = L.empty() ? 0.0f : L[best];
-                const auto t = hzText (res.freqs[best]) + " Hz   " + (mode == Mode::phase ? juce::String (v, 1) + juce::String::fromUTF8 ("°") : dbText (v));
+                const auto t = hzText (res.freqs[best]) + " Hz   "
+                             + (std::isnan (v) ? juce::String::fromUTF8 ("sin sonido")
+                                               : (mode == Mode::phase ? juce::String (v, 1) + juce::String::fromUTF8 ("°") : dbText (v)));
                 auto box = juce::Rectangle<float> (juce::jmin (hoverX + 8.0f, a.getRight() - 130.0f), a.getY() + 26.0f, 122.0f, 20.0f);
                 g.setColour (lab::paperInk);
                 g.fillRoundedRectangle (box, 4.0f);
@@ -346,7 +351,7 @@ void BandStrip::paint (juce::Graphics& g)
         const float v = res.bandDb[(size_t) b];
         g.setColour (have ? (star ? juce::Colours::white : lab::text) : lab::dim.withAlpha (0.5f));
         g.setFont (lab::font (24.0f, true));
-        g.drawText (have ? dbText (v) : juce::String ("--"), inner.removeFromTop (36.0f), juce::Justification::centredLeft, false);
+        g.drawText (have ? (v < -60.0f ? u ("CORTADO") : dbText (v)) : juce::String ("--"), inner.removeFromTop (36.0f), juce::Justification::centredLeft, false);
 
         // Small centre-zero bar: left = cuts, right = boosts (±12 dB).
         auto bar = inner.removeFromTop (8.0f).withTrimmedTop (1.0f);

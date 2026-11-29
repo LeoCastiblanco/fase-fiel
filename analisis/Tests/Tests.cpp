@@ -213,6 +213,30 @@ int main (int argc, char** argv)
         auto r = measure (p);
         check (r.strongestBand == 0, "strongest band = GRAVES");
         check (magAt (r, 30.0f) < -15.0f, "30 Hz is cut (" + juce::String (magAt (r, 30.0f), 1) + ")");
+        // A very steep low cut (like Pro-Q 96 dB/oct): below the cut there is no sound, so no phase.
+        struct Steep : TestFx
+        {
+            void prepared() override
+            {
+                auto c = juce::dsp::FilterDesign<float>::designIIRHighpassHighOrderButterworthMethod (200.0f, rate, 16);
+                stages.clear();
+                for (auto& co : c) for (int ch = 0; ch < 2; ++ch) { stages.emplace_back(); stages.back().coefficients = co; }
+            }
+            void reset() override { for (auto& f : stages) f.reset(); }
+            void process (juce::AudioBuffer<float>& b) override
+            {
+                for (size_t k = 0; k < stages.size(); ++k)
+                {
+                    const int ch = (int) (k % 2);
+                    auto* d = b.getWritePointer (ch);
+                    for (int i = 0; i < b.getNumSamples(); ++i) d[i] = stages[k].processSample (d[i]);
+                }
+            }
+            std::vector<juce::dsp::IIR::Filter<float>> stages;
+        } steep;
+        auto rs = measure (steep);
+        check (std::isnan (rs.phaseDeg[0][0]), "no phase drawn at 20 Hz under a steep cut");
+        check (Analyzer::verdict (rs).contains ("low cut"), "verdict: " + Analyzer::verdict (rs));
         std::cout << "  verdict: " << Analyzer::verdict (r) << std::endl;
     }
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <limits>
 
 const std::array<Band, numBands>& getBands()
 {
@@ -264,10 +265,15 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
         }
         r.overallDb = count > 0 ? (float) (sum / count) : 0.0f;
         r.spreadDb = hi - lo;
+        // Where the plugin lets almost nothing through (e.g. under a low cut) the phase is just
+        // noise: mark it as "no sound" (NaN) so it isn't drawn or counted.
         for (int i = 0; i < numPoints; ++i)
             for (int c = 0; c < 2; ++c)
-                if (r.magDb[c][(size_t) i] > hi - 60.0f && r.freqs[(size_t) i] < sr * 0.5)
+            {
+                if (r.magDb[c][(size_t) i] < hi - 50.0f) { r.phaseDeg[c][(size_t) i] = std::numeric_limits<float>::quiet_NaN(); continue; }
+                if (r.freqs[(size_t) i] < sr * 0.5)
                     r.maxPhaseDeg = std::max (r.maxPhaseDeg, std::abs (r.phaseDeg[c][(size_t) i]));
+            }
     }
 
     r.ok = true;
@@ -338,6 +344,13 @@ juce::String Analyzer::verdict (const AnalysisResult& r)
                 const auto& b = getBands()[(size_t) r.strongestBand];
                 const float v = std::abs (r.bandPeakDb[(size_t) r.strongestBand]) > std::abs (r.bandDb[(size_t) r.strongestBand]) + 1.0f
                                     ? r.bandPeakDb[(size_t) r.strongestBand] : r.bandDb[(size_t) r.strongestBand];
+                if (v < -30.0f)
+                {
+                    const int sb = r.strongestBand;
+                    if (sb <= 1) return juce::String::fromUTF8 ("Corta los graves (filtro low cut). Donde más actúa: ") + juce::String::fromUTF8 (b.name);
+                    if (sb >= 4) return juce::String::fromUTF8 ("Corta los agudos (filtro high cut). Donde más actúa: ") + juce::String::fromUTF8 (b.name);
+                    return juce::String::fromUTF8 ("Corta casi todo en ") + juce::String::fromUTF8 (b.name);
+                }
                 return juce::String::fromUTF8 ("Donde más actúa: ") + juce::String::fromUTF8 (b.name) + " (" + db (v) + ")";
             }
             return juce::String::fromUTF8 ("Cambia el sonido en varias bandas.");
