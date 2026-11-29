@@ -1,6 +1,6 @@
 # LACH Chords · Generador de acordes
 
-Instrumento (VST3 y AU) que **toca acordes completos con una sola tecla**, siempre dentro de tu tonalidad, con **bajo automático**, **progresiones por género** (pop, reggaetón, trap, afrobeat, R&B, lo-fi) y **su propio sintetizador** con 50 sonidos cálidos. Todo lo que toca sale también como **MIDI**, y la progresión se **arrastra a tu DAW** como clip.
+Instrumento (VST3 y AU) que **toca acordes completos con una sola tecla**, siempre dentro de tu tonalidad, con **bajo automático**, **progresiones por género** (pop, reggaetón, trap, afrobeat, R&B, lo-fi y HITS: progresiones sacadas de canciones exitosas, con nombres propios) y **su propio sintetizador** con 50 sonidos cálidos. Todo lo que toca sale también como **MIDI**, y la progresión se **arrastra a tu DAW** como clip.
 
 ![Interfaz](docs/interfaz.png)
 

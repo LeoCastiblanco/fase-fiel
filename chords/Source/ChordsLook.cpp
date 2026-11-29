@@ -115,7 +115,10 @@ void ChordsLook::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, b
 {
     const bool on = b.getToggleState();
     g.setColour (on ? juce::Colour (0xff2a1a05) : Look::text.withAlpha (b.isEnabled() ? 0.85f : 0.4f));
-    g.setFont (Look::wide (juce::jmin (12.0f, b.getHeight() * 0.42f), 0.12f, on));
+    auto f = Look::wide (juce::jmin (12.0f, b.getHeight() * 0.42f), 0.12f, on);
+    while (f.getHeight() > 8.0f && f.getStringWidthFloat (b.getButtonText()) > b.getWidth() - 8.0f)
+        f = Look::wide (f.getHeight() - 0.5f, 0.08f, on);
+    g.setFont (f);
     g.drawText (b.getButtonText(), b.getLocalBounds().reduced (2, 0), juce::Justification::centred, false);
 }
 

@@ -602,7 +602,7 @@ void ChordsPage::resized()
     scale.setBounds (126, 44, 106, 30);
 
     for (int i = 0; i < genres.size(); ++i)
-        genres[i]->setBounds (274 + (i % 3) * 112, 40 + (i / 3) * 32, 106, 28);
+        genres[i]->setBounds (272 + (i % 4) * 83, 40 + (i / 4) * 32, 79, 28);
 
     prevProg.setBounds (646, 40, 28, 28);
     progName.setBounds (676, 40, 196, 28);

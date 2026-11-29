@@ -10,7 +10,7 @@
 namespace Theory
 {
     constexpr int numScales = 7;
-    constexpr int numGenres = 6;
+    constexpr int numGenres = 7;
 
     juce::StringArray keyNames();      // C, C#/Db ...
     juce::StringArray scaleNames();    // Mayor, Menor, ...
@@ -70,7 +70,7 @@ namespace Theory
     std::vector<int> suggestions (int scale, int degree);
 
     /** A progression from the library. */
-    struct Step { int degree; int colours; };
+    struct Step { int degree; int colours; int type = 0; };   // type: TypeOverride for borrowed chords
     struct Progression
     {
         const char* name;

@@ -214,6 +214,18 @@ static void processorTests (const juce::File& pics)
         setP ("arpOn", 0.0f); setP ("bassMode", 1.0f);
     }
 
+    // Hits genre: borrowed V (major) in the Andalusian cadence
+    {
+        const auto hits = Theory::progressionsForGenre (6);
+        CHECK (hits.size() >= 12 && hits.size() <= 16, "género HITS: " + juce::String ((int) hits.size()) + " progresiones");
+        int andaluza = -1;
+        for (int i = 0; i < (int) hits.size(); ++i) if (juce::String::fromUTF8 (Theory::library()[(size_t) hits[(size_t) i]].name) == "Andaluza") andaluza = i;
+        proc.selectProgression (6, andaluza);
+        proc.apvts.getParameter ("key")->setValueNotifyingHost (proc.apvts.getParameter ("key")->convertTo0to1 (5.0f));  // F minor
+        CHECK (Theory::chordName (proc.chordForStep (3), 5, 1) == "C", "cadencia andaluza en Fa menor termina en C mayor");
+        proc.apvts.getParameter ("key")->setValueNotifyingHost (proc.apvts.getParameter ("key")->convertTo0to1 (9.0f));
+    }
+
     // Progression + MIDI file
     proc.selectProgression (1, 0);
     CHECK (proc.chordForStep (0).degree == 0 && proc.chordForStep (1).degree == 5, "progresión reggaetón clásica i-VI-III-VII");

@@ -183,7 +183,7 @@ Theory::Chord ChordsProcessor::chordForStep (int step) const
 {
     const auto& prog = currentProgression();
     const auto& s = prog.steps[(size_t) (((step % (int) prog.steps.size()) + (int) prog.steps.size()) % (int) prog.steps.size())];
-    return Theory::diatonic (getKey(), getScale(), s.degree, s.colours | getColours(), getTypeOverride());
+    return Theory::diatonic (getKey(), getScale(), s.degree, s.colours | getColours(), s.type != 0 ? s.type : getTypeOverride());
 }
 
 //==============================================================================

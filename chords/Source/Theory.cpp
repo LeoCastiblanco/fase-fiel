@@ -17,7 +17,7 @@ juce::StringArray scaleNames()
 
 juce::StringArray genreNames()
 {
-    return { "POP", juce::String::fromUTF8 ("REGGAETÓN"), "TRAP", "AFROBEAT", "R&B", "LO-FI" };
+    return { "POP", juce::String::fromUTF8 ("REGGAETÓN"), "TRAP", "AFROBEAT", "R&B", "LO-FI", "HITS" };
 }
 
 const std::array<int, 7>& scaleSteps (int scale)
@@ -336,6 +336,7 @@ const std::vector<Progression>& library()
     using S = Step;
     constexpr int M = 0, m = 1, H = 2, D = 3, F = 4, X = 5, L = 6;
     constexpr int s7 = c7, s9 = c9;
+    using Theory::add9; using Theory::sus4;
     static const std::vector<Progression> lib {
         // POP
         { "Clásica",    0, M, { {0,0},{4,0},{5,0},{3,0} } },
@@ -381,6 +382,24 @@ const std::vector<Progression>& library()
         { "Atardecer",  5, M, { {0,s9},{3,s9},{0,s9},{3,s9} } },
         { "Vinilo",     5, D, { {0,s7},{1,s7},{2,s7},{1,s7} } },
         { "Sueño",      5, L, { {0,s7},{1,s7},{0,s7},{1,s7} } },
+        // HITS: progressions taken from well-known hit songs (chord progressions aren't
+        // copyrightable; the names are our own and don't mention the songs).
+        { "Verano Lento",       6, m, { {0,0},{5,0},{2,0},{6,0} } },
+        { "Faro",               6, m, { {0,add9},{5,c9},{6,sus4},{3,c7} } },
+        { "Ironía",             6, M, { {0,0},{1,s7},{3,0},{3,0} } },
+        { "Costa",              6, M, { {0,0},{5,0},{4,0},{3,0} } },
+        { "Costa (verso)",      6, M, { {3,0},{0,0},{5,0},{1,0},{4,0} } },
+        { "Vaivén",             6, m, { {3,0},{5,0},{0,0},{6,0} } },
+        { "Amor de Barrio",     6, m, { {0,0},{2,0},{6,0},{5,0} } },
+        { "Estadio",            6, m, { {0,0},{5,0},{2,0},{6,0} } },
+        { "Brillo Etéreo",      6, X, { {0,0},{4,s7},{6,add9},{3,0} } },
+        { "Autopista Nocturna", 6, D, { {0,0},{4,0},{6,0},{3,0} } },
+        { "Disco Espacial",     6, m, { {0,s7},{4,s7},{3,s7},{3,s7} } },
+        { "Brisa Afro",         6, M, { {3,0},{0,0},{3,0},{0,0} } },
+        { "Despecho",           6, M, { {4,0},{3,0},{5,0},{0,0} } },
+        { "Recuerdo de Playa",  6, m, { {5,0},{3,0},{4,0},{0,0} } },
+        { "Perreo Nocturno",    6, m, { {5,0},{3,0},{0,0},{6,0} } },
+        { "Andaluza",           6, m, { {0,0},{6,0},{5,0},{4,0,typeMajor} } },
     };
     return lib;
 }
