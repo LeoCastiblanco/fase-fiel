@@ -524,8 +524,18 @@ ChordsPage::ChordsPage (ChordsProcessor& p)
     {
         auto* b = colours.add (new juce::TextButton (labels[i]));
         b->setClickingTogglesState (true);
-        b->setTooltip (u8 ("Color del acorde: añade notas (7ª, 9ª, 11ª, 6ª) o cambia la 3ª por la 2ª/4ª (sus)."));
+        b->setTooltip (u8 ("Color del acorde: añade notas (7ª, 9ª, 11ª, 6ª) o cambia la 3ª por la 2ª/4ª (sus). Click: uno a la vez. Shift + click: combina varios."));
         colourAtts.add (new ButtonAttachment (s, ids[i], *b));
+        b->onClick = [this, i, b]
+        {
+            // Normal click keeps only one colour on; shift + click combines several.
+            if (! b->getToggleState() || juce::ModifierKeys::currentModifiers.isShiftDown()) return;
+            static const char* allIds[] = { "col7", "col9", "col11", "colSus2", "colSus4", "colAdd9", "col6" };
+            for (int j = 0; j < 7; ++j)
+                if (j != i)
+                    if (auto* prm = s.getParameter (allIds[j]); prm != nullptr && prm->getValue() > 0.5f)
+                        prm->setValueNotifyingHost (0.0f);
+        };
         addAndMakeVisible (b);
     }
     for (auto* c : { &registerKnob, &strum, &humanize }) addAndMakeVisible (c);

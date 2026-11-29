@@ -1,3 +1,4 @@
+#include <functional>
 // Tests for LACH Chords. Run: LACHChordsTests [folder for pictures]
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
@@ -257,6 +258,34 @@ static void processorTests (const juce::File& pics)
             if (auto os = file.createOutputStream()) png.writeImageToStream (img, *os);
             CHECK (file.existsAsFile(), "imagen " + name);
         };
+        // COLOR buttons: click = one at a time, shift + click = combine
+        {
+            std::function<juce::TextButton* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& txt) -> juce::TextButton*
+            {
+                for (auto* ch : c.getChildren())
+                {
+                    if (auto* tb = dynamic_cast<juce::TextButton*> (ch); tb != nullptr && tb->getButtonText() == txt) return tb;
+                    if (auto* r = find (*ch, txt)) return r;
+                }
+                return nullptr;
+            };
+            auto click = [&] (const juce::String& txt, bool shift)
+            {
+                juce::ModifierKeys::currentModifiers = shift ? juce::ModifierKeys (juce::ModifierKeys::shiftModifier) : juce::ModifierKeys();
+                if (auto* b = find (panel, txt)) static_cast<juce::Component&> (*b).handleCommandMessage (0x2f3f4f99);
+                juce::ModifierKeys::currentModifiers = juce::ModifierKeys();
+            };
+            auto on = [&] (const char* id) { return proc.apvts.getRawParameterValue (id)->load() > 0.5f; };
+            CHECK (find (panel, "7") != nullptr && find (panel, "9") != nullptr, "botones de color encontrados");
+            click ("7", false); click ("9", false);
+            CHECK (on ("col9") && ! on ("col7"), "click en 9 apaga el 7");
+            click ("sus4", true);
+            CHECK (on ("col9") && on ("colSus4"), "shift + click combina 9 y sus4");
+            click ("sus4", false);
+            CHECK (! on ("colSus4") && on ("col9"), "click en un color activo lo apaga");
+            click ("9", false);
+            CHECK (! on ("col9"), "todo apagado");
+        }
         save ("interfaz.png");
         panel.showPage (true);
         save ("interfaz-sonido.png");
