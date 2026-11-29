@@ -10,7 +10,7 @@ Plugin (VST3 y AU) que **nivela una voz como si movieras el fader a mano**: sube
 - **No corta nada.** La curva es continua, como una automatización: aunque cantes una frase pegada ("hola cómo estás"), el volumen pasa de una sílaba a la otra sin saltos, así que no hay clics.
 - **Escucha la toma completa antes de decidir.** Vocal Rider y similares trabajan en vivo y reaccionan tarde. LACH Level graba la toma, sabe qué viene después y prepara cada cambio a tiempo.
 - **Va por sílaba, no por onda.** Las consonantes (s, t, f) y el final natural de cada nota suben o bajan junto con su sílaba. Así no se infla el final de las notas.
-- **Respiraciones aparte.** Las detecta (sonido de aire, sin tono, entre frases) y las deja como estaban. Con RESPIRACIONES las subes, las bajas o las silencias todas juntas, y en la pantalla puedes cambiar cada una por separado.
+- **Respiraciones aparte.** Las detecta (sonido de aire, sin tono, entre frases, aunque no haya silencio antes ni después) y las deja como estaban. Con RESPIRACIONES las subes, las bajas o las silencias todas juntas, y en la pantalla puedes cambiar cada una por separado.
 - **Los silencios no suben**, así que no aparece ruido de fondo.
 
 ## Paso a paso en Ableton Live
@@ -35,12 +35,15 @@ Si después mueves el clip, arrástralo de nuevo. **Freeze** también sirve: pul
 - **Gris:** el contorno de tu voz original.
 - **Ámbar:** tu voz nivelada.
 - **Azul:** las respiraciones.
+- **Rosado:** las eses que estás moviendo con ESES (solo aparece si ESES no está en 0).
 - **Línea crema:** el volumen que se aplica en cada momento (+12 / 0 / −12 dB).
 - **Cambiar una sola respiración:** haz clic sobre ella y arrastra arriba o abajo. **Doble clic** la deja como estaba.
 - **Si se equivocó:** **clic derecho** sobre un pedazo para decirle "esto no es respiración" (o al revés).
 - **Zoom:** rueda del mouse o pellizca el trackpad. Arrastra para moverte. Doble clic en un espacio vacío: acerca / ver todo.
 
 ![Zoom con una respiración seleccionada](docs/interfaz-zoom.png)
+
+![RÁPIDO con ESES en −6 dB: las eses en rosado](docs/interfaz-eses.png)
 
 ## Controles
 
@@ -51,7 +54,9 @@ Si después mueves el clip, arrástralo de nuevo. **Freeze** también sirve: pul
 | **BORRAR** | Quita la nivelación: la pista vuelve a sonar como la grabaste. |
 | **CUÁNTO** | 100 %: todo al mismo volumen. 60-80 %: más parejo, pero conserva algo de tu dinámica. 0 %: sin cambios. |
 | **NIVEL** | A qué volumen queda la voz. 0 dB = el volumen típico de tu toma. |
+| **VELOCIDAD** | Qué tan rápido se mueve el volumen. **LENTO:** por frase, más suave. **AUTO** (recomendado): deja quieta cada nota y hace los cambios entre sílabas, como a mano. **RÁPIDO:** palabra por palabra, lo más parejo posible. |
 | **RESPIRACIONES** | 0 dB: como las grabaste. Más a la izquierda: más bajas. Todo a la izquierda: **MUDO**. Hasta +6 dB para subirlas. |
+| **ESES** | Baja (o sube) solo las eses y sonidos parecidos (s, z, ch, sh), encima de lo que haga su palabra. 0 dB: no las toca. Prueba −4 a −8 dB. |
 | **ESCUCHAR NIVELADA** | Apágalo para comparar con tu voz original (el cambio es suave, sin clics). |
 | **ARRASTRA LA VOZ** | Tu voz nivelada como WAV de 32 bits (misma calidad), empieza en el compás 1. Arrástrala a una pista de Ableton. |
 

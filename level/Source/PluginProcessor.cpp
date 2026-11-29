@@ -24,6 +24,8 @@ LevelProcessor::LevelProcessor()
     levelParam  = apvts.getRawParameterValue ("level");
     breathParam = apvts.getRawParameterValue ("breath");
     listenParam = apvts.getRawParameterValue ("listen");
+    speedParam  = apvts.getRawParameterValue ("speed");
+    essParam    = apvts.getRawParameterValue ("ess");
     for (auto& c : chunks) c.store (nullptr);
     startTimerHz (10);
 }
@@ -53,6 +55,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout LevelProcessor::createLayout
     br.setSkewForCentre (-12.0f);
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "breath", 1 }, "Respiraciones", br, 0.0f, breathDb));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "listen", 1 }, "Escuchar nivelada", true));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "speed", 1 }, "Velocidad",
+                                                        StringArray { "LENTO", "AUTO", String::fromUTF8 ("RÁPIDO") }, 1));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "ess", 1 }, "Eses",
+                                                       NormalisableRange<float> (-12.0f, 6.0f, 0.1f), 0.0f, db));
     return layout;
 }
 
@@ -81,6 +87,8 @@ LevelEngine::Settings LevelProcessor::currentSettings() const
     s.amount = amountParam->load() / 100.0f;
     s.levelDb = levelParam->load();
     s.breathDb = breathParam->load();
+    s.speed = juce::jlimit (0, 2, juce::roundToInt (speedParam->load()));
+    s.essDb = essParam->load();
     return s;
 }
 
@@ -411,6 +419,8 @@ void LevelProcessor::rebuildCurve()
     lastAmount = amountParam->load();
     lastLevel = levelParam->load();
     lastBreath = breathParam->load();
+    lastSpeed = speedParam->load();
+    lastEss = essParam->load();
     curveDirty = false;
     exportReady = false;
     lastEditTime = juce::Time::getMillisecondCounter();
@@ -442,7 +452,9 @@ void LevelProcessor::timerCallback()
 
     if (curveDirty || ! juce::approximatelyEqual (amountParam->load(), lastAmount)
         || ! juce::approximatelyEqual (levelParam->load(), lastLevel)
-        || ! juce::approximatelyEqual (breathParam->load(), lastBreath))
+        || ! juce::approximatelyEqual (breathParam->load(), lastBreath)
+        || ! juce::approximatelyEqual (speedParam->load(), lastSpeed)
+        || ! juce::approximatelyEqual (essParam->load(), lastEss))
         rebuildCurve();
 
     // Once the knobs have stopped moving, write the leveled WAV for drag and drop.
@@ -523,6 +535,8 @@ void LevelProcessor::launchAnalysis()
             lastAmount = amountParam->load();
             lastLevel = levelParam->load();
             lastBreath = breathParam->load();
+            lastSpeed = speedParam->load();
+            lastEss = essParam->load();
         }
         stage = Stage::ready;
         freeChunks();
@@ -728,6 +742,8 @@ void LevelProcessor::loadFile (const juce::File& file)
         lastAmount = amountParam->load();
         lastLevel = levelParam->load();
         lastBreath = breathParam->load();
+        lastSpeed = speedParam->load();
+        lastEss = essParam->load();
         ++generation;
         progress = 1.0;
         stage = Stage::locating;
@@ -863,6 +879,15 @@ bool LevelProcessor::getDisplay (Display& d, int& gen) const
         d.peak = analysis.peak;
         d.kind = analysis.kind;
         d.segments = analysis.segments;
+        d.ess.clear();
+        if (std::abs (essParam->load()) > 0.05f && analysis.bright.size() == analysis.kind.size())
+        {
+            const auto breaths = analysis.breathMask();
+            d.ess.assign (analysis.kind.size(), 0);
+            for (size_t f = 0; f < d.ess.size(); ++f)
+                d.ess[f] = analysis.kind[f] == LevelEngine::unvoiced && analysis.bright[f] >= LevelEngine::sibilantBright
+                           && ! breaths[f] ? 1 : 0;
+        }
     }
     d.origin = captureOrigin.load();
     {

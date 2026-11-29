@@ -87,6 +87,69 @@ float decodePeak (std::uint8_t v) noexcept
 }
 
 //==============================================================================
+namespace
+{
+    struct SpeedShape
+    {
+        int reach;        // frames: the loudest pitched part this close sets the syllable level
+        int average;      // frames: then averaged over this many on each side
+        double insideMs;  // how fast the curve may move in the middle of a note
+        double edgeMs;    // ...and between syllables / around consonants
+    };
+
+    SpeedShape shapeFor (int speed) noexcept
+    {
+        switch (speed)
+        {
+            case slow: return { 14, 5, 60.0, 40.0 };  // by phrase: gentle, keeps more movement
+            case fast: return { 2, 1, 8.0, 6.0 };     // word by word, syllable by syllable
+            default:   return { 6, 2, 25.0, 8.0 };    // AUTO: holds notes steady, moves between syllables
+        }
+    }
+}
+
+std::vector<float> syllableEnvelope (const Analysis& a, int speed)
+{
+    const int n = (int) a.kind.size();
+    const auto& loud = a.loud.size() == a.kind.size() ? a.loud : a.envelope;
+    std::vector<float> env ((size_t) n, a.referenceDb);
+    if (loud.size() != (size_t) n) return env;
+    const auto shape = shapeFor (speed);
+
+    // The loudest pitched part nearby, so consonants and the natural end of each note ride
+    // along with their syllable instead of being pumped up.
+    std::vector<float> peakEnv ((size_t) n, -200.0f);
+    for (int f = 0; f < n; ++f)
+    {
+        if (a.kind[(size_t) f] == silence) continue;
+        float best = -200.0f, any = -200.0f;
+        for (int j = juce::jmax (0, f - shape.reach); j <= juce::jmin (n - 1, f + shape.reach); ++j)
+        {
+            if (a.kind[(size_t) j] == voiced) best = juce::jmax (best, loud[(size_t) j]);
+            if (a.kind[(size_t) j] != silence) any = juce::jmax (any, loud[(size_t) j]);
+        }
+        peakEnv[(size_t) f] = best > -199.0f ? best : any;
+    }
+    for (int f = 0; f < n; ++f)
+    {
+        if (a.kind[(size_t) f] == silence) continue;
+        double sum = 0; int c = 0;
+        for (int j = juce::jmax (0, f - shape.average); j <= juce::jmin (n - 1, f + shape.average); ++j)
+            if (peakEnv[(size_t) j] > -199.0f) { sum += peakEnv[(size_t) j]; ++c; }
+        env[(size_t) f] = c > 0 ? (float) (sum / c) : loud[(size_t) f];
+    }
+    return env;
+}
+
+bool isSibilantFrame (const Analysis& a, int f) noexcept
+{
+    if (f < 0 || f >= (int) a.kind.size() || a.kind[(size_t) f] != unvoiced) return false;
+    if (a.bright.size() != a.kind.size() || a.bright[(size_t) f] < sibilantBright) return false;
+    const int s = a.segmentAtFrame (f);
+    return s < 0 || ! a.segments[(size_t) s].breath;
+}
+
+//==============================================================================
 Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* cancel)
 {
     Analysis a;
@@ -218,8 +281,11 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
         }
         a.referenceDb = percentile (v, 0.5);
     }
+    // The quietest 5 % of the take is only "background noise" when it is far below the voice.
+    // In a short take that is nearly all singing those frames are breaths or soft singing, and
+    // calling them silence would hide the breaths (they would never turn blue).
     const float floorDb = percentile (loud, 0.05);
-    const float silenceDb = juce::jmax (floorDb + 8.0f, a.referenceDb - 45.0f, -80.0f);
+    const float silenceDb = juce::jmax (juce::jmin (floorDb + 8.0f, a.referenceDb - 32.0f), a.referenceDb - 45.0f, -80.0f);
 
     a.kind.assign ((size_t) n, silence);
     for (int f = 0; f < n; ++f)
@@ -227,55 +293,61 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
         if (loud[(size_t) f] < silenceDb) continue;
         a.kind[(size_t) f] = isVoiced[(size_t) f] ? voiced : unvoiced;
     }
-
-    // --- Syllable loudness: the loudest pitched part within 60 ms, so consonants and the
-    //     natural end of each note ride along with their syllable instead of being pumped up.
-    a.envelope.assign ((size_t) n, a.referenceDb);
+    // A breath can have a few frames that look pitched (a bit of voice, a hum). Up to 15 ms of
+    // "pitch" inside a noisy run is still the noisy run, so the breath is not cut in pieces.
+    for (int f = 0; f < n;)
     {
-        constexpr int reach = 8;
-        std::vector<float> peakEnv ((size_t) n, -200.0f);
-        for (int f = 0; f < n; ++f)
-        {
-            if (a.kind[(size_t) f] == silence) continue;
-            float best = -200.0f, any = -200.0f;
-            for (int j = juce::jmax (0, f - reach); j <= juce::jmin (n - 1, f + reach); ++j)
-            {
-                if (a.kind[(size_t) j] == voiced) best = juce::jmax (best, loud[(size_t) j]);
-                if (a.kind[(size_t) j] != silence) any = juce::jmax (any, loud[(size_t) j]);
-            }
-            peakEnv[(size_t) f] = best > -199.0f ? best : any;
-        }
-        for (int f = 0; f < n; ++f)
-        {
-            if (a.kind[(size_t) f] == silence) continue;
-            double s = 0; int c = 0;
-            for (int j = juce::jmax (0, f - 3); j <= juce::jmin (n - 1, f + 3); ++j)
-                if (peakEnv[(size_t) j] > -199.0f) { s += peakEnv[(size_t) j]; ++c; }
-            a.envelope[(size_t) f] = c > 0 ? (float) (s / c) : loud[(size_t) f];
-        }
+        if (a.kind[(size_t) f] != voiced) { ++f; continue; }
+        int e = f;
+        while (e < n && a.kind[(size_t) e] == voiced) ++e;
+        const bool lNoise = f > 0 && a.kind[(size_t) f - 1] == unvoiced;
+        const bool rNoise = e < n && a.kind[(size_t) e] == unvoiced;
+        const bool lOk = f == 0 || a.kind[(size_t) f - 1] != voiced;
+        const bool rOk = e == n || a.kind[(size_t) e] != voiced;
+        if (e - f <= 3 && lOk && rOk && lNoise && rNoise)
+            for (int j = f; j < e; ++j) a.kind[(size_t) j] = unvoiced;
+        f = e;
     }
 
-    // --- Unpitched runs: breath or consonant?
+    a.loud = loud;
+    a.bright.assign ((size_t) n, 0);
+    for (int f = 0; f < n; ++f)
+        a.bright[(size_t) f] = (std::uint8_t) juce::jlimit (0, 255, juce::roundToInt (bright[(size_t) f] * 255.0f));
+
+    a.envelope = syllableEnvelope (a, autoSpeed);
+
+    // --- Unpitched runs: breath or consonant? A run may cross short quiet holes (a breath
+    //     often fades in and out), but never pitched singing.
     {
         int f = 0;
         while (f < n)
         {
             if (a.kind[(size_t) f] != unvoiced) { ++f; continue; }
             int e = f;
-            while (e < n && a.kind[(size_t) e] == unvoiced) ++e;
+            for (;;)
+            {
+                while (e < n && a.kind[(size_t) e] == unvoiced) ++e;
+                int g = e;
+                while (g < n && a.kind[(size_t) g] == silence && g - e <= 6) ++g;
+                if (g < n && g > e && g - e <= 6 && a.kind[(size_t) g] == unvoiced) { e = g; continue; }
+                break;
+            }
 
             Segment seg;
             seg.start = f;
             seg.end = e;
             const double dur = (e - f) * hopSeconds;
             double sumL = 0, sumH = 0, sumR = 0;
+            int active = 0;
             for (int j = f; j < e; ++j)
             {
+                if (a.kind[(size_t) j] != unvoiced) continue;
                 sumL += std::pow (10.0, loud[(size_t) j] / 10.0);
                 sumH += eh[(size_t) j];
                 sumR += er[(size_t) j];
+                ++active;
             }
-            const float meanL = toDb (sumL / (e - f));
+            const float meanL = toDb (sumL / juce::jmax (1, active));
             const float hf = sumR > 1.0e-14 ? (float) (sumH / sumR) : 0.0f;
             int before = 0, after = 0;
             for (int j = f - 1; j >= 0 && a.kind[(size_t) j] == silence && before < 20; --j) ++before;
@@ -283,15 +355,15 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
             const bool gapBefore = before >= 8 || f == 0;
             const bool gapAfter = after >= 8 || e == n;
 
-            // Breaths: long-ish, quiet next to the singing, not hissy like an "s", and next
-            // to a pause (you breathe before a phrase or between phrases).
-            seg.breath = dur >= 0.10 && hf < 0.55f && meanL < a.referenceDb - 8.0f
-                         && (gapBefore || (gapAfter && dur >= 0.18) || dur >= 0.30);
+            // Breaths: long-ish, quieter than the singing, not hissy like an "s", and either next
+            // to a pause or long enough that it can't be a consonant inside a word (a breath taken
+            // right between two phrases has no pause around it).
+            seg.breath = dur >= 0.10 && hf < 0.6f && meanL < a.referenceDb - 5.0f
+                         && (gapBefore || (gapAfter && dur >= 0.15 && hf < 0.5f) || dur >= 0.22);
             a.segments.push_back (seg);
             f = e;
         }
     }
-    juce::ignoreUnused (bright);
     return a;
 }
 
@@ -325,6 +397,10 @@ std::vector<float> computeCurve (const Analysis& a, const Settings& s)
 
     const double breathBase = s.breathDb <= -60.0f ? -80.0 : (double) s.breathDb;
     const float amount = juce::jlimit (0.0f, 1.0f, s.amount);
+    const auto env = syllableEnvelope (a, s.speed);
+    const bool hasBright = a.bright.size() == (size_t) n;
+    const bool moveEss = std::abs (s.essDb) > 0.05f && hasBright;
+    std::vector<std::uint8_t> ess ((size_t) n, 0);
     for (int f = 0; f < n; ++f)
     {
         if (segOf[(size_t) f] >= 0)
@@ -341,19 +417,52 @@ std::vector<float> computeCurve (const Analysis& a, const Settings& s)
             w[(size_t) f] = 0.02;     // ...but the curve may glide through short ones
             continue;
         }
-        const float wanted = amount * (a.referenceDb - a.envelope[(size_t) f]);
+        const float wanted = amount * (a.referenceDb - env[(size_t) f]);
         t[(size_t) f] = (double) (juce::jlimit (-s.maxCutDb, s.maxBoostDb, wanted) + s.levelDb);
         w[(size_t) f] = k == voiced ? 1.0 : 0.3; // consonants mostly follow their syllable
+        if (moveEss && k == unvoiced && a.bright[(size_t) f] >= sibilantBright)
+        {
+            ess[(size_t) f] = 1;
+            t[(size_t) f] += (double) s.essDb;  // ESES: the "s" goes down (or up) on top of its word
+            w[(size_t) f] = 1.0;
+        }
     }
 
-    // Smooth curve: minimise sum w (g - t)^2 + lambda (g[i+1] - g[i])^2 (a tridiagonal system).
+    // How fast the curve may move. AUTO holds a note steady and saves the moves for the joins
+    // between syllables (consonants, dips in the singing), like riding the fader by hand.
+    const auto shape = shapeFor (s.speed);
     const double hopMs = hopSeconds * 1000.0;
-    const double lamVoice = std::pow (juce::jmax (1.0, (double) s.smoothMs / hopMs), 2.0);
+    auto lamFor = [hopMs] (double ms) { return std::pow (juce::jmax (1.0, ms / hopMs), 2.0); };
+    const double lamInside = lamFor (shape.insideMs), lamEdge = lamFor (shape.edgeMs), lamEss = lamFor (6.0);
     const double lamGap = 4.0;
+    std::vector<std::uint8_t> edge ((size_t) n, 0);
+    {
+        const auto& loud = a.loud.size() == (size_t) n ? a.loud : a.envelope;
+        for (int f = 0; f < n; ++f)
+        {
+            bool e = false;
+            for (int j = juce::jmax (0, f - 3); j <= juce::jmin (n - 1, f + 3) && ! e; ++j)
+                e = a.kind[(size_t) j] != voiced;
+            if (! e && f > 0 && f + 1 < n)
+            {
+                // a dip in the singing: quieter than the loudest point on both sides
+                float l = -200.0f, r = -200.0f;
+                for (int j = juce::jmax (0, f - 20); j < f; ++j) l = juce::jmax (l, loud[(size_t) j]);
+                for (int j = f + 1; j <= juce::jmin (n - 1, f + 20); ++j) r = juce::jmax (r, loud[(size_t) j]);
+                e = loud[(size_t) f] < l - 3.0f && loud[(size_t) f] < r - 3.0f;
+            }
+            edge[(size_t) f] = e ? 1 : 0;
+        }
+    }
     std::vector<double> lam ((size_t) juce::jmax (0, n - 1));
     for (int f = 0; f + 1 < n; ++f)
-        lam[(size_t) f] = (a.kind[(size_t) f] == silence || a.kind[(size_t) f + 1] == silence) && segOf[(size_t) f] < 0
-                          && segOf[(size_t) f + 1] < 0 ? lamGap : lamVoice;
+    {
+        const bool gap = (a.kind[(size_t) f] == silence || a.kind[(size_t) f + 1] == silence)
+                         && segOf[(size_t) f] < 0 && segOf[(size_t) f + 1] < 0;
+        if (gap) lam[(size_t) f] = lamGap;
+        else if (ess[(size_t) f] || ess[(size_t) f + 1]) lam[(size_t) f] = juce::jmin (lamEss, lamEdge);
+        else lam[(size_t) f] = edge[(size_t) f] || edge[(size_t) f + 1] ? lamEdge : lamInside;
+    }
 
     std::vector<double> diag ((size_t) n), upper ((size_t) n, 0.0), rhs ((size_t) n);
     for (int f = 0; f < n; ++f)
@@ -394,7 +503,7 @@ std::vector<float> computeCurve (const Analysis& a, const Settings& s)
 juce::MemoryBlock Analysis::toMemory() const
 {
     juce::MemoryOutputStream o;
-    o.writeInt (0x504d4c31); // "PML1"
+    o.writeInt (0x504d4c32); // "PML2" (PML1 + loudness and brightness per frame)
     o.writeDouble (sampleRate);
     o.writeInt (hop);
     o.writeInt64 (length);
@@ -411,6 +520,13 @@ juce::MemoryBlock Analysis::toMemory() const
         o.writeByte ((char) ((s.breath ? 1 : 0) | (s.manual ? 2 : 0)));
         o.writeFloat (s.offsetDb);
     }
+    const bool extra = loud.size() == envelope.size() && bright.size() == envelope.size();
+    o.writeByte (extra ? 1 : 0);
+    if (extra)
+    {
+        for (auto v : loud) o.writeShort ((short) juce::jlimit (-32000, 32000, juce::roundToInt (v * 100.0f)));
+        o.write (bright.data(), bright.size());
+    }
     return o.getMemoryBlock();
 }
 
@@ -418,7 +534,9 @@ Analysis Analysis::fromMemory (const juce::MemoryBlock& m)
 {
     juce::MemoryInputStream in (m, false);
     Analysis a;
-    if (m.getSize() < 32 || in.readInt() != 0x504d4c31) return {};
+    if (m.getSize() < 32) return {};
+    const int magic = in.readInt();
+    if (magic != 0x504d4c31 && magic != 0x504d4c32) return {};
     a.sampleRate = in.readDouble();
     a.hop = in.readInt();
     a.length = in.readInt64();
@@ -443,6 +561,14 @@ Analysis Analysis::fromMemory (const juce::MemoryBlock& m)
         s.offsetDb = in.readFloat();
         a.segments.push_back (s);
     }
+    if (magic == 0x504d4c32 && in.readByte() == 1)
+    {
+        a.loud.resize ((size_t) n);
+        for (auto& v : a.loud) v = (float) in.readShort() / 100.0f;
+        a.bright.resize ((size_t) n);
+        if (in.read (a.bright.data(), n) != n) { a.loud.clear(); a.bright.clear(); }
+    }
+    if (a.loud.size() != (size_t) n) a.loud = a.envelope; // saved by the first version
     return a;
 }
 }

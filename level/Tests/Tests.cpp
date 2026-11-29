@@ -289,6 +289,158 @@ namespace
     }
 }
 
+namespace
+{
+    /** Like LEO's real test: a short take that is almost all singing (no real silence), a noisier
+        room, louder breaths taken right between phrases with no pause on either side. */
+    Song makeTightTake (double sr, juce::int64 seed)
+    {
+        Song s;
+        s.sr = sr;
+        juce::Random rng (seed);
+        double pos = 0.03;
+        for (int phrase = 0; phrase < 4; ++phrase)
+        {
+            if (phrase > 0)
+            {
+                // the breath starts as the last note ends and runs into the next note
+                s.parts.push_back ({ Part::breath, pos - 0.03, 0.30 + 0.1 * rng.nextDouble(), 0.11f, 0, 0 });
+                pos += s.parts.back().length - 0.06;
+            }
+            const int syllables = 4 + rng.nextInt (3);
+            for (int i = 0; i < syllables; ++i)
+            {
+                if (i > 0 && i % 3 == 0)
+                {
+                    s.parts.push_back ({ Part::sibilant, pos, 0.09, 0.22f, 0, 0 });
+                    pos += 0.08;
+                }
+                const float db = -14.0f + 14.0f * rng.nextFloat();
+                const double len = 0.18 + 0.2 * rng.nextDouble();
+                s.parts.push_back ({ Part::vowel, pos, len, juce::Decibels::decibelsToGain (db),
+                                     180.0 + 120.0 * rng.nextDouble(), rng.nextInt (5) });
+                pos += len - 0.02;
+            }
+        }
+        s.audio.assign ((size_t) ((pos + 0.05) * sr), 0.0f);
+        render (s, rng);
+        for (auto& v : s.audio) v += 0.0015f * (rng.nextFloat() * 2.0f - 1.0f); // noisy room, no silence
+        return s;
+    }
+
+    void testRealTake()
+    {
+        std::cout << "Short take, all singing, breaths right between phrases" << std::endl;
+        const double sr = 48000.0;
+        const auto song = makeTightTake (sr, 3);
+        const auto a = LevelEngine::analyse (song.audio.data(), (juce::int64) song.audio.size(), sr);
+        const auto mask = a.breathMask();
+        auto share = [&] (const Part& p)
+        {
+            int in = 0, total = 0;
+            for (int f = (int) ((p.start + 0.05) / LevelEngine::hopSeconds); f < (int) ((p.start + p.length - 0.05) / LevelEngine::hopSeconds); ++f)
+                if (f >= 0 && f < (int) mask.size()) { ++total; in += mask[(size_t) f]; }
+            return total > 0 ? (double) in / total : 0.0;
+        };
+        int breaths = 0, found = 0, sib = 0, sibAsBreath = 0, vowelAsBreath = 0;
+        for (const auto& p : song.parts)
+        {
+            if (p.type == Part::breath) { ++breaths; if (share (p) > 0.6) ++found; }
+            else if (p.type == Part::sibilant) { ++sib; if (share (p) > 0.3) ++sibAsBreath; }
+            else if (share (p) > 0.1) ++vowelAsBreath;
+        }
+        std::cout << "         breaths found " << found << "/" << breaths << ", \"s\" taken for breath " << sibAsBreath << "/" << sib << std::endl;
+        check (found == breaths, "breaths are found even with no pause around them");
+        check (sibAsBreath == 0 && vowelAsBreath == 0, "no \"s\" or syllable is taken for a breath");
+
+        LevelEngine::Settings s;
+        const auto out = applyCurve (song.audio, LevelEngine::computeCurve (a, s), a.hop);
+        s.breathDb = -12.0f;
+        const auto quieter = applyCurve (song.audio, LevelEngine::computeCurve (a, s), a.hop);
+        double change = 0; int nb = 0;
+        for (const auto& p : song.parts)
+            if (p.type == Part::breath)
+            {
+                const double m0 = p.start + 0.08, m1 = p.start + p.length - 0.08;
+                change += rmsDb (quieter, m0, m1, sr) - rmsDb (out, m0, m1, sr); ++nb;
+            }
+        std::cout << "         RESPIRACIONES -12 dB moves the breaths " << change / juce::jmax (1, nb) << " dB" << std::endl;
+        check (nb > 0 && change / nb < -8.0, "the RESPIRACIONES knob really moves these breaths");
+    }
+
+    void testSpeedAndEss()
+    {
+        std::cout << "VELOCIDAD and ESES" << std::endl;
+        const double sr = 48000.0;
+        auto song = makeSong (sr, 30.0, 21);
+        // A swelling note inside each syllable (gets louder and softer), like real singing.
+        for (const auto& p : song.parts)
+            if (p.type == Part::vowel)
+                for (int n = 0; n < (int) (p.length * sr); ++n)
+                {
+                    const auto k = (size_t) (p.start * sr) + (size_t) n;
+                    if (k < song.audio.size())
+                        song.audio[k] *= juce::Decibels::decibelsToGain (5.0f * (float) std::sin (juce::MathConstants<double>::pi * n / (p.length * sr)));
+                }
+        const auto a = LevelEngine::analyse (song.audio.data(), (juce::int64) song.audio.size(), sr);
+
+        // How uneven the singing stays inside each syllable (60 ms pieces), per speed.
+        auto unevenness = [&] (int speed)
+        {
+            LevelEngine::Settings st;
+            st.speed = speed;
+            const auto y = applyCurve (song.audio, LevelEngine::computeCurve (a, st), a.hop);
+            double sum = 0; int c = 0;
+            for (const auto& p : song.parts)
+            {
+                if (p.type != Part::vowel || p.length < 0.25) continue;
+                std::vector<double> v;
+                for (double t = p.start + 0.04; t + 0.06 <= p.start + p.length - 0.04; t += 0.03)
+                    v.push_back (rmsDb (y, t, t + 0.06, sr));
+                if (v.size() < 2) continue;
+                sum += *std::max_element (v.begin(), v.end()) - *std::min_element (v.begin(), v.end());
+                ++c;
+            }
+            return sum / juce::jmax (1, c);
+        };
+        const double slow = unevenness (LevelEngine::slow), autoS = unevenness (LevelEngine::autoSpeed), fast = unevenness (LevelEngine::fast);
+        std::cout << "         movement left inside a syllable: LENTO " << slow << " dB, AUTO " << autoS << " dB, RAPIDO " << fast << " dB" << std::endl;
+        check (fast < autoS && autoS < slow, "RAPIDO follows the voice closer than AUTO, and AUTO closer than LENTO");
+        check (fast < 2.0, "RAPIDO levels nearly word by word");
+
+        // Smooth in every speed.
+        for (int sp = 0; sp < 3; ++sp)
+        {
+            LevelEngine::Settings st;
+            st.speed = sp;
+            st.essDb = -10.0f;
+            const auto c = LevelEngine::computeCurve (a, st);
+            double worst = 0;
+            for (size_t i = 1; i < c.size(); ++i) worst = juce::jmax (worst, (double) std::abs (c[i] - c[i - 1]));
+            const double perMs = worst / (LevelEngine::hopSeconds * 1000.0);
+            if (sp == 2 || perMs >= 1.5)
+                std::cout << "         fastest change at speed " << sp << ": " << perMs << " dB per ms" << std::endl;
+            check (perMs < 1.5, "speed " + juce::String (sp) + ": still no jumps (no clicks)");
+        }
+
+        // ESES -8 dB: only the "s" sounds go down.
+        LevelEngine::Settings st;
+        const auto base = applyCurve (song.audio, LevelEngine::computeCurve (a, st), a.hop);
+        st.essDb = -8.0f;
+        const auto deEssed = applyCurve (song.audio, LevelEngine::computeCurve (a, st), a.hop);
+        double sChange = 0, vChange = 0; int ns = 0, nv = 0;
+        for (const auto& p : song.parts)
+        {
+            const double m0 = p.start + 0.03, m1 = p.start + p.length - 0.03;
+            if (p.type == Part::sibilant) { sChange += rmsDb (deEssed, m0, m1, sr) - rmsDb (base, m0, m1, sr); ++ns; }
+            if (p.type == Part::vowel) { vChange += std::abs (rmsDb (deEssed, p.start + 0.07, p.start + p.length - 0.07, sr)
+                                                              - rmsDb (base, p.start + 0.07, p.start + p.length - 0.07, sr)); ++nv; }
+        }
+        std::cout << "         ESES -8 dB: \"s\" " << sChange / ns << " dB, syllables " << vChange / nv << " dB" << std::endl;
+        check (sChange / ns < -6.0 && vChange / nv < 0.5, "ESES lowers the \"s\" sounds and leaves the singing alone");
+    }
+}
+
 #ifndef PML_ENGINE_ONLY
 void testPlugin (const juce::String& screenshot);
 #endif
@@ -298,6 +450,8 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     testEngine (48000.0);
     testEngine (44100.0);
+    testRealTake();
+    testSpeedAndEss();
 #ifndef PML_ENGINE_ONLY
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
 #else
@@ -632,6 +786,23 @@ void testPlugin (const juce::String& screenshot)
         save (*ed, out, 2.0f);
         std::cout << "  interface picture: " << out.getFullPathName() << std::endl;
 
+        // RAPIDO + ESES -6 dB: the "s" sounds being moved show in pink.
+        {
+            auto setParam = [&] (const char* id, float v)
+            { auto* prm = proc.apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+            setParam ("speed", 2.0f);
+            setParam ("ess", -6.0f);
+            proc.runBackgroundNow();
+            e->refreshNow();
+            e->getPanel().getScreen().setView (0.30, 0.25);
+            save (*ed, out.getSiblingFile (out.getFileNameWithoutExtension() + "-eses.png"), 2.0f);
+            e->getPanel().getScreen().setView (0.0, 1.0);
+            setParam ("speed", 1.0f);
+            setParam ("ess", 0.0f);
+            proc.runBackgroundNow();
+            e->refreshNow();
+        }
+
         // Zoomed in on a phrase with a breath selected.
         {
             LevelProcessor::Display d;
@@ -654,15 +825,15 @@ void testPlugin (const juce::String& screenshot)
         // Resizing: corner drag keeps the shape, everything scales, and the size is remembered.
         {
             const bool resizable = ed->isResizable();
-            ed->setSize (1410, 900);
+            ed->setSize (1620, 900);
             const auto t = e->getPanel().getTransform();
             const bool scaled = std::abs (t.mat00 - 1.5f) < 0.01f;
             save (*ed, out.getSiblingFile (out.getFileNameWithoutExtension() + "-grande.png"), 1.0f);
             ed.reset();
             std::unique_ptr<juce::AudioProcessorEditor> again (proc.createEditor());
-            const bool remembered = again->getWidth() == 1410 && again->getHeight() == 900;
-            again->setSize (470, 300);
-            const bool small = again->getWidth() == 470;
+            const bool remembered = again->getWidth() == 1620 && again->getHeight() == 900;
+            again->setSize (540, 300);
+            const bool small = again->getWidth() == 540;
             again.reset();
             check (resizable && scaled && remembered && small, "plugin window resizes (50-200 %) and remembers its size");
             proc.apvts.state.setProperty ("uiWidth", LevelEditor::baseWidth, nullptr);

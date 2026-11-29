@@ -126,7 +126,7 @@ private:
     bool dragHover = false;
     juce::ToggleButton listen { "ESCUCHAR NIVELADA" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt;
-    LabelledKnob amount, level, breath;
+    LabelledKnob amount, level, breath, speed, ess;
 
     juce::String shownStatus;
     LevelProcessor::Stage shownStage = LevelProcessor::Stage::empty;
@@ -142,7 +142,7 @@ public:
     void resized() override;
     void paint (juce::Graphics&) override {}
 
-    static constexpr int baseWidth = 940, baseHeight = 600;
+    static constexpr int baseWidth = 1080, baseHeight = 600;
     LevelPanel& getPanel() { return panel; }
     void refreshNow() { panel.refreshNow(); }
 

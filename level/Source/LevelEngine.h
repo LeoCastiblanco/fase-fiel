@@ -37,7 +37,9 @@ namespace LevelEngine
         double sampleRate = 0.0;
         int hop = 0;                       // samples per frame
         juce::int64 length = 0;            // samples analysed
-        std::vector<float> envelope;       // dB: how loud the syllable around each frame is
+        std::vector<float> envelope;       // dB: how loud the syllable around each frame is (AUTO speed)
+        std::vector<float> loud;           // dB: loudness around each frame (~45 ms, as the ear hears it)
+        std::vector<std::uint8_t> bright;  // share of the sound above 4 kHz (0..255): high = "s"
         std::vector<std::uint8_t> kind;    // Kind per frame
         std::vector<std::uint8_t> peak;    // waveform overview per frame (0..255, dB scale)
         std::vector<Segment> segments;     // every unpitched run (breaths and consonants)
@@ -61,8 +63,20 @@ namespace LevelEngine
         float breathDb = 0.0f;     // RESPIRACIONES: change for every breath (<= -60 means mute)
         float maxBoostDb = 18.0f;
         float maxCutDb = 18.0f;
-        float smoothMs = 25.0f;    // how fast the curve may move inside a phrase
+        int speed = 1;             // VELOCIDAD: 0 = LENTO (by phrase), 1 = AUTO, 2 = RAPIDO (word by word)
+        float essDb = 0.0f;        // ESES: extra volume for the "s" sounds (0 = they follow their word)
     };
+
+    enum Speed { slow = 0, autoSpeed = 1, fast = 2 };
+
+    /** Brightness (share above 4 kHz, 0..255) from which an unpitched sound counts as an "s". */
+    constexpr std::uint8_t sibilantBright = 115;
+
+    /** How loud the syllable around each frame is, for a VELOCIDAD setting. */
+    std::vector<float> syllableEnvelope (const Analysis&, int speed);
+
+    /** Is this frame an "s"-like hiss (unpitched, bright, not a breath)? */
+    bool isSibilantFrame (const Analysis&, int frame) noexcept;
 
     Analysis analyse (const float* mono, juce::int64 length, double sampleRate, CancelFlag* cancel = nullptr);
 

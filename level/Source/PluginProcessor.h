@@ -85,6 +85,7 @@ public:
         double sampleRate = 0.0;
         juce::int64 length = 0, origin = 0;
         std::vector<std::uint8_t> peak, kind;
+        std::vector<std::uint8_t> ess;   // 1 where an "s" is being moved by ESES (empty when ESES is 0)
         std::vector<float> curveDb;
         std::vector<LevelEngine::Segment> segments;
     };
@@ -171,7 +172,7 @@ private:
     int lastLocateTry = 0;
     std::atomic<int> loadError { 0 };
     bool curveDirty = false;
-    float lastAmount = -1.0f, lastLevel = -99.0f, lastBreath = -99.0f;
+    float lastAmount = -1.0f, lastLevel = -99.0f, lastBreath = -99.0f, lastSpeed = -1.0f, lastEss = -99.0f;
 
     juce::ThreadPool pool { 1 };
     LevelEngine::CancelFlag cancelFlag { false };
@@ -183,6 +184,8 @@ private:
     std::atomic<float>* amountParam = nullptr;
     std::atomic<float>* levelParam = nullptr;
     std::atomic<float>* breathParam = nullptr;
+    std::atomic<float>* speedParam = nullptr;
+    std::atomic<float>* essParam = nullptr;
     std::atomic<float>* listenParam = nullptr;
     juce::LinearSmoothedValue<float> listenMix;
 

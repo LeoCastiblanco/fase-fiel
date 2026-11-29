@@ -24,6 +24,8 @@ namespace
     const char* const productSecond = "LEVEL";
 }
 
+namespace { const juce::Colour essPink (0xffe9a0a0); } // the "s" sounds ESES is moving
+
 //==============================================================================
 LabelledKnob::LabelledKnob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
                             const juce::String& t, const juce::String& tip, juce::Colour accent)
@@ -52,7 +54,7 @@ void LabelledKnob::paint (juce::Graphics& g)
 {
     g.setFont (wide (11.5f, 0.2f));
     g.setColour (cream);
-    g.drawText (title, getLocalBounds().removeFromTop (18), juce::Justification::centred, false);
+    g.drawFittedText (title, getLocalBounds().removeFromTop (18), juce::Justification::centred, 1, 0.7f);
 }
 
 //==============================================================================
@@ -215,6 +217,7 @@ void LevelScreen::paint (juce::Graphics& g)
         item (amber, "NIVELADA", false);
         item (air, "RESPIRACIONES", false);
         item (cream, "VOLUMEN", true);
+        if (! disp.ess.empty()) item (essPink, "ESES", false);
     }
 
     const auto st = proc.getStage();
@@ -277,7 +280,7 @@ void LevelScreen::paint (juce::Graphics& g)
         const int f0 = (int) std::floor ((viewStart + viewLen * c / cols) * n);
         const int f1 = juce::jmax (f0 + 1, (int) std::floor ((viewStart + viewLen * (c + 1) / cols) * n));
         float po = 0.0f, pl = 0.0f;
-        bool br = false;
+        bool br = false, es = false;
         for (int f = juce::jmax (0, f0); f < juce::jmin (n, f1); ++f)
         {
             const float pk = LevelEngine::decodePeak (recording ? live[(size_t) f] : disp.peak[(size_t) f]);
@@ -285,10 +288,11 @@ void LevelScreen::paint (juce::Graphics& g)
             const float gain = lin.empty() ? 1.0f : lin[(size_t) juce::jmin (f, (int) lin.size() - 1)];
             pl = juce::jmax (pl, pk * gain);
             if (! isBreath.empty() && isBreath[(size_t) f]) br = true;
+            if (! recording && (size_t) f < disp.ess.size() && disp.ess[(size_t) f]) es = true;
         }
         const float x = w.getX() + (float) c + 0.5f;
         const float hl = peakHeight (pl) * half * 0.96f;
-        g.setColour (recording ? rec.withAlpha (0.85f) : (br ? air.withAlpha (0.85f) : amber.withAlpha (0.88f)));
+        g.setColour (recording ? rec.withAlpha (0.85f) : (br ? air.withAlpha (0.85f) : (es ? essPink.withAlpha (0.9f) : amber.withAlpha (0.88f))));
         if (hl > 0.3f) g.drawVerticalLine ((int) x, mid - hl, mid + hl);
         const float ho = peakHeight (po) * half * 0.96f;
         if (c == 0) { origTop.startNewSubPath (x, mid - ho); origBottom.startNewSubPath (x, mid + ho); }
@@ -659,7 +663,13 @@ LevelPanel::LevelPanel (LevelProcessor& p)
              amber),
       breath (p.apvts, "breath", "RESPIRACIONES",
               juce::String::fromUTF8 ("Cambia solo las respiraciones. 0 dB: quedan como las grabaste. Todo a la izquierda: se silencian."),
-              air)
+              air),
+      speed (p.apvts, "speed", "VELOCIDAD",
+             juce::String::fromUTF8 ("Qué tan rápido mueve el volumen. LENTO: por frase, más suave. AUTO: deja quieta cada nota y mueve entre sílabas, como a mano. RÁPIDO: palabra por palabra."),
+             amber),
+      ess (p.apvts, "ess", "ESES",
+           juce::String::fromUTF8 ("Baja (o sube) solo las eses y sonidos parecidos (s, z, ch, sh). 0 dB: siguen a su palabra, sin cambio."),
+           essPink)
 {
     brandLogo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
 
@@ -691,7 +701,7 @@ LevelPanel::LevelPanel (LevelProcessor& p)
     listenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "listen", listen);
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &screen, &dragTile, &meter, &captureButton, &loadButton, &clearButton, &listen, &amount, &level, &breath })
+             &screen, &dragTile, &meter, &captureButton, &loadButton, &clearButton, &listen, &amount, &level, &breath, &speed, &ess })
         addAndMakeVisible (c);
     setSize (LevelEditor::baseWidth, LevelEditor::baseHeight);
     startTimerHz (30);
@@ -737,21 +747,21 @@ void LevelPanel::timerCallback()
         repaint (24, 394, 236, 184);
     }
     if (! juce::approximatelyEqual (in, shownIn)) { shownIn = in; repaint (24, 394, 236, 184); }
-    if (! juce::approximatelyEqual (gain, shownGain)) { shownGain = gain; repaint (708, 394, 208, 110); }
+    if (! juce::approximatelyEqual (gain, shownGain)) { shownGain = gain; repaint (848, 394, 208, 110); }
 }
 
 void LevelPanel::resized()
 {
-    screen.setBounds (24, 78, 892, 300);
-    meter.setBounds (626, 20, 290, 44);
+    screen.setBounds (24, 78, 1032, 300);
+    meter.setBounds (766, 20, 290, 44);
     captureButton.setBounds (42, 430, 200, 46);
     loadButton.setBounds (42, 484, 118, 30);
     clearButton.setBounds (166, 484, 76, 30);
-    amount.setBounds (292, 424, 124, 120);
-    level.setBounds (422, 424, 124, 120);
-    breath.setBounds (552, 424, 124, 120);
+    // Five knobs in a row: how much, where, how fast, then the breaths and the "s" sounds.
+    LabelledKnob* knobs[] = { &amount, &level, &speed, &breath, &ess };
+    for (int i = 0; i < 5; ++i) knobs[i]->setBounds (286 + i * 108, 424, 104, 120);
     listen.setBounds (300, 548, 220, 24);
-    dragTile.setBounds (724, 514, 176, 50);
+    dragTile.setBounds (864, 514, 176, 50);
 }
 
 void LevelPanel::paint (juce::Graphics& g)
@@ -794,8 +804,8 @@ void LevelPanel::paint (juce::Graphics& g)
 
     // Panels.
     drawPanel (g, { 24.0f, 394.0f, 236.0f, 184.0f }, "CAPTURA");
-    drawPanel (g, { 274.0f, 394.0f, 420.0f, 184.0f }, juce::String::fromUTF8 ("NIVELACIÓN"));
-    drawPanel (g, { 708.0f, 394.0f, 208.0f, 184.0f }, "SALIDA");
+    drawPanel (g, { 274.0f, 394.0f, 560.0f, 184.0f }, juce::String::fromUTF8 ("NIVELACIÓN"));
+    drawPanel (g, { 848.0f, 394.0f, 208.0f, 184.0f }, "SALIDA");
 
     // Status + input meter.
     {
@@ -817,7 +827,7 @@ void LevelPanel::paint (juce::Graphics& g)
 
     // What the plugin is doing right now: a centre-zero meter.
     {
-        auto r = juce::Rectangle<float> (724.0f, 430.0f, 176.0f, 66.0f);
+        auto r = juce::Rectangle<float> (864.0f, 430.0f, 176.0f, 66.0f);
         g.setFont (font (10.0f));
         g.setColour (textDim);
         g.drawText ("VOLUMEN AHORA", r.removeFromTop (16.0f), juce::Justification::centredLeft, false);
