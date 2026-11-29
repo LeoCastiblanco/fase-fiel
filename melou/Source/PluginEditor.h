@@ -1,0 +1,226 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "PluginProcessor.h"
+#include "MelouLook.h"
+
+using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
+
+/** Black knob with its label printed under it; shows the value while you turn it. */
+struct Knob : public juce::Component
+{
+    Knob (juce::AudioProcessorValueTreeState&, const juce::String& id, const juce::String& label, const juce::String& tip = {});
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    juce::Slider slider;
+    juce::String label;
+    std::unique_ptr<SliderAttachment> att;
+};
+
+/** Hardware-style button: red LED above a black cap. Either a toggle (bool parameter),
+    one choice of a choice parameter (radio), or a plain action. */
+class LedButton : public juce::Button
+{
+public:
+    explicit LedButton (const juce::String& text);
+    void bindToggle (juce::AudioProcessorValueTreeState&, const juce::String& id);
+    void bindChoice (juce::AudioProcessorValueTreeState&, const juce::String& id, int index);
+    /** Re-reads the parameter; returns true if the LED changed. */
+    bool refresh();
+    void setLit (bool on) { if (lit != on) { lit = on; repaint(); } }
+    bool showLed = true;
+protected:
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+    void clicked() override;
+private:
+    juce::RangedAudioParameter* param = nullptr;
+    int choiceIndex = -1;
+    bool lit = false;
+    std::unique_ptr<ButtonAttachment> att;
+};
+
+/** Small black label with the current choice (wave, sub octave); click to step through. */
+class CycleButton : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    CycleButton (juce::AudioProcessorValueTreeState&, const juce::String& id);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    bool refresh();
+private:
+    juce::RangedAudioParameter* param = nullptr;
+    int shown = -1;
+};
+
+/** Red LED screen; click to open its menu. */
+class LcdDisplay : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
+    void setLines (const juce::StringArray& l) { if (l != lines) { lines = l; repaint(); } }
+    std::function<void()> onClick;
+    float textHeight = 13.0f;
+    bool centred = false;
+private:
+    juce::StringArray lines;
+};
+
+/** Thin keys, 5 octaves: sounding notes pink, the arpeggio chord lilac. Click to play. */
+class Keyboard : public juce::Component
+{
+public:
+    explicit Keyboard (MelouProcessor&);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    bool refresh();
+    static constexpr int lowNote = 36, numWhite = 36;
+private:
+    int noteAt (juce::Point<float>) const;
+    juce::Rectangle<float> keyRect (int note, bool& black) const;
+    MelouProcessor& proc;
+    int pressed = -1;
+    std::array<juce::uint8, 128> shown {};
+};
+
+/** Pitch (springs back to the centre) and modulation wheels. */
+class Wheel : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    Wheel (MelouProcessor&, bool pitch);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    bool refresh();
+private:
+    MelouProcessor& proc;
+    bool isPitch;
+    float value = 0.0f, startValue = 0.0f, shown = -9.0f;
+};
+
+/** Drag the arpeggio from here into the DAW as a MIDI clip. */
+class DragMidi : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit DragMidi (MelouProcessor&);
+    void paint (juce::Graphics&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+private:
+    MelouProcessor& proc;
+    bool dragging = false;
+};
+
+/** Output meter (top right, same in every LACH plugin) with a CLIP light you click to reset. */
+class OutputMeter : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit OutputMeter (MelouProcessor&);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    bool refresh();
+private:
+    MelouProcessor& proc;
+    float shown[2] { -1.0f, -1.0f };
+    bool shownClip = false;
+};
+
+/** Visual stereo image (only to look at, it doesn't change the sound): a goniometer cloud
+    (tall = mono centre, wide = stereo) and a correlation bar under it. */
+class StereoImager : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit StereoImager (MelouProcessor&);
+    void paint (juce::Graphics&) override;
+    void refresh();
+private:
+    MelouProcessor& proc;
+    static constexpr int numPoints = 600;
+    std::array<float, numPoints> xs {}, ys {};
+    int writePos = 0;
+    float corr = 1.0f;
+    std::array<float, 1024> tmpL {}, tmpR {};
+};
+
+//==============================================================================
+/** Everything at the base size; the editor scales it as a whole. */
+class MainPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit MainPanel (MelouProcessor&);
+    ~MainPanel() override;
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void refreshNow() { timerCallback(); }
+    std::function<void (int percent)> onSizeChosen;
+    void setSizeShown (int percent);
+private:
+    void timerCallback() override;
+    void showPresetMenu();
+    void showKeyMenu();
+    void savePreset();
+    void showEnvelope (bool filter);
+    void paintStudio (juce::Graphics&);
+    void paintSynthBody (juce::Graphics&);
+
+    MelouProcessor& proc;
+    juce::AudioProcessorValueTreeState& s;
+    juce::Image logo;
+    juce::ComboBox sizeBox;
+    StereoImager imager;
+    OutputMeter meter;
+
+    // PROGRAMA / CANCIÓN
+    LcdDisplay progNumber, progName, keyDisplay;
+    LedButton prevPreset { juce::String::fromUTF8 ("◀") }, nextPreset { juce::String::fromUTF8 ("▶") }, savePresetButton { "GUARDAR" };
+    LedButton scaleKeys { "ESCALA" }, freeKeys { "LIBRE" }, monoButton { "MONO" }, polyButton { "POLI" }, legatoButton { "LEGATO" };
+    Knob glide, volume;
+
+    // ARPEGIADOR
+    LedButton arpOn { "ON" }, arpUp { juce::String::fromUTF8 ("↑") }, arpUpDown { juce::String::fromUTF8 ("↑↓") }, arpDown { juce::String::fromUTF8 ("↓") },
+              arpRandom { "AZAR" }, arpRhythm { "RITMO" };
+    LedButton t7 { "7" }, t9 { "9" }, t11 { "11" }, t13 { "13" };
+    LcdDisplay chordDisplay;
+    Knob arpRate, arpOct, arpGate, arpSwing;
+    DragMidi dragMidi;
+
+    // OSCILADORES
+    std::array<std::unique_ptr<CycleButton>, 3> waves;
+    CycleButton subOct;
+    juce::OwnedArray<Knob> oscKnobs;
+    Knob subLevel, noise, unison, drift, fm;
+    LedButton syncButton { "SYNC" }, analogButton { juce::String::fromUTF8 ("ANALÓG.") }, digitalButton { "DIGITAL" };
+    Knob lfoRate, vibrato, width, velSens;
+
+    // FILTRO / ENVOLVENTES / EFECTOS
+    Knob cutoff, reso, filterEnv, drive, keyTrack, lfoFilter;
+    LedButton envAmp { "AMP" }, envFilter { "FILTRO" };
+    Knob ampA, ampD, ampS, ampR, filA, filD, filS, filR;
+    Knob chorus, delay, reverb, tape;
+
+    Wheel pitchWheel, modWheel;
+    Keyboard keyboard;
+
+    juce::Array<LedButton*> leds;
+    juce::Array<CycleButton*> cycles;
+    juce::String shownPreset;
+    juce::TooltipWindow tooltips { this, 700 };
+};
+
+class MelouEditor : public juce::AudioProcessorEditor
+{
+public:
+    static constexpr int baseWidth = 1000, baseHeight = 790;
+    explicit MelouEditor (MelouProcessor&);
+    ~MelouEditor() override;
+    void resized() override;
+    MainPanel& getPanel() { return panel; }
+private:
+    MelouProcessor& proc;
+    MelouLook look;
+    MainPanel panel;
+};

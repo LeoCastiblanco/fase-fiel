@@ -1,0 +1,535 @@
+#include "Synth.h"
+#include <cmath>
+
+namespace Sound
+{
+static constexpr double twoPi = juce::MathConstants<double>::twoPi;
+
+juce::StringArray waveNames()   { return { "SIERRA", "CUADRADA", juce::String::fromUTF8 ("TRIÁNG."), "SENO" }; }
+juce::StringArray octaveNames() { return { "-2", "-1", "0", "+1", "+2" }; }
+juce::StringArray delayDivisionNames() { return { "1/16", "1/8", "1/8 punt.", "1/4", "1/4 punt.", "1/2" }; }
+double delayDivisionBeats (int i)
+{
+    static const double b[] = { 0.25, 0.5, 0.75, 1.0, 1.5, 2.0 };
+    return b[juce::jlimit (0, 5, i)];
+}
+
+static inline void advance (double& ph, double inc) { ph += inc; ph -= std::floor (ph); }
+
+/** Band-limited step correction (polyBLEP) for a falling jump of 2 at phase 0. */
+static inline float blep (double t, double dt)
+{
+    if (t < dt)       { t /= dt; return (float) (t + t - t * t - 1.0); }
+    if (t > 1.0 - dt) { t = (t - 1.0) / dt; return (float) (t * t + t + t + 1.0); }
+    return 0.0f;
+}
+
+static inline double wrap (double t) { return t - std::floor (t); }
+
+/** One oscillator sample. shape changes the wave: pulse width, triangle skew, saw colour, sine fold. */
+static inline float oscSample (int wave, double t, double dt, float shape)
+{
+    switch (wave)
+    {
+        case saw:
+        {
+            float s = (float) (2.0 * t - 1.0) - blep (t, dt);
+            if (shape > 0.001f)
+            {
+                // A second saw a third of a cycle later, subtracted: a hollower, brassier colour.
+                const double t2 = wrap (t + 0.3333);
+                s -= shape * 0.75f * ((float) (2.0 * t2 - 1.0) - blep (t2, dt));
+                s *= 1.0f / (1.0f + 0.35f * shape);
+            }
+            return s;
+        }
+        case square:
+        {
+            const double w = 0.5 - 0.44 * shape;
+            float s = t < w ? 1.0f : -1.0f;
+            s += blep (t, dt);
+            s -= blep (wrap (t + 1.0 - w), dt);
+            return s - (float) (2.0 * w - 1.0);     // keep it centred as the width changes
+        }
+        case triangle:
+        {
+            const double a = 0.5 + 0.48 * shape;
+            return (float) (t < a ? -1.0 + 2.0 * t / a : 1.0 - 2.0 * (t - a) / (1.0 - a));
+        }
+        default:
+        {
+            const float s = (float) std::sin (twoPi * t);
+            if (shape < 0.001f) return s;
+            return (float) std::sin (juce::MathConstants<double>::halfPi * (1.0 + 3.0 * shape) * s);
+        }
+    }
+}
+
+//==============================================================================
+void Envelope::gate (bool on, bool retrigger)
+{
+    if (on)
+    {
+        if (retrigger || stage == idle || stage == release) { stage = attack; counter = 0; }
+    }
+    else if (stage != idle) { stage = release; counter = 0; }
+}
+
+float Envelope::next()
+{
+    // Coefficients refreshed every 32 samples (cheap, and still follows knob moves).
+    auto coefFor = [this] (float seconds) { return 1.0f - (float) std::exp (-1.0 / (juce::jmax (0.0005, (double) seconds) * sr)); };
+    switch (stage)
+    {
+        case idle: return 0.0f;
+        case attack:
+            if (counter-- <= 0) { counter = 32; coef = coefFor (att / 1.79f); }
+            value += (1.2f - value) * coef;                // RC charge aiming past the top
+            if (value >= 1.0f) { value = 1.0f; stage = decay; counter = 0; }
+            return value;
+        case decay:
+            if (counter-- <= 0) { counter = 32; coef = coefFor (dec / 3.0f); }
+            value += (sus - value) * coef;
+            if (std::abs (value - sus) < 0.0005f) stage = sustain;
+            return value;
+        case sustain:
+            value += (sus - value) * 0.002f;
+            return value;
+        case release:
+            if (counter-- <= 0) { counter = 32; coef = coefFor (rel / 3.0f); }
+            value -= value * coef;
+            if (value < 0.0001f) { value = 0.0f; stage = idle; }
+            return value;
+    }
+    return 0.0f;
+}
+
+//==============================================================================
+void Ladder::reset()
+{
+    for (auto& s : stage) s = 0.0f;
+    for (auto& s : stageTanh) s = 0.0f;
+    for (auto& d : delay) d = 0.0f;
+}
+
+void Ladder::setParams (float cutoffHz, float reso, float drive, bool clean)
+{
+    // Tuning polynomials of the classic improved ladder model: keep cutoff and resonance
+    // accurate up high, where a plain one-pole chain would drift.
+    const double fc = juce::jlimit (0.0005, 0.45, (double) cutoffHz / sr);
+    const double f = fc * 0.5;                                  // runs twice per sample
+    const double fcr = 1.8730 * fc * fc * fc + 0.4955 * fc * fc - 0.6490 * fc + 0.9988;
+    const double acr = -3.9364 * fc * fc + 1.8409 * fc + 0.9968;
+    tune = (float) (1.0 - std::exp (-twoPi * f * fcr));
+    resQuad = (float) (4.0 * juce::jlimit (0.0f, 1.08f, reso * 1.08f) * acr);
+    linear = clean;
+    inGain = clean ? 1.0f : 0.55f + 2.6f * drive * drive + 0.4f * drive;  // how hard the transistors are pushed
+    outGain = 1.0f / inGain * (clean ? 1.0f : 1.0f + 0.35f * drive);
+}
+
+float Ladder::process (float in) noexcept
+{
+    in *= inGain;
+    auto sat = [this] (float x) { return linear ? x : std::tanh (x); };
+    for (int j = 0; j < 2; ++j)
+    {
+        const float input = in - resQuad * delay[5];
+        delay[0] = stage[0] = delay[0] + tune * (sat (input) - stageTanh[0]);
+        for (int k = 1; k < 4; ++k)
+        {
+            const float x = stage[k - 1];
+            stageTanh[k - 1] = sat (x);
+            stage[k] = delay[k] + tune * (stageTanh[k - 1] - (k != 3 ? stageTanh[k] : sat (delay[k])));
+            delay[k] = stage[k];
+        }
+        delay[5] = (stage[3] + delay[4]) * 0.5f;              // half-sample phase compensation
+        delay[4] = stage[3];
+    }
+    if (! std::isfinite (delay[5])) { reset(); return 0.0f; }
+    return delay[5] * outGain;
+}
+
+//==============================================================================
+void Voice::prepare (double sampleRate)
+{
+    sr = sampleRate;
+    amp.setSampleRate (sr);
+    fenv.setSampleRate (sr);
+    filterL.setSampleRate (sr);
+    filterR.setSampleRate (sr);
+    rnd.setSeed ((juce::int64) (size_t) this);
+    for (auto& o : ph) for (auto& p : o) p = rnd.nextDouble();
+}
+
+void Voice::kill()
+{
+    active = held = false;
+    amp.reset(); fenv.reset();
+    filterL.reset(); filterR.reset();
+    note = -1;
+}
+
+void Voice::start (int n, float velocity, bool legato, bool glide, const Params& p, juce::Random& r)
+{
+    const bool wasActive = active;
+    note = n;
+    vel = velocity;
+    active = held = true;
+    targetPitch = n;
+    if (! (glide && wasActive && p.glide > 0.0005f)) pitch = n;
+
+    if (! legato || ! wasActive)
+    {
+        if (! wasActive)
+        {
+            filterL.reset(); filterR.reset();
+            dcL = dcR = dcInL = dcInR = 0.0f;
+            pan = (r.nextFloat() * 2.0f - 1.0f) * 0.5f * p.width;
+            if (p.character == digital)
+                for (auto& o : ph) for (auto& x : o) x = 0.0;     // digital: same attack every time
+            phLfo = r.nextDouble();
+            for (int k = 0; k < maxUnison; ++k) uniPan[(size_t) k] = 0.0f;
+        }
+        amp.gate (true, true);
+        fenv.gate (true, true);
+    }
+}
+
+void Voice::release()
+{
+    held = false;
+    amp.gate (false, false);
+    fenv.gate (false, false);
+}
+
+void Voice::render (float* left, float* right, int num, const Params& p)
+{
+    if (! active) return;
+    amp.set (p.ampA, p.ampD, p.ampS, p.ampR);
+    fenv.set (p.filA, p.filD, p.filS, p.filR);
+
+    const bool analogChar = p.character == analog;
+    const int uni = p.unison < 0.02f ? 1 : 1 + juce::roundToInt (p.unison * (maxUnison - 1));
+    const float spreadCents = 4.0f + 36.0f * p.unison;
+    std::array<double, maxUnison> uniRatio {};
+    for (int k = 0; k < uni; ++k)
+    {
+        const float pos = uni == 1 ? 0.0f : (float) k / (float) (uni - 1) * 2.0f - 1.0f;
+        uniRatio[(size_t) k] = std::exp2 (pos * spreadCents * 0.5 / 1200.0);
+        uniPan[(size_t) k] = pos * p.width;
+    }
+    const float uniNorm = 1.0f / std::sqrt ((float) uni);
+    const bool stereoPath = uni > 1;
+    const float velGain = 1.0f - p.velSens + p.velSens * vel;
+    const double glideCoef = p.glide > 0.0005f ? 1.0 - std::exp (-1.0 / (p.glide * 0.35 * sr)) : 1.0;
+    const double nyq = 0.48;
+    const float driftAmt = analogChar ? p.drift : 0.0f;
+    const float vibCents = p.vibrato + p.modWheel * 30.0f;
+    const float gl = std::sqrt (0.5f * (1.0f - pan)), gr = std::sqrt (0.5f * (1.0f + pan));
+    const float dcCoef = 1.0f - (float) (twoPi * 12.0 / sr);
+
+    for (int i = 0; i < num; ++i)
+    {
+        pitch += (targetPitch - pitch) * glideCoef;
+        advance (phLfo, p.lfoRate / sr);
+        const float lfo = (float) std::sin (twoPi * phLfo);
+
+        // Slow, independent drift per oscillator (analog character).
+        if (driftCounter-- <= 0)
+        {
+            driftCounter = 2048;
+            for (auto& t : driftTarget) t = (rnd.nextFloat() * 2.0f - 1.0f) * 5.0f * driftAmt;
+        }
+        for (int o = 0; o < 3; ++o) drift[(size_t) o] += (driftTarget[(size_t) o] - drift[(size_t) o]) * 0.0004f;
+
+        const double basePitch = pitch + p.bendSemis + vibCents * lfo / 100.0;
+        std::array<double, 3> f {};
+        for (int o = 0; o < 3; ++o)
+        {
+            const auto& op = p.osc[(size_t) o];
+            const double m = basePitch + (op.octave - 2) * 12.0 + op.tune + drift[(size_t) o] / 100.0;
+            f[(size_t) o] = 440.0 * std::exp2 ((m - 69.0) / 12.0) / sr;
+        }
+
+        float outL = 0.0f, outR = 0.0f;
+        for (int k = 0; k < uni; ++k)
+        {
+            const double r = uniRatio[(size_t) k];
+            const double dt1 = juce::jmin (nyq, f[0] * r), dt2 = juce::jmin (nyq, f[1] * r), dt3 = juce::jmin (nyq, f[2] * r);
+            auto& p1 = ph[0][(size_t) k];
+            auto& p2 = ph[1][(size_t) k];
+            auto& p3 = ph[2][(size_t) k];
+
+            const float s3 = oscSample (p.osc[2].wave, p3, dt3, p.osc[2].shape);
+            double t1 = p1;
+            if (p.fm > 0.001f) t1 = wrap (p1 + p.fm * 0.5 * s3);    // osc 3 bends osc 1's phase (FM)
+            const float s1 = oscSample (p.osc[0].wave, t1, dt1, p.osc[0].shape);
+            float s2 = oscSample (p.osc[1].wave, p2, dt2, p.osc[1].shape);
+
+            float v = p.osc[0].level * s1 + p.osc[1].level * s2 + p.osc[2].level * s3;
+
+            advance (p3, dt3);
+            const double before1 = p1;
+            advance (p1, dt1);
+            if (p.sync && p1 < before1)
+            {
+                // Osc 1 started a new cycle: restart osc 2 there (hard sync).
+                const double frac = dt1 > 0.0 ? p1 / dt1 : 0.0;
+                p2 = frac * dt2;
+            }
+            else advance (p2, dt2);
+
+            if (k == 0)
+            {
+                if (p.sub > 0.001f) v += p.sub * (phSub < 0.5 ? 0.9f : -0.9f) * (float) uni * uniNorm;
+                const double subDt = f[0] * (p.subOct == 0 ? 0.5 : 0.25) / std::exp2 ((p.osc[0].octave - 2) + p.osc[0].tune / 12.0);
+                advance (phSub, subDt);
+            }
+            v *= uniNorm;
+            if (stereoPath)
+            {
+                const float pk = uniPan[(size_t) k];
+                outL += v * std::sqrt (0.5f * (1.0f - pk));
+                outR += v * std::sqrt (0.5f * (1.0f + pk));
+            }
+            else outL += v;
+        }
+
+        if (p.noise > 0.001f)
+        {
+            const float w = rnd.nextFloat() * 2.0f - 1.0f;
+            noiseLp += 0.35f * (w - noiseLp);
+            const float nz = p.noise * 0.7f * (0.6f * w + 0.8f * noiseLp);
+            outL += stereoPath ? nz * 0.707f : nz;
+            if (stereoPath) outR += nz * 0.707f;
+        }
+
+        // Filter, with cutoff moved by envelope, keyboard, LFO and velocity.
+        const float fe = fenv.next();
+        if (coefCounter-- <= 0)
+        {
+            coefCounter = 4;
+            const float oct = p.filterEnv * fe * 7.0f + p.keyTrack * (float) (pitch - 60.0) / 12.0f
+                            + p.lfoFilter * lfo * 2.0f + p.velSens * (vel - 0.7f) * 1.5f;
+            const float fc = juce::jlimit (16.0f, 22000.0f, p.cutoff * std::exp2 (oct));
+            filterL.setParams (fc, p.reso, p.drive, ! analogChar);
+            if (stereoPath) filterR.setParams (fc, p.reso, p.drive, ! analogChar);
+        }
+        const float a = amp.next() * velGain * 0.8f;
+        float yl, yr;
+        if (stereoPath)
+        {
+            yl = filterL.process (outL * 0.55f) * a;
+            yr = filterR.process (outR * 0.55f) * a;
+        }
+        else
+        {
+            const float y = filterL.process (outL * 0.55f) * a;
+            yl = y * gl * 1.414f; yr = y * gr * 1.414f;
+        }
+        // DC blocker (pulse widths and sync can leave a small offset).
+        const float ol = yl - dcInL + dcCoef * dcL; dcInL = yl; dcL = ol;
+        const float orr = yr - dcInR + dcCoef * dcR; dcInR = yr; dcR = orr;
+        left[i] += ol;
+        right[i] += orr;
+
+        if (! amp.active()) { active = false; note = -1; break; }
+    }
+}
+
+//==============================================================================
+void Synth::prepare (double sampleRate)
+{
+    for (auto& v : voices) v.prepare (sampleRate);
+    reset();
+}
+
+void Synth::reset()
+{
+    for (auto& v : voices) v.kill();
+    stackSize = 0;
+}
+
+void Synth::noteOn (int n, float velocity)
+{
+    if (mono)
+    {
+        // Remember the note (last one wins) so releasing it goes back to the one still held.
+        for (int i = 0; i < stackSize; ++i)
+            if (stack[(size_t) i] == n) { for (int j = i; j < stackSize - 1; ++j) { stack[(size_t) j] = stack[(size_t) j + 1]; stackVel[(size_t) j] = stackVel[(size_t) j + 1]; } --stackSize; break; }
+        if (stackSize >= (int) stack.size()) { for (int j = 0; j < stackSize - 1; ++j) { stack[(size_t) j] = stack[(size_t) j + 1]; stackVel[(size_t) j] = stackVel[(size_t) j + 1]; } --stackSize; }
+        stack[(size_t) stackSize] = n; stackVel[(size_t) stackSize] = velocity; ++stackSize;
+
+        auto& v = voices[0];
+        const bool overlapping = v.active && v.held;
+        v.start (n, velocity, legato && overlapping, ! legato || overlapping, params, rnd);
+        return;
+    }
+
+    Voice* target = nullptr;
+    for (auto& v : voices) if (v.active && v.note == n) { target = &v; break; }
+    if (target == nullptr) for (auto& v : voices) if (! v.active) { target = &v; break; }
+    if (target == nullptr)
+    {
+        for (auto& v : voices) if (! v.held && (target == nullptr || v.age < target->age)) target = &v;
+        if (target == nullptr) for (auto& v : voices) if (target == nullptr || v.age < target->age) target = &v;
+    }
+    target->age = ++counter;
+    target->start (n, velocity, false, false, params, rnd);
+}
+
+void Synth::noteOff (int n)
+{
+    if (mono)
+    {
+        int idx = -1;
+        for (int i = 0; i < stackSize; ++i) if (stack[(size_t) i] == n) idx = i;
+        if (idx < 0) return;
+        const bool wasTop = idx == stackSize - 1;
+        for (int j = idx; j < stackSize - 1; ++j) { stack[(size_t) j] = stack[(size_t) j + 1]; stackVel[(size_t) j] = stackVel[(size_t) j + 1]; }
+        --stackSize;
+        auto& v = voices[0];
+        if (! wasTop || ! v.active) return;
+        if (stackSize > 0) v.start (stack[(size_t) stackSize - 1], stackVel[(size_t) stackSize - 1], legato, true, params, rnd);
+        else v.release();
+        return;
+    }
+    for (auto& v : voices) if (v.active && v.held && v.note == n) v.release();
+}
+
+void Synth::allNotesOff()
+{
+    stackSize = 0;
+    for (auto& v : voices) if (v.active) v.release();
+}
+
+void Synth::render (float* l, float* r, int num)
+{
+    if (mono) voices[0].render (l, r, num, params);
+    else for (auto& v : voices) v.render (l, r, num, params);
+}
+
+//==============================================================================
+void Effects::prepare (double sampleRate, int maxBlock)
+{
+    sr = sampleRate;
+    juce::dsp::ProcessSpec spec { sr, (juce::uint32) juce::jmax (1, maxBlock), 2 };
+    chorus.prepare (spec);
+    chorus.setCentreDelay (7.0f);
+    chorus.setFeedback (0.0f);
+    chorus.setRate (0.45f);
+    reverb.setSampleRate (sr);
+    tapeL.assign ((size_t) (sr * 0.03) + 4, 0.0f);
+    tapeR.assign (tapeL.size(), 0.0f);
+    dlyL.assign ((size_t) (sr * 3.0) + 4, 0.0f);
+    dlyR.assign (dlyL.size(), 0.0f);
+    volume.reset (sr, 0.05);
+    delayTime.reset (sr, 0.2);
+    reset();
+}
+
+void Effects::reset()
+{
+    chorus.reset();
+    reverb.reset();
+    std::fill (tapeL.begin(), tapeL.end(), 0.0f); std::fill (tapeR.begin(), tapeR.end(), 0.0f);
+    std::fill (dlyL.begin(), dlyL.end(), 0.0f);   std::fill (dlyR.begin(), dlyR.end(), 0.0f);
+    tapePos = dlyPos = 0;
+    toneL = toneR = fbLpL = fbLpR = 0.0f;
+}
+
+void Effects::process (juce::AudioBuffer<float>& buf, int num, const FxParams& p, double bpm)
+{
+    auto* L = buf.getWritePointer (0);
+    auto* R = buf.getWritePointer (1);
+
+    // 1. Chorus (one knob: more = wetter and deeper)
+    if (p.chorus > 0.001f)
+    {
+        chorus.setDepth (0.2f + 0.45f * p.chorus);
+        chorus.setMix (0.15f + 0.4f * p.chorus);
+        juce::dsp::AudioBlock<float> block (buf);
+        auto sub = block.getSubBlock (0, (size_t) num);
+        chorus.process (juce::dsp::ProcessContextReplacing<float> (sub));
+    }
+
+    // 2. Tape: warm saturation, a little wow & flutter and a softer top.
+    if (p.tape > 0.001f)
+    {
+        const int size = (int) tapeL.size();
+        const float drive = 1.0f + p.tape * 3.5f;
+        const float norm = 1.0f / std::tanh (drive);
+        const double toneHz = 2000.0 * std::pow (10.0, 1.0 - 0.3 * p.tape);
+        const float ta = 1.0f - (float) std::exp (-twoPi * juce::jmin (toneHz, 0.45 * sr) / sr);
+        const float wow = p.tape * 0.6f;
+        for (int i = 0; i < num; ++i)
+        {
+            tapeL[(size_t) tapePos] = L[i];
+            tapeR[(size_t) tapePos] = R[i];
+            advance (wowPh, 0.55 / sr); advance (flutPh, 6.3 / sr);
+            const double d = (4.0 + wow * (1.6 * std::sin (twoPi * wowPh) + 0.22 * std::sin (twoPi * flutPh))) * 0.001 * sr;
+            double rp = tapePos - d; while (rp < 0) rp += size;
+            const int i0 = (int) rp; const float fr = (float) (rp - i0); const int i1 = (i0 + 1) % size;
+            float l = tapeL[(size_t) i0] + fr * (tapeL[(size_t) i1] - tapeL[(size_t) i0]);
+            float r = tapeR[(size_t) i0] + fr * (tapeR[(size_t) i1] - tapeR[(size_t) i0]);
+            l = std::tanh (drive * l) * norm; r = std::tanh (drive * r) * norm;
+            toneL += ta * (l - toneL); toneR += ta * (r - toneR);
+            L[i] = toneL; R[i] = toneR;
+            if (++tapePos >= size) tapePos = 0;
+        }
+    }
+
+    // 3. Ping-pong delay synced to the song tempo.
+    const double dTime = juce::jlimit (0.02, 2.9, 60.0 / juce::jmax (30.0, bpm) * delayDivisionBeats (p.delayDiv));
+    if (p.delay > 0.001f)
+    {
+        const int size = (int) dlyL.size();
+        delayTime.setTargetValue ((float) dTime);
+        const float a = 1.0f - (float) std::exp (-twoPi * 4500.0 / sr);
+        const float fb = 0.25f + 0.4f * p.delay, mix = 0.15f + 0.4f * p.delay;
+        for (int i = 0; i < num; ++i)
+        {
+            const double d = delayTime.getNextValue() * sr;
+            double rp = dlyPos - d; while (rp < 0) rp += size;
+            const int i0 = (int) rp; const float fr = (float) (rp - i0); const int i1 = (i0 + 1) % size;
+            const float ol = dlyL[(size_t) i0] + fr * (dlyL[(size_t) i1] - dlyL[(size_t) i0]);
+            const float orr = dlyR[(size_t) i0] + fr * (dlyR[(size_t) i1] - dlyR[(size_t) i0]);
+            fbLpL += a * (ol - fbLpL); fbLpR += a * (orr - fbLpR);
+            dlyL[(size_t) dlyPos] = 0.5f * (L[i] + R[i]) + fb * fbLpR;
+            dlyR[(size_t) dlyPos] = fb * fbLpL;
+            L[i] += mix * ol;
+            R[i] += mix * orr;
+            if (++dlyPos >= size) dlyPos = 0;
+        }
+    }
+    else delayTime.setCurrentAndTargetValue ((float) dTime);
+
+    // 4. Reverb
+    if (p.reverb > 0.001f)
+    {
+        juce::Reverb::Parameters rp;
+        rp.roomSize = 0.55f + 0.4f * p.reverb;
+        rp.damping = 0.4f;
+        rp.wetLevel = p.reverb * 0.55f;
+        rp.dryLevel = 1.0f - 0.35f * p.reverb;
+        rp.width = 1.0f;
+        reverb.setParameters (rp);
+        reverb.processStereo (L, R, num);
+    }
+
+    // 5. Volume and a gentle safety limiter (untouched below -2 dB, never past 0 dB).
+    volume.setTargetValue (juce::Decibels::decibelsToGain (p.volumeDb));
+    auto soft = [] (float x)
+    {
+        const float a = std::abs (x);
+        if (a <= 0.8f) return x;
+        return std::copysign (0.8f + 0.2f * std::tanh ((a - 0.8f) / 0.2f), x);
+    };
+    for (int i = 0; i < num; ++i)
+    {
+        const float v = volume.getNextValue();
+        L[i] = soft (L[i] * v);
+        R[i] = soft (R[i] * v);
+    }
+}
+}

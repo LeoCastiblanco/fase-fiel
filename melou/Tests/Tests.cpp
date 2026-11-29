@@ -1,0 +1,276 @@
+// Tests for LACH Melou. Run: LACHMelouTests [folder for pictures]
+#include "../Source/PluginProcessor.h"
+#include "../Source/PluginEditor.h"
+#include <iostream>
+#include <cmath>
+
+static int failures = 0;
+#define CHECK(cond, msg) do { if (! (cond)) { ++failures; std::cout << "FALLA: " << msg << "\n"; } else std::cout << "ok: " << msg << "\n"; } while (0)
+
+struct FakeHead : juce::AudioPlayHead
+{
+    double ppq = 0.0; bool playing = false;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setBpm (120.0);
+        p.setIsPlaying (playing);
+        p.setPpqPosition (ppq);
+        p.setTimeSignature (TimeSignature { 4, 4 });
+        return p;
+    }
+};
+
+static juce::String noteList (const Theory::ArpChord& c)
+{
+    juce::String s;
+    for (int i = 0; i < c.count; ++i) s << c.notes[(size_t) i] << " ";
+    return s.trim();
+}
+
+static void theoryTests()
+{
+    using namespace Theory;
+    auto am = arpChord (57, 9, 1, t7 | t9);
+    CHECK (noteList (am) == "57 60 64 67 71", "La menor, A + 7 + 9 = A C E G B (" + noteList (am) + ")");
+    CHECK (chordName (am, 9, 1) == "Am9", "nombre Am9: " + chordName (am, 9, 1));
+    auto g7 = arpChord (55, 0, 0, t7);
+    CHECK (chordName (g7, 0, 0) == "G7", "V de Do mayor con 7 = G7");
+    auto c11 = arpChord (60, 0, 0, t11);
+    CHECK ((c11.skipped & t11) != 0 && c11.count == 3, "11 sobre acorde mayor se omite (nota de evitar)");
+    auto dm11 = arpChord (62, 0, 0, t7 | t9 | t11);
+    CHECK (chordName (dm11, 0, 0) == "Dm11", "ii con 7 9 11 = Dm11: " + chordName (dm11, 0, 0));
+    auto f = arpChord (65, 0, 0, t7 | t11);
+    CHECK (chordName (f, 0, 0).contains ("#11"), "IV de Do mayor con 11 = #11: " + chordName (f, 0, 0));
+    auto e7b9 = arpChord (64, 9, 2, t7 | t9);
+    CHECK (chordName (e7b9, 9, 2) == "E7(b9)", "V en La menor armónica con 9 = E7(b9): " + chordName (e7b9, 9, 2));
+    auto c13 = arpChord (67, 0, 0, t7 | t13);
+    CHECK (chordName (c13, 0, 0) == "G13", "G7 + 13 = G13: " + chordName (c13, 0, 0));
+    CHECK (snapToScale (61, 9, 1) == 60, "C# en La menor cae a C");
+    CHECK (snapToScale (69, 9, 1) == 69, "A queda igual");
+    CHECK (keyDisplayName (9, 1) == "La menor", "nombre de tonalidad: " + keyDisplayName (9, 1));
+}
+
+static void ladderTests()
+{
+    const double sr = 48000.0;
+    // Self-oscillation: top resonance, no input, it must sing near the cutoff.
+    Sound::Ladder lad;
+    lad.setSampleRate (sr);
+    lad.reset();
+    lad.setParams (1000.0f, 1.0f, 0.3f, false);
+    std::vector<float> y ((size_t) sr);
+    for (size_t i = 0; i < y.size(); ++i) y[i] = lad.process (i == 0 ? 0.1f : 0.0f);
+    double rms = 0.0; int crossings = 0;
+    for (size_t i = y.size() / 2; i < y.size(); ++i) { rms += y[i] * y[i]; if (y[i - 1] < 0.0f && y[i] >= 0.0f) ++crossings; }
+    rms = std::sqrt (rms / (y.size() / 2));
+    const double freq = crossings * 2.0;
+    CHECK (rms > 0.05, "filtro auto-oscila con resonancia al tope (rms " + juce::String (rms, 3) + ")");
+    CHECK (freq > 850.0 && freq < 1150.0, "auto-oscila cerca del corte: " + juce::String (freq, 0) + " Hz para 1000 Hz");
+
+    // Slope: 24 dB per octave (about -48 dB two octaves above the cutoff).
+    auto gainAt = [&] (double hz, float cutoff, float reso)
+    {
+        Sound::Ladder l; l.setSampleRate (sr); l.reset(); l.setParams (cutoff, reso, 0.0f, true);
+        double in = 0.0, out = 0.0;
+        for (int i = 0; i < (int) sr; ++i)
+        {
+            const float x = 0.1f * (float) std::sin (juce::MathConstants<double>::twoPi * hz * i / sr);
+            const float o = l.process (x);
+            if (i > sr / 2) { in += x * x; out += o * o; }
+        }
+        return juce::Decibels::gainToDecibels ((float) std::sqrt (out / in));
+    };
+    const float pass = gainAt (100.0, 1000.0f, 0.0f), stop = gainAt (4000.0, 1000.0f, 0.0f);
+    CHECK (pass > -1.5f, "pasa los graves: " + juce::String (pass, 1) + " dB a 100 Hz");
+    CHECK (stop < -40.0f, "corta 24 dB/oct: " + juce::String (stop, 1) + " dB dos octavas arriba");
+    const float peak = gainAt (1000.0, 1000.0f, 0.85f), low = gainAt (100.0, 1000.0f, 0.85f);
+    CHECK (peak > low + 6.0f, "resonancia resalta el corte (" + juce::String (peak, 1) + " dB) y adelgaza los graves (" + juce::String (low, 1) + " dB), como el hardware");
+}
+
+static juce::MidiBuffer render (MelouProcessor& p, juce::AudioBuffer<float>& buf, juce::MidiBuffer in)
+{
+    p.processBlock (buf, in);
+    return in;
+}
+
+static void presetTests()
+{
+    const auto& fac = Presets::factory();
+    CHECK (fac.size() >= 60, "hay " + juce::String ((int) fac.size()) + " presets de fábrica");
+    juce::StringArray names;
+    bool allValid = true;
+    for (auto& pr : fac)
+    {
+        names.addIfNotAlreadyThere (pr.name);
+        for (auto& v : pr.values) allValid = allValid && Presets::soundParamIds().contains (v.first);
+    }
+    CHECK (names.size() == (int) fac.size(), "nombres de preset sin repetir");
+    CHECK (allValid, "todos los valores de los presets existen");
+
+    MelouProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    juce::String report;
+    bool allClean = true, allAudible = true;
+    for (int i = 0; i < (int) fac.size(); ++i)
+    {
+        p.loadPreset (i);
+        p.prepareToPlay (48000.0, 512);
+        const bool bass = fac[(size_t) i].category == "Bajos";
+        const int note = bass ? 40 : 60;
+        juce::AudioBuffer<float> buf (2, 512);
+        double sum = 0.0; float peak = 0.0f; long count = 0; bool finite = true;
+        for (int b = 0; b < 190; ++b)                       // ~2 s
+        {
+            juce::MidiBuffer m;
+            if (b == 0) m.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), 0);
+            if (b == 140) m.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+            render (p, buf, m);
+            for (int c = 0; c < 2; ++c)
+                for (int k = 0; k < 512; ++k)
+                {
+                    const float v = buf.getSample (c, k);
+                    finite = finite && std::isfinite (v);
+                    peak = juce::jmax (peak, std::abs (v));
+                    if (b >= 4 && b < 140) { sum += v * v; ++count; }
+                }
+        }
+        const float rmsDb = juce::Decibels::gainToDecibels ((float) std::sqrt (sum / juce::jmax (1L, count)));
+        report << fac[(size_t) i].name << ": " << juce::String (rmsDb, 1) << " dB rms, pico " << juce::String (peak, 2) << "\n";
+        if (! finite || peak > 1.0f) { allClean = false; std::cout << "  problema en " << fac[(size_t) i].name << "\n"; }
+        if (rmsDb < -40.0f) { allAudible = false; std::cout << "  muy bajo: " << fac[(size_t) i].name << "\n"; }
+    }
+    std::cout << report;
+    CHECK (allClean, "todos los presets suenan limpios (sin NaN, sin pasar 0 dB)");
+    CHECK (allAudible, "todos los presets se oyen");
+}
+
+static void playTests()
+{
+    MelouProcessor p;
+    FakeHead head;
+    p.setPlayHead (&head);
+    p.prepareToPlay (48000.0, 480);
+    juce::AudioBuffer<float> buf (2, 480);
+    auto set = [&] (const char* id, float v) { auto* pr = p.apvts.getParameter (id); pr->setValueNotifyingHost (pr->convertTo0to1 (v)); };
+
+    // Keys in "solo escala": C# in A minor plays C.
+    set ("keysMode", 1.0f); set ("key", 9.0f); set ("scale", 1.0f); set ("arpOn", 0.0f);
+    juce::MidiBuffer m; m.addEvent (juce::MidiMessage::noteOn (1, 61, (juce::uint8) 100), 0);
+    auto out = render (p, buf, m);
+    int got = -1;
+    for (const auto meta : out) if (meta.getMessage().isNoteOn()) got = meta.getMessage().getNoteNumber();
+    CHECK (got == 60, "modo ESCALA: C# en La menor suena C (salió " + juce::String (got) + ")");
+    juce::MidiBuffer off; off.addEvent (juce::MidiMessage::noteOff (1, 61), 0);
+    out = render (p, buf, off);
+    bool released = false;
+    for (const auto meta : out) released = released || (meta.getMessage().isNoteOff() && meta.getMessage().getNoteNumber() == 60);
+    CHECK (released, "al soltar la tecla se apaga la nota corregida");
+
+    // Arpeggiator, DAW stopped: A held with 7 + 9 -> A C E G B, one note per 1/16 at 120 BPM.
+    set ("keysMode", 0.0f); set ("arpOn", 1.0f); set ("arpMode", 0.0f); set ("arpRate", 3.0f); set ("arpOct", 0.0f);
+    set ("t7", 1.0f); set ("t9", 1.0f); set ("t11", 0.0f); set ("t13", 0.0f);
+    render (p, buf, {});
+    juce::Array<int> seq;
+    for (int b = 0; b < 100; ++b)                           // 1 s = 8 steps of 1/16
+    {
+        juce::MidiBuffer in;
+        if (b == 0) in.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), 0);
+        out = render (p, buf, in);
+        for (const auto meta : out) if (meta.getMessage().isNoteOn()) seq.add (meta.getMessage().getNoteNumber());
+    }
+    juce::String s; for (auto n : seq) s << n << " ";
+    CHECK (seq.size() == 8, "arpegio a 1/16 y 120 BPM: 8 notas en 1 s (" + juce::String (seq.size()) + ")");
+    CHECK (s.startsWith ("57 60 64 67 71 57"), "arpegio sube A C E G B: " + s);
+    CHECK (p.getArpRoot() == 57, "la pantalla sabe qué acorde arpegia");
+
+    // Locked to the DAW grid when playing.
+    juce::MidiBuffer stop; stop.addEvent (juce::MidiMessage::noteOff (1, 57), 0);
+    render (p, buf, stop);
+    for (int b = 0; b < 30; ++b) render (p, buf, {});
+    head.playing = true; head.ppq = 0.1;                    // between grid lines
+    juce::MidiBuffer in2; in2.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), 0);
+    int firstAt = -1;
+    for (int b = 0; b < 20 && firstAt < 0; ++b)
+    {
+        out = render (p, buf, b == 0 ? in2 : juce::MidiBuffer());
+        for (const auto meta : out) if (meta.getMessage().isNoteOn() && firstAt < 0) firstAt = b * 480 + meta.samplePosition;
+        head.ppq += 480.0 / 48000.0 * 2.0;
+    }
+    // Next 1/16 line is ppq 0.25: (0.25 - 0.1) beats = 0.075 s = 3600 samples.
+    CHECK (std::abs (firstAt - 3600) <= 2, "con el DAW andando, el arpegio cae en la rejilla (muestra " + juce::String (firstAt) + ", esperada 3600)");
+    head.playing = false;
+
+    // MIDI drag file
+    const auto f = p.writeArpMidi();
+    juce::MidiFile mf;
+    juce::FileInputStream fis (f);
+    const bool read = fis.openedOk() && mf.readFrom (fis);
+    int notes = 0;
+    if (read) for (int t = 0; t < mf.getNumTracks(); ++t) for (auto* e : *mf.getTrack (t)) if (e->message.isNoteOn()) ++notes;
+    CHECK (read && notes == 32, "MIDI para arrastrar: 2 compases a 1/16 = 32 notas (" + juce::String (notes) + ")");
+
+    // Mono + legato + glide renders without trouble.
+    set ("arpOn", 0.0f); set ("voiceMode", 0.0f); set ("legato", 1.0f); set ("glide", 0.2f);
+    juce::MidiBuffer a; a.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 100), 0);
+    render (p, buf, a);
+    juce::MidiBuffer b2; b2.addEvent (juce::MidiMessage::noteOn (1, 55, (juce::uint8) 100), 0);
+    float pk = 0.0f;
+    for (int b = 0; b < 50; ++b) { render (p, buf, b == 0 ? b2 : juce::MidiBuffer()); pk = juce::jmax (pk, buf.getMagnitude (0, 480)); }
+    CHECK (pk > 0.01f && pk <= 1.0f, "mono legato con glide suena");
+
+    // Stereo image data reaches the screen.
+    float l[512], r[512];
+    CHECK (p.readScope (l, r, 512) > 0, "la imagen estéreo recibe datos");
+
+    // Save / load state
+    juce::MemoryBlock mb;
+    set ("cutoff", 777.0f);
+    p.getStateInformation (mb);
+    set ("cutoff", 5000.0f);
+    p.setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (std::abs (p.apvts.getRawParameterValue ("cutoff")->load() - 777.0f) < 1.0f, "guardar y abrir la sesión recupera el sonido");
+    p.setPlayHead (nullptr);
+}
+
+static void pictureTests (const juce::File& folder)
+{
+    MelouProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    auto set = [&] (const char* id, float v) { auto* pr = p.apvts.getParameter (id); pr->setValueNotifyingHost (pr->convertTo0to1 (v)); };
+    set ("arpOn", 1.0f); set ("t9", 1.0f); set ("arpOct", 1.0f);
+    p.loadPreset (8);   // a stereo sound so the imager shows something
+    set ("arpOn", 1.0f);
+    juce::AudioBuffer<float> buf (2, 512);
+    juce::MidiBuffer m; m.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), 0);
+    p.processBlock (buf, m);
+    for (int b = 0; b < 30; ++b) { juce::MidiBuffer e; p.processBlock (buf, e); }
+
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    auto* editor = dynamic_cast<MelouEditor*> (ed.get());
+    CHECK (editor != nullptr, "se abre la interfaz");
+    if (editor == nullptr) return;
+    auto& panel = editor->getPanel();
+    for (int k = 0; k < 4; ++k) { juce::MidiBuffer e; p.processBlock (buf, e); panel.refreshNow(); }
+    juce::PNGImageFormat png;
+    auto img = panel.createComponentSnapshot (panel.getLocalBounds(), true, 2.0f);
+    auto file = folder.getChildFile ("interfaz.png");
+    file.deleteFile();
+    if (auto os = file.createOutputStream()) png.writeImageToStream (img, *os);
+    CHECK (file.existsAsFile(), "foto de la interfaz: " + file.getFullPathName());
+    editor->setSize (500, 395);
+    CHECK (editor->getWidth() == 500, "la ventana cambia de tamaño (50 %)");
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    theoryTests();
+    ladderTests();
+    presetTests();
+    playTests();
+    pictureTests (argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getParentDirectory()
+                           : juce::File::getCurrentWorkingDirectory());
+    std::cout << (failures == 0 ? "\nTODO BIEN\n" : "\nHAY FALLAS: " + std::to_string (failures) + "\n");
+    return failures == 0 ? 0 : 1;
+}
