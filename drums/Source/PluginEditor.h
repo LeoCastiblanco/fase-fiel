@@ -54,6 +54,8 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseMagnify (const juce::MouseEvent&, float) override;
 
@@ -80,6 +82,10 @@ private:
     void drawLeft (juce::Graphics&, juce::Rectangle<float>);
     void drawRight (juce::Graphics&, juce::Rectangle<float>);
     void startRename (int row);
+    /** The arrow (hit group) under the mouse, or -1. */
+    int arrowAt (juce::Point<float>) const;
+    juce::int64 snapTarget (double sample, bool free) const;
+    double sampleAtX (float x) const;
 
     DrumsProcessor& owner;
     DrumGroup& group;
@@ -94,6 +100,8 @@ private:
     juce::TextEditor rename;
     DrumsProcessor* renaming = nullptr;
     juce::Image wood;
+    int draggingArrow = -1;            // index into map->hits
+    juce::int64 dragTarget = 0;
 };
 
 //==============================================================================

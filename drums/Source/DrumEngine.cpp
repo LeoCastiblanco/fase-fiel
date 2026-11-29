@@ -270,7 +270,7 @@ namespace DrumEngine
 
     //==============================================================================
     EditMap buildMap (const std::vector<Onset>& onsets, const Grid& grid, float amount,
-                      int64 regionStart, int64 regionEnd, double sr)
+                      int64 regionStart, int64 regionEnd, double sr, const ManualTargets* manual)
     {
         EditMap m;
         m.regionStart = regionStart;
@@ -292,7 +292,8 @@ namespace DrumEngine
         // loose straight beat stays straight).
         if (grid.feel == 2)
         {
-            struct Cost { double straight = 0.0, triplet = 0.0; int n = 0; };
+            struct Cost { double straight = 0.0, triplet = 0.0; int n = 0, tripletHits = 0, straightHits = 0; };
+            const double stepS = grid.stepQuarters (false);
             std::map<int64, Cost> costs;
             const double spq = grid.samplesPerQuarter();
             for (auto& o : onsets)
@@ -305,6 +306,9 @@ namespace DrumEngine
                 c.straight += ds * ds;
                 c.triplet += dt * dt;
                 ++c.n;
+                // Clear evidence: right on one grid and clearly off the other.
+                if (std::abs (dt) < 0.10 * stepS && std::abs (ds) > 0.22 * stepS) ++c.tripletHits;
+                if (std::abs (ds) < 0.10 * stepS && std::abs (dt) > 0.22 * stepS) ++c.straightHits;
             }
             // A beat with only on-beat hits says nothing (both grids fit it): it takes the feel
             // of the beats around it when they agree, otherwise it stays straight.
@@ -313,7 +317,10 @@ namespace DrumEngine
             {
                 if (c.n == 0) continue;
                 const bool undecided = std::abs (c.straight - c.triplet) < 1.0e-3 * c.n;
-                verdict.push_back ({ w, undecided ? -1 : (c.triplet < 0.5 * c.straight ? 1 : 0) });
+                // Triplets only with a hit that is clearly a triplet, and more of those than
+                // hits that are clearly straight: a loose straight beat must stay straight.
+                const bool triplet = c.tripletHits > 0 && c.tripletHits > c.straightHits && c.triplet < 0.35 * c.straight;
+                verdict.push_back ({ w, undecided ? -1 : (triplet ? 1 : 0) });
             }
             for (size_t i = 0; i < verdict.size(); ++i)
             {
@@ -356,9 +363,13 @@ namespace DrumEngine
             for (auto& o : gr.hits)
                 if (o.strengthDb > anchor->strengthDb + 0.5f) anchor = &o;
             const int64 first = gr.hits.front().pos;
+            bool byHand = false;
+            if (manual != nullptr)
+                if (auto it = manual->find (first); it != manual->end()) { gr.target = it->second; byHand = true; }
 
             const double full = (double) (gr.target - anchor->pos);
-            int shift = (int) std::lround (std::clamp (full, -maxShift, maxShift) * amount);
+            const double limit = byHand ? grid.samplesPerQuarter() : maxShift;
+            int shift = (int) std::lround (std::clamp (full, -limit, limit) * (byHand ? 1.0f : amount));
             const int64 cut = gr.hits.front().cut > 0 ? gr.hits.front().cut : first - pre;
 
             // A gap fill reuses the audio just before the cut: never let it reach back into
@@ -370,7 +381,7 @@ namespace DrumEngine
                 if (earliestRead < limit)
                     shift = currentShift + (int) std::max<int64> (0, cut - m.crossfade - limit);
             }
-            if (std::abs (shift - currentShift) < minMove) shift = currentShift;
+            if (std::abs (shift - currentShift) < minMove && ! byHand) shift = currentShift;
 
             const int64 switchAt = cut + std::min (currentShift, shift);
             if (shift != currentShift && switchAt - m.crossfade < m.segments.back().start + minSeg)
@@ -392,6 +403,10 @@ namespace DrumEngine
                 h.cut = cut;
                 h.shift = currentShift;
                 h.moved = moved && &o == &gr.hits.front();
+                h.anchor = anchor->pos;
+                h.manual = byHand;
+                h.first = &o == &gr.hits.front();
+                h.key = first;
                 m.hits.push_back (h);
             }
             lastOnset = gr.hits.back().pos;

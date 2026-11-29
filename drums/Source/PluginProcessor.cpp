@@ -330,7 +330,7 @@ void DrumsProcessor::setStateInformation (const void* data, int size)
     const auto session = xml->getStringAttribute ("session");
 
     for (auto* a : { "uid", "uiScale", "customName", "amount", "division", "feel", "session", "regionStart", "regionEnd",
-                     "regionRate", "gridBpm", "gridPpq", "gridSample", "onsets" })
+                     "regionRate", "gridBpm", "gridPpq", "gridSample", "onsets", "manual" })
         xml->removeAttribute (a);
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
 

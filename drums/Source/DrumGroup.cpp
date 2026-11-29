@@ -245,6 +245,8 @@ void DrumGroup::align()
         {
             const std::lock_guard<std::mutex> l (resultLock);
             onsets = std::move (merged);
+            manual.clear();                      // a new ALINEAR starts from scratch
+            ++manualVersion;
             grid = g;
             regionStart = r0;
             regionEnd = r1;
@@ -293,17 +295,21 @@ void DrumGroup::launchRebuild()
     pool.addJob ([this]
     {
         std::vector<DrumEngine::Onset> o;
+        DrumEngine::ManualTargets hand;
         DrumEngine::Grid g;
         juce::int64 r0, r1;
         double sr;
+        int version;
         {
             const std::lock_guard<std::mutex> l (resultLock);
-            o = onsets; g = grid; r0 = regionStart; r1 = regionEnd; sr = regionRate;
+            o = onsets; hand = manual; g = grid; r0 = regionStart; r1 = regionEnd; sr = regionRate;
+            version = manualVersion.load();
         }
         g.division = division.load();
         g.feel = feel.load();
-        auto m = std::make_shared<const DrumEngine::EditMap> (
-            DrumEngine::buildMap (o, g, amount.load() / 100.0f, r0, r1, sr));
+        auto built = DrumEngine::buildMap (o, g, amount.load() / 100.0f, r0, r1, sr, &hand);
+        built.manualVersion = version;
+        auto m = std::make_shared<const DrumEngine::EditMap> (std::move (built));
         {
             const std::lock_guard<std::mutex> l (resultLock);
             grid = g;
@@ -318,8 +324,29 @@ void DrumGroup::tick()
     if (busy.load() || stage.load() != Stage::ready) return;
     auto m = getMap();
     if (m == nullptr) return;
-    if (! juce::approximatelyEqual (m->amount, amount.load() / 100.0f) || m->grid.division != division.load() || m->grid.feel != feel.load())
+    if (! juce::approximatelyEqual (m->amount, amount.load() / 100.0f) || m->grid.division != division.load() || m->grid.feel != feel.load()
+        || m->manualVersion != manualVersion.load())
         launchRebuild();
+}
+
+void DrumGroup::setManualTarget (juce::int64 key, juce::int64 target)
+{
+    {
+        const std::lock_guard<std::mutex> l (resultLock);
+        manual[key] = target;
+    }
+    ++manualVersion;
+    tick();
+}
+
+void DrumGroup::clearManualTarget (juce::int64 key)
+{
+    {
+        const std::lock_guard<std::mutex> l (resultLock);
+        if (manual.erase (key) == 0) return;
+    }
+    ++manualVersion;
+    tick();
 }
 
 void DrumGroup::exportWavs()
@@ -388,6 +415,11 @@ void DrumGroup::writeState (juce::XmlElement& xml) const
     xml.setAttribute ("gridPpq", grid.anchorPpq);
     xml.setAttribute ("gridSample", juce::String (grid.anchorSample));
     xml.setAttribute ("onsets", onsetsToString (onsets));
+    {
+        juce::StringArray parts;
+        for (auto& [k, t] : manual) parts.add (juce::String (k) + ":" + juce::String (t));
+        xml.setAttribute ("manual", parts.joinIntoString (","));
+    }
 }
 
 void DrumGroup::restoreState (const juce::XmlElement& xml)
@@ -412,12 +444,19 @@ void DrumGroup::restoreState (const juce::XmlElement& xml)
     const auto r1 = xml.getStringAttribute ("regionEnd").getLargeIntValue();
     auto o = onsetsFromString (xml.getStringAttribute ("onsets"));
     if (r1 <= r0 || o.empty() || g.sampleRate <= 0.0) return;
+    DrumEngine::ManualTargets hand;
+    for (auto& part : juce::StringArray::fromTokens (xml.getStringAttribute ("manual"), ",", ""))
+        if (part.containsChar (':'))
+            hand[part.upToFirstOccurrenceOf (":", false, false).getLargeIntValue()] = part.fromFirstOccurrenceOf (":", false, false).getLargeIntValue();
 
-    auto m = std::make_shared<const DrumEngine::EditMap> (
-        DrumEngine::buildMap (o, g, amount.load() / 100.0f, r0, r1, g.sampleRate));
+    const int version = ++manualVersion;
+    auto built = DrumEngine::buildMap (o, g, amount.load() / 100.0f, r0, r1, g.sampleRate, &hand);
+    built.manualVersion = version;
+    auto m = std::make_shared<const DrumEngine::EditMap> (std::move (built));
     {
         const std::lock_guard<std::mutex> l (resultLock);
         onsets = std::move (o);
+        manual = std::move (hand);
         grid = g;
         regionStart = r0;
         regionEnd = r1;

@@ -524,6 +524,15 @@ namespace
                    "quarter-note (1/4T) and sixteenth-note (1/16T) triplet grids");
         }
         {
+            {
+                // A loose straight groove must not be mistaken for triplets.
+                auto rock = makeKit (5, 0);
+                auto ro = findHits (rock);
+                auto rg = makeGrid();
+                rg.division = 16; rg.feel = 2;
+                auto rm = DrumEngine::buildMap (ro, rg, 1.0f, 0, songLength, sr);
+                check (rm.tripletWindows.empty(), "AUTO keeps a loose straight groove straight (" + juce::String ((int) rm.tripletWindows.size()) + " beats taken as triplets)");
+            }
             auto kit = makeKit (33, 2);
             if (getenv ("PMD_DUMP2"))
             {
@@ -729,6 +738,31 @@ namespace
         check (m2 != nullptr && juce::approximatelyEqual (m2->amount, 0.5f), juce::String::fromUTF8 ("moving CUÁNTO re-renders the whole kit"));
         group.setAmount (100.0f);
         group.waitUntilIdle (10000);
+
+        // Drag an arrow: that hit goes where you put it, every track follows.
+        {
+            auto m3 = group.getMap();
+            const DrumEngine::Hit* pick = nullptr;
+            for (auto& h : m3->hits) if (h.first && h.moved) { pick = &h; break; }
+            const auto key = pick->key;
+            const auto want = pick->anchor + pick->shift + (juce::int64) std::llround (spq / 6.0); // one 1/16T later
+            group.setManualTarget (key, want);
+            for (int i = 0; i < 100 && (group.getMap() == m3 || group.isBusy()); ++i) juce::Thread::sleep (20);
+            group.waitUntilIdle (10000);
+            auto m4 = group.getMap();
+            const DrumEngine::Hit* now = nullptr;
+            for (auto& h : m4->hits) if (h.first && h.key == key) now = &h;
+            int same = 0;
+            for (auto& p : procs) if (p->hasMap()) ++same;
+            check (now != nullptr && now->manual && now->anchor + now->shift == want && same == Kit::numTracks,
+                   "dragging an arrow moves that hit exactly there, on all " + juce::String (same) + " tracks");
+            group.clearManualTarget (key);
+            for (int i = 0; i < 100 && group.getMap() == m4; ++i) juce::Thread::sleep (20);
+            group.waitUntilIdle (10000);
+            const DrumEngine::Hit* back = nullptr;
+            for (auto& h : group.getMap()->hits) if (h.first && h.key == key) back = &h;
+            check (back != nullptr && ! back->manual, "double-click on the arrow puts it back to automatic");
+        }
 
         // Save / reopen.
         juce::MemoryBlock state;

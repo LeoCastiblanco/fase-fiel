@@ -38,6 +38,9 @@ public:
     void setDivision (int division);             // 4, 8, 16 or 32
     int getDivision() const noexcept { return division.load(); }
     void setFeel (int feel);                     // 0 recto, 1 tresillo, 2 auto
+    /** Move one hit by hand (dragging its arrow): every track follows. key = Hit::onset. */
+    void setManualTarget (juce::int64 key, juce::int64 target);
+    void clearManualTarget (juce::int64 key);    // back to automatic
     int getFeel() const noexcept { return feel.load(); }
 
     // ALINEAR, export, state.
@@ -103,6 +106,8 @@ private:
     // The result of the last ALINEAR (hits found), so CUÁNTO can re-render quickly.
     mutable std::mutex resultLock;
     std::vector<DrumEngine::Onset> onsets;
+    DrumEngine::ManualTargets manual;            // under resultLock
+    std::atomic<int> manualVersion { 0 };
     DrumEngine::Grid grid;
     juce::int64 regionStart = 0, regionEnd = 0;
     double regionRate = 0.0;

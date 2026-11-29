@@ -132,7 +132,8 @@ TrackList::TrackList (DrumsProcessor& p) : owner (p), group (DrumGroup::get())
     };
     rename.onEscapeKey = [this] { renaming = nullptr; rename.setVisible (false); };
     rename.onFocusLost = rename.onReturnKey;
-    setTooltip (fromUtf8 ("Clic en GUÍA/SIGUE para cambiar el modo de esa pista. Doble clic en el nombre para renombrarla.\n"
+    setTooltip (fromUtf8 ("Arrastra una flechita para mover ese golpe a mano (todas las pistas lo siguen; Cmd = sin pegar a la grilla). Doble clic en la flechita: vuelve a automático.\n"
+                          "Clic en GUÍA/SIGUE para cambiar el modo de esa pista. Doble clic en el nombre para renombrarla.\n"
                           "Arrastra la onda para moverte, doble clic para volver a seguir la canción. Cmd + rueda: zoom."));
 }
 
@@ -445,14 +446,14 @@ void TrackList::drawLeft (juce::Graphics& g, juce::Rectangle<float> area)
         }
     }
 
-    // The cuts: the same for every track.
+    // The cuts: the same for every track (dashed), and an arrow where each hit lands.
+    // Drag an arrow to place that hit by hand; double-click it to go back to automatic.
     if (map != nullptr)
     {
         for (auto& h : map->hits)
         {
             if (! h.moved) continue;
-            const double outPos = (double) (h.cut + h.shift);
-            const float x = xOf (outPos);
+            const float x = xOf ((double) (h.cut + h.shift));
             if (x < waveX - 1.0f || x > waveR + 1.0f) continue;
             juce::Path line;
             line.startNewSubPath (x, listTop);
@@ -460,12 +461,26 @@ void TrackList::drawLeft (juce::Graphics& g, juce::Rectangle<float> area)
             juce::Path dashed;
             const float dashes[] = { 4.0f, 3.0f };
             juce::PathStrokeType (1.2f).createDashedStroke (dashed, line, dashes, 2);
-            g.setColour (juce::Colour (0xccfff1d0));
+            g.setColour (juce::Colour (0x88fff1d0));
             g.fillPath (dashed);
+        }
+        for (size_t k = 0; k < map->hits.size(); ++k)
+        {
+            const auto& h = map->hits[k];
+            if (! h.first) continue;
+            const bool dragging = (int) k == draggingArrow;
+            const double landed = dragging ? (double) dragTarget : (double) (h.anchor + h.shift);
+            const float x = xOf (landed);
+            if (x < waveX - 6.0f || x > waveR + 6.0f) continue;
             juce::Path tri;
-            tri.addTriangle (x - 5.0f, listTop - 10.0f, x + 5.0f, listTop - 10.0f, x, listTop - 1.0f);
-            g.setColour (juce::Colour (0xfffff1d0));
+            tri.addTriangle (x - 5.5f, listTop - 11.0f, x + 5.5f, listTop - 11.0f, x, listTop - 1.0f);
+            g.setColour (dragging ? juce::Colours::white : h.manual ? alignedColour : juce::Colour (0xfffff1d0));
             g.fillPath (tri);
+            if (dragging || h.manual)
+            {
+                g.setColour ((dragging ? juce::Colours::white : alignedColour).withAlpha (0.55f));
+                g.drawVerticalLine ((int) x, listTop, area.getBottom());
+            }
         }
     }
 
@@ -612,11 +627,71 @@ int TrackList::rowAt (juce::Point<float> p) const
     return i >= 0 && i < (int) rows.size() ? i : -1;
 }
 
+double TrackList::sampleAtX (float x) const
+{
+    const auto ls = leftScreen();
+    const float waveX = ls.getX() + 118.0f, waveW = ls.getRight() - 10.0f - waveX;
+    return viewStart + (double) ((x - waveX) / waveW) * viewLength();
+}
+
+int TrackList::arrowAt (juce::Point<float> p) const
+{
+    if (map == nullptr) return -1;
+    const auto ls = leftScreen();
+    const float listTop = ls.getY() + headerH;
+    if (p.y < listTop - 16.0f || p.y > listTop + 4.0f) return -1;
+    const float waveX = ls.getX() + 118.0f, waveW = ls.getRight() - 10.0f - waveX;
+    int best = -1;
+    float bestD = 8.0f;
+    for (size_t k = 0; k < map->hits.size(); ++k)
+    {
+        const auto& h = map->hits[k];
+        if (! h.first) continue;
+        const float x = waveX + (float) (((double) (h.anchor + h.shift) - viewStart) / viewLength()) * waveW;
+        if (std::abs (x - p.x) < bestD) { bestD = std::abs (x - p.x); best = (int) k; }
+    }
+    return best;
+}
+
+juce::int64 TrackList::snapTarget (double sample, bool free) const
+{
+    if (free || map == nullptr) return (juce::int64) std::llround (sample);
+    // The nearest line of the straight or the triplet grid, whichever is closer.
+    auto gr = map->grid;
+    gr.division = group.getDivision();
+    const auto s = (juce::int64) std::llround (sample);
+    const auto a = gr.nearestOn (s, false), b = gr.nearestOn (s, true);
+    return std::abs (a - s) <= std::abs (b - s) ? a : b;
+}
+
+void TrackList::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (arrowAt (e.position) >= 0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+}
+
+void TrackList::mouseUp (const juce::MouseEvent& e)
+{
+    if (draggingArrow >= 0 && map != nullptr && (size_t) draggingArrow < map->hits.size())
+    {
+        if (e.getDistanceFromDragStart() > 2)
+            group.setManualTarget (map->hits[(size_t) draggingArrow].key, dragTarget);
+        draggingArrow = -1;
+        repaint();
+    }
+}
+
 void TrackList::mouseDown (const juce::MouseEvent& e)
 {
     const auto p = e.position;
     dragX = p.x;
     dragAnchor = viewStart;
+    draggingArrow = arrowAt (p);
+    if (draggingArrow >= 0)
+    {
+        const auto& h = map->hits[(size_t) draggingArrow];
+        dragTarget = h.anchor + h.shift;
+        return;
+    }
     const auto ls = leftScreen();
     const int i = rowAt (p);
     if (i >= 0 && ls.contains (p))
@@ -634,6 +709,13 @@ void TrackList::mouseDown (const juce::MouseEvent& e)
 
 void TrackList::mouseDrag (const juce::MouseEvent& e)
 {
+    if (draggingArrow >= 0)
+    {
+        // Cmd (Ctrl) while dragging = free, no snapping to the grid.
+        dragTarget = snapTarget (sampleAtX (e.position.x), e.mods.isCommandDown());
+        repaint();
+        return;
+    }
     const auto ls = leftScreen();
     if (! ls.contains (e.mouseDownPosition) || e.mouseDownPosition.x < ls.getX() + 118.0f) return;
     const float waveW = ls.getWidth() - 128.0f;
@@ -644,6 +726,11 @@ void TrackList::mouseDrag (const juce::MouseEvent& e)
 
 void TrackList::mouseDoubleClick (const juce::MouseEvent& e)
 {
+    if (const int a = arrowAt (e.position); a >= 0)
+    {
+        group.clearManualTarget (map->hits[(size_t) a].key);
+        return;
+    }
     const auto ls = leftScreen();
     const int i = rowAt (e.position);
     if (i >= 0 && (e.position.x < ls.getX() + 118.0f || rightScreen().contains (e.position)) && e.position.y >= 0)

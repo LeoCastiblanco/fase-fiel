@@ -5,6 +5,7 @@
 #include <functional>
 #include <limits>
 #include <cmath>
+#include <map>
 #include <algorithm>
 
 /** The editing brain of Pimp My Drums, with no plugin code in it (so the tests can drive it).
@@ -57,7 +58,14 @@ namespace DrumEngine
         int shift = 0;       // how far it actually moves (samples, + = later)
         int64 cut = 0;       // where the kit is cut (source position)
         bool moved = false;  // false = left alone (too close to the grid or would collide)
+        int64 anchor = 0;    // the strongest hit of the group: the one that lands on the target
+        bool manual = false; // the target was chosen by hand (dragging the arrow)
+        bool first = false;  // first hit of its group (one arrow per group)
+        int64 key = 0;       // the group's first onset (ManualTargets key)
     };
+
+    /** Targets chosen by hand: first onset of a hit group -> where it should land. */
+    using ManualTargets = std::map<int64, int64>;
 
     /** One piece of the output: from output position 'start' on, the source is read
         'shift' samples earlier (out[t] = in[t - shift]). */
@@ -79,6 +87,7 @@ namespace DrumEngine
         bool isTripletWindow (int64 w) const;
         float amount = 1.0f;
         int numMoved = 0;
+        int manualVersion = 0;                  // which set of hand-placed targets it was built with
 
         bool isValid() const { return regionEnd > regionStart && ! segments.empty(); }
         /** Index of the segment that plays at output position t. */
@@ -145,7 +154,8 @@ namespace DrumEngine
         Hits that belong to the same grid line (a flam, or a hi-hat played just before the
         kick) move together as one piece, timed by the strongest of them. */
     EditMap buildMap (const std::vector<Onset>& onsets, const Grid& grid, float amount,
-                      int64 regionStart, int64 regionEnd, double sampleRate);
+                      int64 regionStart, int64 regionEnd, double sampleRate,
+                      const ManualTargets* manual = nullptr);
 
     //==============================================================================
     /** Reads the original audio of one track channel at a song position (0 outside). */

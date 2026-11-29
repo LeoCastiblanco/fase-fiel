@@ -41,9 +41,10 @@ Ableton no deja que un plugin edite los clips, así que el plugin **graba lo que
 | **CUÁNTO** | 100 %: pegado a la grilla. Menos: se acerca a la grilla pero conserva parte del groove. Se aplica al momento. |
 | **ESTA PISTA: GUÍA / SIGUE** | GUÍA dice dónde están los golpes. SIGUE se mueve igual que las GUÍA. |
 | **SALIDA** (arriba a la derecha) | Medidor de lo que sale de esta pista: verde normal, amarillo cerca del tope, rojo arriba de -1 dB. La luz **CLIP** se prende si algo pasó de 0 dB; haz clic en el medidor para apagarla. |
+| **Flechitas (mover a mano)** | Cada flechita marca dónde cae un golpe. Arrástrala para ponerlo a mano: se pega a la línea más cercana de la grilla (recta o tresillo) y **todas las pistas lo siguen**. Con **Cmd** apretado no se pega. Doble clic en la flechita: vuelve a automático. Las flechitas puestas a mano se ven verdes. |
 | **Tamaño de la ventana** | Arrastra la esquina de abajo a la derecha: todo crece o se achica igual (de 50 % a 200 %). Cada pista recuerda su tamaño con la canción. |
 | **GRILLA** | Figura: negras (1/4), corcheas (1/8), semicorcheas (1/16) o fusas (1/32). |
-| **RECTO / TRESILLO / AUTO** | **RECTO**: grilla normal. **TRESILLO**: 3 golpes en el tiempo de 2 (tresillo de negra, de corchea o de semicorchea, según la figura elegida). **AUTO**: decide tiempo por tiempo si lo tocaste recto o en tresillo, ideal para música latina que mezcla los dos. En la pantalla, los tiempos en tresillo se ven teñidos y con un pequeño "3". |
+| **RECTO / TRESILLO / AUTO** | **RECTO**: grilla normal. **TRESILLO**: 3 golpes en el tiempo de 2 (tresillo de negra, de corchea o de semicorchea, según la figura elegida). **AUTO**: decide tiempo por tiempo si lo tocaste recto o en tresillo (solo marca tresillo cuando hay golpes claramente en tresillo; si se equivoca en un golpe, arrastra su flechita), ideal para música latina que mezcla los dos. En la pantalla, los tiempos en tresillo se ven teñidos y con un pequeño "3". |
 | **EXPORTAR WAVS** | Una WAV por pista, ya alineada. |
 
 **Consejos**
