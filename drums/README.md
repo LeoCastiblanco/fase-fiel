@@ -30,7 +30,7 @@ Ableton no deja que un plugin edite los clips, así que el plugin **graba lo que
 6. (Opcional) **EXPORTAR WAVS**: guarda cada pista alineada en `Música/LACH Drums`. Empiezan en el compás 1: arrástralas a tus pistas.
 
 **La pantalla:**
-- **Izquierda:** todas las pistas que tienen el plugin, desde cualquier copia que abras. Ves la onda **original** (marrón) y la **alineada** (ámbar), las **líneas punteadas son los cortes, iguales en todas las pistas**, y la grilla. Clic en **GUÍA/SIGUE** para cambiar el modo de esa pista. Doble clic en el nombre para renombrarla. Rueda: más pistas (scroll). Cmd + rueda o pellizcar: zoom. Arrastra la onda para moverte, doble clic para volver a seguir la canción.
+- **Izquierda:** todas las pistas que tienen el plugin, desde cualquier copia que abras. Ves la onda **original** (marrón) y la **alineada** (verde; antes de ALINEAR lo grabado se ve ámbar), las **líneas punteadas son los cortes, iguales en todas las pistas**, y la grilla. Clic en **GUÍA/SIGUE** para cambiar el modo de esa pista. Doble clic en el nombre para renombrarla. Rueda: más pistas (scroll). Cmd + rueda o pellizcar: zoom. Arrastra la onda para moverte, doble clic para volver a seguir la canción.
 - **Derecha, FASE EN VIVO:** cada pista comparada con la REF (la primera GUÍA) mientras suena. La barra rellena es **lo que suena ahora**, el marco es **la grabación original**. Si coinciden (✓), la fase entre esos micrófonos está intacta. Arriba: **TODO EN FASE**.
 
 ## Controles

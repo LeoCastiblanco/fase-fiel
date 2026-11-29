@@ -260,6 +260,9 @@ void TrackList::paint (juce::Graphics& g)
     drawRight (g, rs);
 }
 
+// Aligned audio: green, so it is obvious what the plugin changed.
+static const juce::Colour alignedColour (0xff9be36a);
+
 void TrackList::drawLeft (juce::Graphics& g, juce::Rectangle<float> area)
 {
     juce::Graphics::ScopedSaveState save (g);
@@ -337,12 +340,12 @@ void TrackList::drawLeft (juce::Graphics& g, juce::Rectangle<float> area)
     if (map != nullptr)
     {
         dot (Sun::amberDim, "ORIGINAL", 96.0f);
-        dot (Sun::amberHot, "ALINEADO", 98.0f);
+        dot (alignedColour, "ALINEADO", 98.0f);
         dot (juce::Colour (0xfffff1d0), "MISMO CORTE EN TODAS", 200.0f);
     }
     else
     {
-        dot (Sun::amberHot, fromUtf8 ("LO QUE SUENA"), 120.0f);
+        dot (Sun::amberHot, fromUtf8 ("GRABADO, SIN ALINEAR"), 200.0f);
     }
 
     // Rows.
@@ -409,10 +412,35 @@ void TrackList::drawLeft (juce::Graphics& g, juce::Rectangle<float> area)
                     g.fillPath (shape (row.origMax, row.origMin));
                 }
                 auto out = shape (row.outMax, row.outMin);
-                g.setColour (Sun::amber.withAlpha (0.22f));
-                g.strokePath (out, juce::PathStrokeType (3.0f));
-                g.setColour (Sun::amberHot.withAlpha (0.85f));
-                g.fillPath (out);
+                auto paintWave = [&] (juce::Colour glow, juce::Colour body)
+                {
+                    g.setColour (glow.withAlpha (0.22f));
+                    g.strokePath (out, juce::PathStrokeType (3.0f));
+                    g.setColour (body.withAlpha (0.88f));
+                    g.fillPath (out);
+                };
+                if (map != nullptr && row.hasMap)
+                {
+                    // What ALINEAR touched is green; anything outside the recorded part stays as it was.
+                    const float r0 = juce::jlimit (waveX, waveR, xOf ((double) map->regionStart));
+                    const float r1 = juce::jlimit (waveX, waveR, xOf ((double) map->regionEnd));
+                    {
+                        juce::Graphics::ScopedSaveState s3 (g);
+                        g.reduceClipRegion (juce::Rectangle<float> (r0, y, r1 - r0, rowH).getSmallestIntegerContainer());
+                        paintWave (alignedColour, alignedColour);
+                    }
+                    for (auto side : { juce::Rectangle<float> (waveX, y, r0 - waveX, rowH), juce::Rectangle<float> (r1, y, waveR - r1, rowH) })
+                        if (side.getWidth() > 0.5f)
+                        {
+                            juce::Graphics::ScopedSaveState s3 (g);
+                            g.reduceClipRegion (side.getSmallestIntegerContainer());
+                            paintWave (Sun::amber, Sun::amberHot);
+                        }
+                }
+                else
+                {
+                    paintWave (Sun::amber, Sun::amberHot);
+                }
             }
         }
     }
