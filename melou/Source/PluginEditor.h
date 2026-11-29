@@ -40,6 +40,23 @@ private:
     std::unique_ptr<ButtonAttachment> att;
 };
 
+/** RITMO figures: half, quarter, eighth, sixteenth note (drawn as music notes) and a triplet
+    switch. They set the arpeggio speed parameter, so everything stays automatable in the DAW. */
+class FigureButton : public juce::Button
+{
+public:
+    enum Figure { half = 0, quarter, eighth, sixteenth, triplet };
+    FigureButton (juce::AudioProcessorValueTreeState&, Figure);
+    bool refresh();
+protected:
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+    void clicked() override;
+private:
+    juce::RangedAudioParameter* param = nullptr;
+    Figure figure;
+    bool lit = false;
+};
+
 /** Small black label with the current choice (wave, sub octave); click to step through. */
 class CycleButton : public juce::Component, public juce::SettableTooltipClient
 {
@@ -185,6 +202,7 @@ private:
               arpRandom { "AZAR" }, arpRhythm { "RITMO" };
     LedButton t7 { "7" }, t9 { "9" }, t11 { "11" }, t13 { "13" };
     LcdDisplay chordDisplay;
+    juce::OwnedArray<FigureButton> figures;
     Knob arpRate, arpOct, arpGate, arpSwing;
     DragMidi dragMidi;
 

@@ -69,6 +69,12 @@ public:
     /** The arpeggio chord on a note, with the current key and tension buttons. */
     Theory::ArpChord chordFor (int rootNote) const;
 
+    /** Arpeggio speeds: 0 half, 1 half triplet, 2 quarter, 3 quarter triplet, 4 eighth, 5 eighth triplet,
+        6 sixteenth, 7 sixteenth triplet, 8 thirty-second. */
+    static juce::StringArray rateNames();
+    static double rateBeats (int index);
+    static constexpr int numRates = 9;
+
     /** Writes 2 bars of the current arpeggio as a MIDI file, for drag & drop. */
     juce::File writeArpMidi() const;
 

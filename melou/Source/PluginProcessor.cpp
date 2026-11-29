@@ -35,7 +35,7 @@ APVTS::ParameterLayout MelouProcessor::createLayout()
     // --- Arpeggiator
     boolean ("arpOn", "Arpegiador", false);
     choice ("arpMode", "Modo arpegio", { "Arriba", "Arriba y abajo", "Abajo", "Al azar", u ("Ritmo (acorde)") }, 0);
-    choice ("arpRate", "Velocidad arpegio", { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" }, 3);
+    choice ("arpRate", "Velocidad arpegio", MelouProcessor::rateNames(), 6);
     choice ("arpOct", "Octavas arpegio", { "1", "2", "3" }, 0);
     lin ("arpGate", u ("Duración nota"), 0.05f, 1.0f, 0.6f);
     lin ("arpSwing", "Swing", 0.0f, 1.0f, 0.0f);
@@ -264,10 +264,21 @@ void MelouProcessor::keyUp (int note, int offset, juce::MidiBuffer& out)
 }
 
 //==============================================================================
+juce::StringArray MelouProcessor::rateNames()
+{
+    return { "1/2", "1/2T", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
+}
+
+double MelouProcessor::rateBeats (int index)
+{
+    // Half, quarter, eighth, sixteenth (each straight then triplet), and thirty-second, in beats.
+    static const double b[] = { 2.0, 4.0 / 3.0, 1.0, 2.0 / 3.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
+    return b[juce::jlimit (0, 8, index)];
+}
+
 double MelouProcessor::arpStepSamples (double bpm) const
 {
-    static const double beats[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
-    return beats[juce::jlimit (0, 5, rawi (apvts, "arpRate"))] * 60.0 / juce::jmax (30.0, bpm) * sr;
+    return rateBeats (rawi (apvts, "arpRate")) * 60.0 / juce::jmax (30.0, bpm) * sr;
 }
 
 void MelouProcessor::arpStep (int offset, double stepSamples, juce::MidiBuffer& out)
@@ -380,8 +391,7 @@ void MelouProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     if (playing && arpOnNow)
     {
         // Arpeggio steps locked to the song grid (swing delays the off-beats).
-        static const double beatsTab[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
-        const double stepBeats = beatsTab[juce::jlimit (0, 5, rawi (apvts, "arpRate"))];
+        const double stepBeats = rateBeats (rawi (apvts, "arpRate"));
         const double ppqPerSample = bpm / 60.0 / sr;
         const double sw = swing * stepBeats;
         auto k = (juce::int64) std::floor ((ppq - sw) / stepBeats);
@@ -495,8 +505,7 @@ juce::File MelouProcessor::writeArpMidi() const
 {
     const int root = getArpRoot() >= 0 ? getArpRoot() : 60 + getKey() - (getKey() > 6 ? 12 : 0);
     const auto chord = chordFor (root);
-    static const double beatsTab[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
-    const double stepBeats = beatsTab[juce::jlimit (0, 5, rawi (apvts, "arpRate"))];
+    const double stepBeats = rateBeats (rawi (apvts, "arpRate"));
     const int ticks = 960;
     const int steps = (int) std::round (8.0 / stepBeats);              // 2 bars of 4/4
     const int mode = rawi (apvts, "arpMode"), octaves = rawi (apvts, "arpOct") + 1;

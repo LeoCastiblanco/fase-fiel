@@ -126,6 +126,92 @@ void LedButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
 }
 
 //==============================================================================
+FigureButton::FigureButton (juce::AudioProcessorValueTreeState& s, Figure f) : juce::Button ({}), param (s.getParameter ("arpRate")), figure (f)
+{
+    static const char* tips[] = { "Blanca (1/2)", "Negra (1/4)", "Corchea (1/8)", "Semicorchea (1/16)",
+                                  "Tresillo: convierte la figura elegida en tresillo (3 en el espacio de 2)" };
+    setTooltip (juce::String::fromUTF8 (tips[(int) f]) + juce::String::fromUTF8 (". Se puede automatizar en Ableton (Velocidad arpegio)."));
+}
+
+static int rateIndex (juce::RangedAudioParameter* p) { return p != nullptr ? juce::roundToInt (p->convertFrom0to1 (p->getValue())) : 6; }
+
+bool FigureButton::refresh()
+{
+    const int r = rateIndex (param);
+    const bool on = figure == triplet ? (r < 8 && (r & 1) != 0) : (r < 8 && r / 2 == (int) figure);
+    if (on == lit) return false;
+    lit = on;
+    repaint();
+    return true;
+}
+
+void FigureButton::clicked()
+{
+    if (param == nullptr) return;
+    const int r = rateIndex (param);
+    int next;
+    if (figure == triplet) next = r >= 8 ? 7 : (r ^ 1);
+    else next = (int) figure * 2 + ((r < 8 && (r & 1) != 0) ? 1 : 0);
+    param->beginChangeGesture();
+    param->setValueNotifyingHost (param->convertTo0to1 ((float) next));
+    param->endChangeGesture();
+    refresh();
+}
+
+void FigureButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    auto r = getLocalBounds().toFloat();
+    auto led = r.removeFromTop (11.0f).withSizeKeepingCentre (7.0f, 7.0f);
+    if (lit) { g.setColour (ledOn.withAlpha (0.35f)); g.fillEllipse (led.expanded (3.0f)); }
+    g.setColour (juce::Colours::black);
+    g.fillEllipse (led.expanded (1.0f));
+    g.setColour (lit ? ledOn : ledOff);
+    g.fillEllipse (led);
+    r.removeFromTop (2.0f);
+    auto cap = r.reduced (0.5f);
+    g.setColour (juce::Colours::black);
+    g.fillRoundedRectangle (cap, 3.0f);
+    g.setGradientFill (juce::ColourGradient (down ? capLow : capTop, 0.0f, cap.getY(), capLow, 0.0f, cap.getBottom(), false));
+    g.fillRoundedRectangle (cap.reduced (1.2f), 2.5f);
+    g.setColour (juce::Colours::white.withAlpha (highlighted ? 0.14f : 0.07f));
+    g.fillRect (cap.reduced (2.5f).withHeight (1.0f));
+
+    g.setColour (ink);
+    const auto c = cap.getCentre().translated (0.0f, down ? 1.0f : 0.0f);
+    if (figure == triplet)
+    {
+        // A "3" under a small bracket, like in a score.
+        juce::Path br;
+        br.startNewSubPath (c.x - 8.0f, c.y - 2.0f);
+        br.lineTo (c.x - 8.0f, c.y - 6.0f);
+        br.lineTo (c.x + 8.0f, c.y - 6.0f);
+        br.lineTo (c.x + 8.0f, c.y - 2.0f);
+        g.strokePath (br, juce::PathStrokeType (1.2f));
+        g.setFont (font (11.0f, true));
+        g.drawText ("3", juce::Rectangle<float> (c.x - 6.0f, c.y - 6.0f, 12.0f, 13.0f), juce::Justification::centred, false);
+        return;
+    }
+    // Note head (tilted oval), stem and flags.
+    const float hw = 5.6f, hh = 4.0f;
+    const auto head = juce::Point<float> (c.x - 2.5f, c.y + 4.0f);
+    juce::Path oval;
+    oval.addEllipse (-hw * 0.5f, -hh * 0.5f, hw, hh);
+    const auto tr = juce::AffineTransform::rotation (-0.45f).translated (head.x, head.y);
+    if (figure == half) g.strokePath (oval, juce::PathStrokeType (1.3f), tr);
+    else g.fillPath (oval, tr);
+    const float sx = head.x + hw * 0.45f, sy0 = head.y - 0.5f, sy1 = head.y - 12.5f;
+    g.drawLine (sx, sy0, sx, sy1, 1.2f);
+    for (int f = 0; f < (figure == eighth ? 1 : figure == sixteenth ? 2 : 0); ++f)
+    {
+        juce::Path flag;
+        const float y = sy1 + f * 3.4f;
+        flag.startNewSubPath (sx, y);
+        flag.cubicTo (sx + 1.5f, y + 2.5f, sx + 5.5f, y + 3.0f, sx + 4.0f, y + 7.0f);
+        g.strokePath (flag, juce::PathStrokeType (1.3f));
+    }
+}
+
+//==============================================================================
 CycleButton::CycleButton (juce::AudioProcessorValueTreeState& s, const juce::String& id) : param (s.getParameter (id))
 {
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -580,7 +666,7 @@ MainPanel::MainPanel (MelouProcessor& p)
     arpOn.setTooltip (u8 ("Enciende el arpegiador: toca una nota y suena su acorde (de la tonalidad) nota por nota."));
     LedButton* modes[] = { &arpUp, &arpUpDown, &arpDown, &arpRandom, &arpRhythm };
     for (int i = 0; i < 5; ++i) modes[i]->bindChoice (s, "arpMode", i);
-    arpRhythm.setTooltip (u8 ("Ritmo: el acorde completo en cada paso (mejor en POLI)."));
+    arpRhythm.setTooltip (u8 ("Ritmo: el acorde completo en cada paso (mejor en POLI). Elige la figura: blanca, negra, corchea, semicorchea y tresillo."));
     t7.bindToggle (s, "t7"); t9.bindToggle (s, "t9"); t11.bindToggle (s, "t11"); t13.bindToggle (s, "t13");
     for (auto* t : { &t7, &t9, &t11, &t13 })
         t->setTooltip (u8 ("Agrega la ") + t->getButtonText() + u8 (" al acorde del arpegio. Sale mayor o menor según la tonalidad; "
@@ -589,6 +675,8 @@ MainPanel::MainPanel (MelouProcessor& p)
     chordDisplay.setTooltip (u8 ("El acorde que está arpegiando y sus notas."));
     for (auto* b : { &arpOn, &arpUp, &arpUpDown, &arpDown, &arpRandom, &arpRhythm, &t7, &t9, &t11, &t13 }) { addAndMakeVisible (b); leds.add (b); }
     addAndMakeVisible (chordDisplay);
+    for (int f = 0; f <= (int) FigureButton::triplet; ++f)
+        addChildComponent (figures.add (new FigureButton (s, (FigureButton::Figure) f)));
     for (auto* k : { &arpRate, &arpOct, &arpGate, &arpSwing }) addAndMakeVisible (k);
     addAndMakeVisible (dragMidi);
 
@@ -724,6 +812,11 @@ void MainPanel::timerCallback()
     modWheel.refresh();
     for (auto* b : leds) b->refresh();
     for (auto* c : cycles) c->refresh();
+
+    // RITMO shows the note figures where the chord screen is.
+    const bool rhythm = juce::roundToInt (s.getRawParameterValue ("arpMode")->load()) == 4;
+    chordDisplay.setVisible (! rhythm);
+    for (auto* f : figures) { f->setVisible (rhythm); f->refresh(); }
 
     // Program screens
     const int idx = proc.getPresetIndex();
@@ -910,6 +1003,7 @@ void MainPanel::resized()
     LedButton* ts[] = { &t7, &t9, &t11, &t13 };
     for (int i = 0; i < 4; ++i) ts[i]->setBounds (ax + i * 44, 252, 40, 36);
     chordDisplay.setBounds (ax, 294, 172, 40);
+    for (int f = 0; f < figures.size(); ++f) figures[f]->setBounds (ax + f * 35, 296, 32, 38);
     arpRate.setBounds (ax - 2, 344, 44, 62);
     arpOct.setBounds (ax + 42, 344, 44, 62);
     arpGate.setBounds (ax + 86, 344, 44, 62);

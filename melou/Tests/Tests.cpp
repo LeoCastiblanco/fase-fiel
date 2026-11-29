@@ -168,7 +168,7 @@ static void playTests()
     CHECK (released, "al soltar la tecla se apaga la nota corregida");
 
     // Arpeggiator, DAW stopped: A held with 7 + 9 -> A C E G B, one note per 1/16 at 120 BPM.
-    set ("keysMode", 0.0f); set ("arpOn", 1.0f); set ("arpMode", 0.0f); set ("arpRate", 3.0f); set ("arpOct", 0.0f);
+    set ("keysMode", 0.0f); set ("arpOn", 1.0f); set ("arpMode", 0.0f); set ("arpRate", 6.0f); set ("arpOct", 0.0f);
     set ("t7", 1.0f); set ("t9", 1.0f); set ("t11", 0.0f); set ("t13", 0.0f);
     render (p, buf, {});
     juce::Array<int> seq;
@@ -200,6 +200,12 @@ static void playTests()
     // Next 1/16 line is ppq 0.25: (0.25 - 0.1) beats = 0.075 s = 3600 samples.
     CHECK (std::abs (firstAt - 3600) <= 2, "con el DAW andando, el arpegio cae en la rejilla (muestra " + juce::String (firstAt) + ", esperada 3600)");
     head.playing = false;
+
+    // Figures: every speed has the right length (half = 2 beats ... eighth triplet = 1/3 beat).
+    CHECK (MelouProcessor::rateNames().size() == MelouProcessor::numRates, "9 velocidades: blanca, negra, corchea, semicorchea (con tresillos) y fusa");
+    CHECK (std::abs (MelouProcessor::rateBeats (0) - 2.0) < 1e-9 && std::abs (MelouProcessor::rateBeats (2) - 1.0) < 1e-9
+           && std::abs (MelouProcessor::rateBeats (5) - 1.0 / 3.0) < 1e-9 && std::abs (MelouProcessor::rateBeats (3) - 2.0 / 3.0) < 1e-9,
+           "figuras con su duración correcta (blanca 2 tiempos, negra 1, tresillo de corchea 1/3)");
 
     // MIDI drag file
     const auto f = p.writeArpMidi();
@@ -258,6 +264,14 @@ static void pictureTests (const juce::File& folder)
     file.deleteFile();
     if (auto os = file.createOutputStream()) png.writeImageToStream (img, *os);
     CHECK (file.existsAsFile(), "foto de la interfaz: " + file.getFullPathName());
+    // RITMO: the note figures replace the chord screen; eighth-note triplet chosen.
+    set ("arpMode", 4.0f); set ("arpRate", 5.0f);
+    panel.refreshNow();
+    auto img2 = panel.createComponentSnapshot (panel.getLocalBounds(), true, 2.0f);
+    auto file2 = folder.getChildFile ("interfaz-ritmo.png");
+    file2.deleteFile();
+    if (auto os = file2.createOutputStream()) png.writeImageToStream (img2, *os);
+    CHECK (file2.existsAsFile(), "foto con RITMO y figuras: " + file2.getFullPathName());
     editor->setSize (500, 395);
     CHECK (editor->getWidth() == 500, "la ventana cambia de tamaño (50 %)");
 }
