@@ -54,7 +54,7 @@ public:
     std::function<void()> onPluginChanging;
 
     //==========================================================================
-    void requestAnalysis();
+    void requestAnalysis (bool quick = false);
     bool isAnalysing() const { return busy.load(); }
     int getResultGeneration() const { return resultGeneration.load(); }
     AnalysisResult getResult() const;
@@ -100,6 +100,7 @@ private:
     std::atomic<bool> busy { false }, cancel { false }, pending { false };
     std::atomic<bool> dirty { false };
     double lastChangeMs = 0.0;
+    bool changedSinceJob = false, needFull = false;
     mutable juce::CriticalSection resultLock;
     AnalysisResult result;
     std::atomic<int> resultGeneration { 0 };

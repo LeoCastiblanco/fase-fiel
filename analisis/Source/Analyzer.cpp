@@ -99,9 +99,9 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
 
     // ---- 1. Impulse: frequency response, phase and latency --------------------------------
     {
-        const int order = sr > 100000.0 ? 17 : 16;
+        const int order = (sr > 100000.0 ? 17 : 16) - (s.quick ? 1 : 0);
         const int n = 1 << order;
-        const juce::int64 pre = (juce::int64) (0.2 * sr);
+        const juce::int64 pre = (juce::int64) ((s.quick ? 0.1 : 0.2) * sr);
         const juce::int64 total = pre + n + std::min (lat, n / 2);
         p.reset();
         if (! render (p, s.blockSize, total, [&] (juce::int64 i, int) { return i == pre ? amp : 0.0f; }, out, cancel))
@@ -167,6 +167,7 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
     }
 
     // ---- 2. 1 kHz tone: harmonic distortion -----------------------------------------------
+    if (! s.quick)
     {
         const int order = 15;
         const int n = 1 << order;
@@ -206,6 +207,7 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
     }
 
     // ---- 3. CPU: music-like noise, as fast as possible -------------------------------------
+    if (! s.quick)
     {
         p.reset();
         juce::Random rnd (1234);

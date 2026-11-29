@@ -311,12 +311,6 @@ void GraphView::paint (juce::Graphics& g)
         g.setFont (lab::font (16.0f, true));
         g.drawFittedText (msg, a.reduced (30.0f).toNearestInt(), juce::Justification::centred, 3);
     }
-    if (busy && res.ok)
-    {
-        g.setColour (lab::accent);
-        g.setFont (lab::font (11.0f, true));
-        g.drawText (u ("midiendo..."), a.reduced (8.0f).removeFromBottom (14.0f), juce::Justification::bottomRight, false);
-    }
 }
 
 //==============================================================================
@@ -568,7 +562,7 @@ void PiPanel::updatePluginButtons()
     const bool has = proc.hasPlugin();
     openButton.setEnabled (has && proc.getPlugin() != nullptr && proc.getPlugin()->hasEditor());
     removeButton.setEnabled (has);
-    analyseButton.setEnabled (has && ! proc.isAnalysing());
+    analyseButton.setEnabled (has);
 }
 
 void PiPanel::timerCallback()
@@ -584,7 +578,7 @@ void PiPanel::timerCallback()
         shown = proc.getResult();
         graph.setResult (shown, proc.hasPlugin());
         bands.setResult (shown);
-        analyseButton.setButtonText (busy ? u ("MIDIENDO...") : u ("ANALIZAR"));
+        analyseButton.setButtonText (busy && ! shown.ok ? u ("MIDIENDO...") : u ("ANALIZAR"));
         repaint();
     }
     graph.setBusy (busy);

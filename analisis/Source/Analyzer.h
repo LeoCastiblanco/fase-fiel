@@ -64,6 +64,7 @@ public:
         double sampleRate = 48000.0;
         int blockSize = 512;
         float testLevelDb = -12.0f;
+        bool quick = false; // only frequency/phase/latency (used while you turn a knob)
     };
 
     static AnalysisResult run (juce::AudioProcessor&, const Settings&, const std::atomic<bool>* cancel = nullptr);

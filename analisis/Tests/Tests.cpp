@@ -274,6 +274,14 @@ int main (int argc, char** argv)
 
     std::cout << "Speed" << std::endl;
     {
+        Bell q (3000.0f, 6.0f);
+        Analyzer::Settings qs;
+        qs.quick = true;
+        const auto q0 = juce::Time::getMillisecondCounterHiRes();
+        auto rq = Analyzer::run (q, qs);
+        const auto qms = juce::Time::getMillisecondCounterHiRes() - q0;
+        check (rq.ok && rq.strongestBand == 3 && std::abs (magAt (rq, 3000.0f) - 6.0f) < 0.3f, "quick pass (while turning a knob) still finds +6 dB at 3 kHz");
+        check (qms < 1000.0, "quick pass takes " + juce::String (juce::roundToInt (qms)) + " ms");
         const auto s0 = juce::Time::getMillisecondCounterHiRes();
         Bell p (1000.0f, 3.0f);
         measure (p);

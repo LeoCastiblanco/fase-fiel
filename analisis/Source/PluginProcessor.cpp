@@ -12,7 +12,7 @@ PiProcessor::PiProcessor()
     autoParam = apvts.getRawParameterValue ("auto");
     levelParam = apvts.getRawParameterValue ("nivel");
     worker.startThread (juce::Thread::Priority::low);
-    startTimerHz (10);
+    startTimerHz (30);
 }
 
 PiProcessor::~PiProcessor()
@@ -233,7 +233,7 @@ juce::Array<juce::File> PiProcessor::findPluginFiles()
 }
 
 //==============================================================================
-void PiProcessor::requestAnalysis()
+void PiProcessor::requestAnalysis (bool quick)
 {
     if (live == nullptr) return;
     if (busy.load()) { pending = true; return; }
@@ -261,6 +261,7 @@ void PiProcessor::requestAnalysis()
     jobSettings.sampleRate = currentRate;
     jobSettings.blockSize = currentBlock;
     jobSettings.testLevelDb = levelParam->load();
+    jobSettings.quick = quick;
     busy = true;
     worker.go.signal();
 }
@@ -276,6 +277,15 @@ void PiProcessor::Worker::run()
         if (! owner.cancel.load())
         {
             const juce::ScopedLock sl (owner.resultLock);
+            if (owner.jobSettings.quick && owner.result.ok)
+            {
+                // Quick pass: keep the last distortion / CPU numbers until the full pass.
+                r.toneHz = owner.result.toneHz;
+                r.harmonicsDb = owner.result.harmonicsDb;
+                r.thdPercent = owner.result.thdPercent;
+                r.gainAtToneDb = owner.result.gainAtToneDb;
+                r.cpuPercent = owner.result.cpuPercent;
+            }
             owner.result = std::move (r);
             ++owner.resultGeneration;
         }
@@ -312,14 +322,15 @@ void PiProcessor::timerCallback()
     if (live == nullptr) return;
     if (live->getLatencySamples() != getLatencySamples()) setLatencySamples (live->getLatencySamples());
 
+    // While you turn a knob: quick measurements back to back (frequency, phase, bands), so the
+    // graph follows you. When you stop for a moment: one full measurement (distortion, CPU too).
     const double now = juce::Time::getMillisecondCounterHiRes();
-    if (dirty.exchange (false)) lastChangeMs = now;
-    const bool settled = lastChangeMs > 0.0 && now - lastChangeMs > 350.0;
-    if (! busy.load() && (pending.load() || (settled && autoParam->load() > 0.5f)))
-    {
-        lastChangeMs = 0.0;
-        requestAnalysis();
-    }
+    if (dirty.exchange (false)) { lastChangeMs = now; changedSinceJob = true; }
+    if (busy.load()) return;
+    const bool autoOn = autoParam->load() > 0.5f;
+    if (pending.load()) { needFull = false; requestAnalysis (false); }
+    else if (autoOn && changedSinceJob) { changedSinceJob = false; needFull = true; requestAnalysis (true); }
+    else if (autoOn && needFull && now - lastChangeMs > 350.0) { needFull = false; requestAnalysis (false); }
 }
 
 //==============================================================================
