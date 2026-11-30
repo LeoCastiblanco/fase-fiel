@@ -113,7 +113,11 @@ public:
 
     static juce::File dataFolder();
 
+    /** Undo / redo: knob, switch and role changes, and BORRAR (the take comes back). */
+    juce::UndoManager undoManager { 30000, 30 };
     juce::AudioProcessorValueTreeState apvts;
+    /** BORRAR that can be undone (the aligned take is kept on disk). */
+    void clearAllUndoable();
 
     /** For the tests: wait until background work has finished. */
     bool waitUntilIdle (int timeoutMs);
@@ -126,6 +130,7 @@ private:
     void launchJob (bool analyse);
     void saveCapturesToDisk();
     void loadCapturesFromDisk (juce::String id, double rate, juce::int64 length);
+    struct ClearAction;
     void rebuildInputPeaks (juce::int64 length);
     void cancelBackgroundWork();
     void updateRole();

@@ -78,7 +78,7 @@ if(VOXSYNC_BUILD_TESTS)
     juce_add_console_app(VoxSyncTests PRODUCT_NAME "VoxSyncTests")
     target_sources(VoxSyncTests PRIVATE Tests/Tests.cpp ${VOXSYNC_SOURCES})
     target_compile_definitions(VoxSyncTests PRIVATE ${VOXSYNC_DEFS}
-        JucePlugin_Name="LACH Background")
+        JucePlugin_Name="LACH Background" JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(VoxSyncTests PRIVATE
         VoxSyncAssets
         juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp

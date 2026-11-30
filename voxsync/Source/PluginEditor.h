@@ -77,6 +77,17 @@ private:
 };
 
 //==============================================================================
+/** Small HUD button with a curved arrow: undo (left) or redo (right). */
+class UndoButton : public juce::Button
+{
+public:
+    explicit UndoButton (bool redoArrow) : juce::Button (redoArrow ? "REHACER" : "DESHACER"), redo (redoArrow) {}
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+private:
+    bool redo;
+};
+
+//==============================================================================
 class VoxSyncEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
@@ -119,6 +130,8 @@ private:
     juce::TextButton captureButton { "CAPTURAR" }, alignButton { "ALINEAR" }, clearButton { "BORRAR" }, loadButton { "CARGAR" };
     std::unique_ptr<juce::FileChooser> chooser;
     bool dragHover = false;
+    UndoButton undoButton { false }, redoButton { true };
+    bool keyPressed (const juce::KeyPress&) override;
     juce::String loadError;
     int loadErrorTicks = 0;
     juce::ToggleButton listen { "ESCUCHAR ALINEADA" };

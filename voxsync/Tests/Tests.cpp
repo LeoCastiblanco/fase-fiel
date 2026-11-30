@@ -666,6 +666,35 @@ namespace
                   << " ms avg / " << mx << " ms max" << std::endl;
         check (mean < 6.0 && mx < 40.0, "the dragged double plays in time with the guide");
 
+        // Undo / redo.
+        {
+            auto* strength = dubCopy.apvts.getParameter ("strength");
+            const float before = strength->getValue();
+            dubCopy.undoManager.beginNewTransaction();
+            strength->setValueNotifyingHost (0.4f);
+            juce::Thread::sleep (100);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            dubCopy.undoManager.beginNewTransaction();
+            dubCopy.undoManager.undo();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            const bool knobBack = std::abs (strength->getValue() - before) < 0.01f;
+            dubCopy.undoManager.redo();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            const bool knobAgain = std::abs (strength->getValue() - 0.4f) < 0.01f;
+            dubCopy.undoManager.undo();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            std::cout << "         undo knob: " << knobBack << ", redo: " << knobAgain << std::endl;
+            check (knobBack && knobAgain, "undo and redo bring a knob back and forth");
+
+            dubCopy.waitUntilIdle (30000);
+            dubCopy.clearAllUndoable();
+            const bool cleared = dubCopy.getStage() == VoxSyncProcessor::Stage::empty;
+            dubCopy.undoManager.undo();
+            dubCopy.waitUntilIdle (60000);
+            check (cleared && dubCopy.getStage() == VoxSyncProcessor::Stage::ready && dubCopy.getCaptureOrigin() == dubAt,
+                   "undo after BORRAR brings the aligned take back");
+        }
+
         if (screenshot.isNotEmpty())
         {
             dubCopy.loadAudioFile (dubWav);   // show the "waiting for PLAY" screen

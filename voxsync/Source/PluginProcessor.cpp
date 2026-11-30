@@ -36,7 +36,7 @@ VoxSyncProcessor::VoxSyncProcessor()
                           .withInput  ("Voz", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Salida", juce::AudioChannelSet::stereo(), true)
                           .withInput  ("Guia", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "VoxSync", createLayout())
+      apvts (*this, &undoManager, "VoxSync", createLayout())
 {
     strengthParam = apvts.getRawParameterValue ("strength");
     flexParam     = apvts.getRawParameterValue ("flex");
@@ -493,6 +493,38 @@ void VoxSyncProcessor::clearAll()
     ++renderGeneration;
 }
 
+/** BORRAR as an undoable step: undo reloads the take from the saved captures. */
+struct VoxSyncProcessor::ClearAction : public juce::UndoableAction
+{
+    ClearAction (VoxSyncProcessor& p) : proc (p),
+        id (p.captureId), origin (p.captureOrigin.load()), length (p.captureLength.load()), rate (p.captureRate) {}
+
+    bool perform() override { proc.clearAll(); return true; }
+    bool undo() override
+    {
+        if (id.isEmpty() || length <= 0 || rate <= 0.0) return false;
+        proc.captureOrigin = origin;
+        proc.loadCapturesFromDisk (id, rate, length);
+        return true;
+    }
+    int getSizeInUnits() override { return 10; }
+
+    VoxSyncProcessor& proc;
+    juce::String id;
+    juce::int64 origin, length;
+    double rate;
+};
+
+void VoxSyncProcessor::clearAllUndoable()
+{
+    const auto st = stage.load();
+    const bool saved = (st == Stage::ready || st == Stage::failed) && captureId.isNotEmpty()
+                       && dataFolder().getChildFile ("Capturas").getChildFile (captureId + " voz.wav").existsAsFile();
+    if (! saved) { clearAll(); return; }
+    undoManager.beginNewTransaction (juce::String::fromUTF8 ("Borrar"));
+    undoManager.perform (new ClearAction (*this));
+}
+
 void VoxSyncProcessor::timerCallback()
 {
     if (busy.load()) return;
@@ -930,6 +962,7 @@ void VoxSyncProcessor::setStateInformation (const void* data, int size)
     xml->removeAttribute ("captureLength");
     xml->removeAttribute ("captureRate");
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    undoManager.clearUndoHistory();
 
     if (id.isNotEmpty() && length > 0 && rate > 0.0)
     {

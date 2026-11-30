@@ -712,7 +712,16 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
         timerCallback();
     };
     alignButton.onClick = [this] { proc.realign(); timerCallback(); };
-    clearButton.onClick = [this] { proc.clearAll(); timerCallback(); };
+    clearButton.onClick = [this] { proc.clearAllUndoable(); timerCallback(); };
+
+    undoButton.setTooltip (juce::String::fromUTF8 ("Deshacer (Cmd+Z): vuelve atrás el último cambio de perillas, ESCUCHAR, rol o BORRAR."));
+    redoButton.setTooltip (juce::String::fromUTF8 ("Rehacer (Cmd+Shift+Z)."));
+    undoButton.onClick = [this] { proc.undoManager.undo(); proc.runBackgroundNow(); timerCallback(); repaint(); };
+    redoButton.onClick = [this] { proc.undoManager.redo(); proc.runBackgroundNow(); timerCallback(); repaint(); };
+    addAndMakeVisible (undoButton);
+    addAndMakeVisible (redoButton);
+    addMouseListener (this, true);
+    setWantsKeyboardFocus (true);
     listenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "listen", listen);
 
     roleParameter = p.apvts.getParameter ("role");
@@ -802,6 +811,8 @@ void VoxSyncEditor::timerCallback()
     clearButton.setEnabled (! guideRole && st != Stage::empty);
     captureButton.setEnabled (! guideRole);
     loadButton.setEnabled (true);
+    undoButton.setEnabled (proc.undoManager.canUndo());
+    redoButton.setEnabled (proc.undoManager.canRedo());
     if (loadErrorTicks > 0) --loadErrorTicks;
     roleGuide.setColour (juce::TextButton::buttonOnColourId, guideRole ? cyan : textDim);
     roleDub.setColour (juce::TextButton::buttonOnColourId, guideRole ? textDim : cyan);
@@ -900,8 +911,13 @@ void VoxSyncEditor::drawOutputMeter (juce::Graphics& g)
     g.drawText ("CLIP", led, juce::Justification::centred, false);
 }
 
-void VoxSyncEditor::mouseDown (const juce::MouseEvent& e)
+void VoxSyncEditor::mouseDown (const juce::MouseEvent& event)
 {
+    // Every click on a knob, switch or button starts a new undo step.
+    if (event.eventComponent != &undoButton && event.eventComponent != &redoButton)
+        proc.undoManager.beginNewTransaction();
+
+    const auto e = event.getEventRelativeTo (this);
     const auto p = e.position / uiScale();
     if (meterArea.toFloat().contains (p) && clipHold > 0) { clipHold = 0; repaintMeter(); }
 }
@@ -925,6 +941,8 @@ void VoxSyncEditor::resized()
 
     // CAPTURA panel.
     roleDub.setBounds (560, 34, 80, 30);
+    undoButton.setBounds (436, 22, 40, 28);
+    redoButton.setBounds (480, 22, 40, 28);
     roleGuide.setBounds (642, 34, 80, 30);
     captureButton.setBounds (44, 504, 84, 34);
     alignButton.setBounds (132, 504, 68, 34);
@@ -944,8 +962,43 @@ void VoxSyncEditor::resized()
     const auto t = juce::AffineTransform::scale (s);
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &captureButton, &alignButton, &clearButton, &loadButton, &listen,
-             &strength, &flex, &output, &roleDub, &roleGuide })
+             &strength, &flex, &output, &roleDub, &roleGuide, &undoButton, &redoButton })
         c->setTransform (t);
+}
+
+bool VoxSyncEditor::keyPressed (const juce::KeyPress& k)
+{
+    if (k.getKeyCode() == 'Z' && k.getModifiers().isCommandDown())
+    {
+        if (k.getModifiers().isShiftDown()) redoButton.triggerClick(); else undoButton.triggerClick();
+        return true;
+    }
+    return false;
+}
+
+void UndoButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    const auto b = getLocalBounds().toFloat().reduced (1.0f);
+    const bool on = isEnabled();
+    g.setColour (glass.withAlpha (down ? 0.95f : 0.7f));
+    g.fillPath (chamfered (b, 6.0f));
+    g.setColour ((on ? (highlighted ? cyan : line.brighter (0.4f)) : line).withAlpha (on ? 1.0f : 0.5f));
+    g.strokePath (chamfered (b, 6.0f), juce::PathStrokeType (1.0f));
+
+    // Curved arrow.
+    const auto c = b.getCentre().translated (0.0f, 2.0f);
+    const float r = 7.0f;
+    juce::Path arc;
+    const float a0 = redo ? -2.4f : 2.4f, a1 = redo ? 0.9f : -0.9f;
+    arc.addCentredArc (c.x, c.y, r, r, 0.0f, a0, a1, true);
+    const auto tip = arc.getCurrentPosition();
+    const auto col = on ? cyan.interpolatedWith (ice, highlighted ? 0.5f : 0.2f) : textDim.withAlpha (0.4f);
+    g.setColour (col);
+    g.strokePath (arc, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    juce::Path head;
+    const float dir = redo ? 1.0f : -1.0f;
+    head.addTriangle (tip.x + dir * 4.5f, tip.y + 1.5f, tip.x - dir * 2.0f, tip.y - 3.5f, tip.x - dir * 1.0f, tip.y + 4.5f);
+    g.fillPath (head);
 }
 
 bool VoxSyncEditor::isInterestedInFileDrag (const juce::StringArray& files)
