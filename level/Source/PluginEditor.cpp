@@ -217,7 +217,7 @@ void LevelScreen::paint (juce::Graphics& g)
         item (amber, "NIVELADA", false);
         item (air, "RESPIRACIONES", false);
         item (cream, "VOLUMEN", true);
-        if (! disp.ess.empty()) item (essPink, "ESES", false);
+        if (! disp.ess.empty()) item (essPink, "DE-ESSER", false);
     }
 
     const auto st = proc.getStage();
@@ -667,7 +667,7 @@ LevelPanel::LevelPanel (LevelProcessor& p)
       speed (p.apvts, "speed", "VELOCIDAD",
              juce::String::fromUTF8 ("Qué tan rápido mueve el volumen. LENTO: por frase, más suave. AUTO: deja quieta cada nota y mueve entre sílabas, como a mano. RÁPIDO: palabra por palabra."),
              amber),
-      ess (p.apvts, "ess", "ESES",
+      ess (p.apvts, "ess", "DE-ESSER",
            juce::String::fromUTF8 ("Baja (o sube) solo las eses y sonidos parecidos (s, z, ch, sh). 0 dB: siguen a su palabra, sin cambio."),
            essPink)
 {

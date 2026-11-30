@@ -57,7 +57,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout LevelProcessor::createLayout
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "listen", 1 }, "Escuchar nivelada", true));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "speed", 1 }, "Velocidad",
                                                         StringArray { "LENTO", "AUTO", String::fromUTF8 ("RÁPIDO") }, 1));
-    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "ess", 1 }, "Eses",
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "ess", 1 }, "De-esser",
                                                        NormalisableRange<float> (-12.0f, 6.0f, 0.1f), 0.0f, db));
     return layout;
 }
