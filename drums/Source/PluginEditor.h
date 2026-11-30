@@ -136,6 +136,7 @@ private:
     Segmented grid { { "1/4", "1/8", "1/16", "1/32" } };
     Segmented feel { { "RECTO", "TRESILLO", "AUTO" } };
     juce::TextButton exportButton { "EXPORTAR WAVS" };
+    juce::TextButton undoButton { juce::String::fromUTF8 ("\xe2\x86\xb6  DESHACER") }, redoButton { juce::String::fromUTF8 ("REHACER  \xe2\x86\xb7") };
     juce::TooltipWindow tooltips { this, 600 };
     juce::String shownStatus;
     juce::uint32 exportShownUntil = 0;

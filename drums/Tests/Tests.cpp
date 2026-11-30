@@ -762,6 +762,27 @@ namespace
             const DrumEngine::Hit* back = nullptr;
             for (auto& h : group.getMap()->hits) if (h.first && h.key == key) back = &h;
             check (back != nullptr && ! back->manual, "double-click on the arrow puts it back to automatic");
+
+            // DESHACER brings the hand-moved hit back, REHACER undoes that again.
+            auto waitNew = [&] (std::shared_ptr<const DrumEngine::EditMap> old)
+            { for (int i = 0; i < 150 && (group.getMap() == old || group.isBusy()); ++i) juce::Thread::sleep (20); group.waitUntilIdle (10000); };
+            auto manualOf = [&]() -> const DrumEngine::Hit*
+            { for (auto& h : group.getMap()->hits) if (h.first && h.key == key) return &h; return nullptr; };
+            auto m5 = group.getMap();
+            const bool u1 = group.undo(); waitNew (m5);
+            const auto* hu = manualOf();
+            const bool undoOk = u1 && hu != nullptr && hu->manual && hu->anchor + hu->shift == want;
+            auto m6 = group.getMap();
+            const bool r1 = group.redo(); waitNew (m6);
+            const auto* hr = manualOf();
+            const bool redoOk = r1 && hr != nullptr && ! hr->manual;
+            check (undoOk && redoOk, juce::String::fromUTF8 ("DESHACER / REHACER on a hand-moved hit"));
+            group.setDivision (8);
+            group.waitUntilIdle (10000);
+            group.tick(); group.waitUntilIdle (10000);
+            auto m7 = group.getMap();
+            group.undo(); waitNew (m7);
+            check (group.getDivision() == 16 && group.getMap()->grid.division == 16, juce::String::fromUTF8 ("DESHACER also brings the grid back"));
         }
 
         // Save / reopen.

@@ -795,6 +795,7 @@ DrumsEditor::DrumsEditor (DrumsProcessor& p)
     amount.setValue (group.getAmount(), juce::dontSendNotification);
     amount.setDoubleClickReturnValue (true, 100.0);
     amount.setTooltip (fromUtf8 ("CUÁNTO: 100 % = pegado a la grilla. Menos = se acerca a la grilla pero conserva parte del groove."));
+    amount.onDragStart = [this] { group.pushUndo(); };
     amount.onValueChange = [this] { group.setAmount ((float) amount.getValue()); repaint(); };
     addAndMakeVisible (amount);
 
@@ -814,6 +815,13 @@ DrumsEditor::DrumsEditor (DrumsProcessor& p)
     feel.setTooltip (fromUtf8 ("RECTO: grilla normal. TRESILLO: 3 en el tiempo de 2 (tresillo de negra, corchea o semicorchea, según la figura). "
                                "AUTO: decide en cada tiempo si se tocó recto o en tresillo (para música que mezcla los dos)."));
     addAndMakeVisible (feel);
+
+    undoButton.onClick = [this] { group.undo(); timerCallback(); };
+    redoButton.onClick = [this] { group.redo(); timerCallback(); };
+    undoButton.setTooltip (fromUtf8 ("Deshace el último cambio: ALINEAR, CUÁNTO, la grilla o un golpe movido a mano."));
+    redoButton.setTooltip (fromUtf8 ("Vuelve a hacer lo que deshiciste."));
+    addAndMakeVisible (undoButton);
+    addAndMakeVisible (redoButton);
 
     exportButton.onClick = [this] { group.exportWavs(); };
     exportButton.setTooltip (fromUtf8 ("Guarda cada pista ya alineada como WAV (empiezan en el compás 1) en Música/LACH Drums."));
@@ -932,8 +940,10 @@ void DrumsEditor::resized()
     grid.setBounds (806, 642, 290, 28);
     feel.setBounds (806, 674, 290, 28);
     exportButton.setBounds (806, 710, 290, 32);
+    undoButton.setBounds (552, 44, 140, 28);
+    redoButton.setBounds (700, 44, 140, 28);
     const auto t = juce::AffineTransform::scale (scale);
-    for (auto* c : std::initializer_list<juce::Component*> { &tracks, &amount, &alignButton, &role, &grid, &feel, &exportButton })
+    for (auto* c : std::initializer_list<juce::Component*> { &tracks, &amount, &alignButton, &role, &grid, &feel, &exportButton, &undoButton, &redoButton })
         c->setTransform (t);
     buildBackground();
 }
@@ -1053,6 +1063,8 @@ void DrumsEditor::timerCallback()
     feel.setSelected (group.getFeel());
     alignButton.setProgress (group.getProgress(), group.getStage() == DrumGroup::Stage::analysing);
     exportButton.setEnabled (group.getStage() == DrumGroup::Stage::ready && ! group.isExporting());
+    undoButton.setEnabled (group.canUndo() && ! group.isBusy());
+    redoButton.setEnabled (group.canRedo() && ! group.isBusy());
 
     const bool exportingNow = group.isExporting();
     if (wasExporting && ! exportingNow) exportShownUntil = juce::Time::getMillisecondCounter() + 6000;

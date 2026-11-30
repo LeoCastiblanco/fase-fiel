@@ -99,13 +99,110 @@ void DrumGroup::setAmount (float percent) { amount.store (juce::jlimit (0.0f, 10
 
 void DrumGroup::setDivision (int d)
 {
-    if (d == 4 || d == 8 || d == 16 || d == 32) division.store (d);
+    if ((d == 4 || d == 8 || d == 16 || d == 32) && d != division.load()) { pushUndo(); division.store (d); }
 }
 
 void DrumGroup::setFeel (int f)
 {
-    if (f >= 0 && f <= 2) feel.store (f);
+    if (f >= 0 && f <= 2 && f != feel.load()) { pushUndo(); feel.store (f); }
 }
+
+//==============================================================================
+DrumGroup::Snapshot DrumGroup::snapshot() const
+{
+    Snapshot s;
+    s.amount = amount.load();
+    s.division = division.load();
+    s.feel = feel.load();
+    const std::lock_guard<std::mutex> l (resultLock);
+    s.onsets = onsets;
+    s.manual = manual;
+    s.grid = grid;
+    s.regionStart = regionStart;
+    s.regionEnd = regionEnd;
+    s.regionRate = regionRate;
+    s.sessionId = sessionId;
+    return s;
+}
+
+void DrumGroup::restore (const Snapshot& s)
+{
+    amount.store (s.amount);
+    division.store (s.division);
+    feel.store (s.feel);
+    {
+        const std::lock_guard<std::mutex> l (resultLock);
+        onsets = s.onsets;
+        manual = s.manual;
+        grid = s.grid;
+        regionStart = s.regionStart;
+        regionEnd = s.regionEnd;
+        regionRate = s.regionRate;
+        sessionId = s.sessionId;
+    }
+    ++manualVersion;
+    if (s.onsets.empty())
+    {
+        publish (nullptr);                       // back to before the first ALINEAR
+        stage = Stage::idle;
+    }
+    else
+    {
+        stage = Stage::ready;
+        forceRebuild = true;
+        tick();
+    }
+}
+
+void DrumGroup::pushUndo()
+{
+    auto s = snapshot();
+    const std::lock_guard<std::mutex> ul (undoLock);
+    undoStack.push_back (std::move (s));
+    if (undoStack.size() > 50) undoStack.erase (undoStack.begin());
+    redoStack.clear();
+}
+
+bool DrumGroup::undo()
+{
+    if (busy.load()) return false;
+    Snapshot s;
+    {
+        const std::lock_guard<std::mutex> ul (undoLock);
+        if (undoStack.empty()) return false;
+        s = std::move (undoStack.back());
+        undoStack.pop_back();
+    }
+    auto now = snapshot();
+    {
+        const std::lock_guard<std::mutex> ul (undoLock);
+        redoStack.push_back (std::move (now));
+    }
+    restore (s);
+    return true;
+}
+
+bool DrumGroup::redo()
+{
+    if (busy.load()) return false;
+    Snapshot s;
+    {
+        const std::lock_guard<std::mutex> ul (undoLock);
+        if (redoStack.empty()) return false;
+        s = std::move (redoStack.back());
+        redoStack.pop_back();
+    }
+    auto now = snapshot();
+    {
+        const std::lock_guard<std::mutex> ul (undoLock);
+        undoStack.push_back (std::move (now));
+    }
+    restore (s);
+    return true;
+}
+
+bool DrumGroup::canUndo() const { const std::lock_guard<std::mutex> ul (undoLock); return ! undoStack.empty(); }
+bool DrumGroup::canRedo() const { const std::lock_guard<std::mutex> ul (undoLock); return ! redoStack.empty(); }
 
 std::shared_ptr<const DrumEngine::EditMap> DrumGroup::getMap() const
 {
@@ -167,7 +264,8 @@ void DrumGroup::align()
     fail = Fail::none;
     progress = 0.02;
 
-    pool.addJob ([this]
+    auto before = snapshot();
+    pool.addJob ([this, before]
     {
         auto failWith = [this] (Fail f) { fail = f; stage = Stage::failed; busy = false; };
         DrumEngine::Activity activity;
@@ -253,6 +351,12 @@ void DrumGroup::align()
             regionRate = sr;
             sessionId = juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S");
         }
+        {
+            const std::lock_guard<std::mutex> ul (undoLock);
+            undoStack.push_back (before);
+            if (undoStack.size() > 50) undoStack.erase (undoStack.begin());
+            redoStack.clear();
+        }
         publish (m);
         stage = Stage::ready;
         progress = 1.0;
@@ -322,6 +426,7 @@ void DrumGroup::launchRebuild()
 void DrumGroup::tick()
 {
     if (busy.load() || stage.load() != Stage::ready) return;
+    if (forceRebuild.exchange (false)) { launchRebuild(); return; }
     auto m = getMap();
     if (m == nullptr) return;
     if (! juce::approximatelyEqual (m->amount, amount.load() / 100.0f) || m->grid.division != division.load() || m->grid.feel != feel.load()
@@ -331,6 +436,7 @@ void DrumGroup::tick()
 
 void DrumGroup::setManualTarget (juce::int64 key, juce::int64 target)
 {
+    pushUndo();
     {
         const std::lock_guard<std::mutex> l (resultLock);
         manual[key] = target;
@@ -343,7 +449,12 @@ void DrumGroup::clearManualTarget (juce::int64 key)
 {
     {
         const std::lock_guard<std::mutex> l (resultLock);
-        if (manual.erase (key) == 0) return;
+        if (manual.find (key) == manual.end()) return;
+    }
+    pushUndo();
+    {
+        const std::lock_guard<std::mutex> l (resultLock);
+        manual.erase (key);
     }
     ++manualVersion;
     tick();
@@ -430,8 +541,8 @@ void DrumGroup::restoreState (const juce::XmlElement& xml)
     if (stage.load() == Stage::ready && getMap() != nullptr) return; // a newer edit exists
 
     amount.store ((float) xml.getDoubleAttribute ("amount", 100.0));
-    setDivision (xml.getIntAttribute ("division", 16));
-    setFeel (xml.getIntAttribute ("feel", 0));
+    { const int d = xml.getIntAttribute ("division", 16); if (d == 4 || d == 8 || d == 16 || d == 32) division.store (d); }
+    feel.store (juce::jlimit (0, 2, xml.getIntAttribute ("feel", 0)));
 
     DrumEngine::Grid g;
     g.bpm = xml.getDoubleAttribute ("gridBpm", 120.0);
@@ -556,8 +667,14 @@ void DrumGroup::resetForTests()
     pool.removeAllJobs (true, 20000);
     const std::lock_guard<std::mutex> l (resultLock);
     onsets.clear();
+    manual.clear();
     map.reset();
     sessionId = {};
+    {
+        const std::lock_guard<std::mutex> ul (undoLock);
+        undoStack.clear();
+        redoStack.clear();
+    }
     stage = Stage::idle;
     fail = Fail::none;
     busy = false;

@@ -40,6 +40,7 @@ Ableton no deja que un plugin edite los clips, así que el plugin **graba lo que
 | **ALINEAR** | Busca los golpes en las pistas GUÍA y alinea toda la batería. Vuelve a dárselo si cambias algo en las pistas. |
 | **CUÁNTO** | 100 %: pegado a la grilla. Menos: se acerca a la grilla pero conserva parte del groove. Se aplica al momento. |
 | **ESTA PISTA: GUÍA / SIGUE** | GUÍA dice dónde están los golpes. SIGUE se mueve igual que las GUÍA. |
+| **DESHACER / REHACER** (arriba) | Deshace o rehace el último cambio: ALINEAR, CUÁNTO, la grilla (figura y recto/tresillo/auto) o un golpe movido a mano. Guarda hasta 50 pasos. |
 | **SALIDA** (arriba a la derecha) | Medidor de lo que sale de esta pista: verde normal, amarillo cerca del tope, rojo arriba de -1 dB. La luz **CLIP** se prende si algo pasó de 0 dB; haz clic en el medidor para apagarla. |
 | **Flechitas (mover a mano)** | Cada flechita marca dónde cae un golpe. Arrástrala para ponerlo a mano: se pega a la línea más cercana de la grilla (recta o tresillo) y **todas las pistas lo siguen**. Con **Cmd** apretado no se pega. Doble clic en la flechita: vuelve a automático. Las flechitas puestas a mano se ven verdes. |
 | **Tamaño de la ventana** | Arrastra la esquina de abajo a la derecha: todo crece o se achica igual (de 50 % a 200 %). Cada pista recuerda su tamaño con la canción. |

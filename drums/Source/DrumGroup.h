@@ -43,6 +43,13 @@ public:
     void clearManualTarget (juce::int64 key);    // back to automatic
     int getFeel() const noexcept { return feel.load(); }
 
+    // DESHACER / REHACER (CUÁNTO, grid, feel, hand-moved hits and ALINEAR itself).
+    void pushUndo();                             // call before a change
+    bool undo();
+    bool redo();
+    bool canUndo() const;
+    bool canRedo() const;
+
     // ALINEAR, export, state.
     void align();
     void exportWavs();
@@ -108,6 +115,23 @@ private:
     std::vector<DrumEngine::Onset> onsets;
     DrumEngine::ManualTargets manual;            // under resultLock
     std::atomic<int> manualVersion { 0 };
+
+    struct Snapshot
+    {
+        float amount = 100.0f;
+        int division = 16, feel = 0;
+        std::vector<DrumEngine::Onset> onsets;
+        DrumEngine::ManualTargets manual;
+        DrumEngine::Grid grid;
+        juce::int64 regionStart = 0, regionEnd = 0;
+        double regionRate = 0.0;
+        juce::String sessionId;
+    };
+    Snapshot snapshot() const;
+    void restore (const Snapshot&);
+    mutable std::mutex undoLock;
+    std::vector<Snapshot> undoStack, redoStack;
+    std::atomic<bool> forceRebuild { false };
     DrumEngine::Grid grid;
     juce::int64 regionStart = 0, regionEnd = 0;
     double regionRate = 0.0;
