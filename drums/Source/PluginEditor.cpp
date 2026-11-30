@@ -287,6 +287,18 @@ void TrackList::drawLeft (juce::Graphics& g, juce::Rectangle<float> area)
         const bool mapMatches = map != nullptr && map->grid.feel == gr.feel && map->grid.division == gr.division;
         const double W = gr.windowQuarters();
         const double p0 = gr.ppqAt (viewStart), p1 = gr.ppqAt (viewStart + len);
+        const float beatPx = xOf (gr.sampleAtPpq (p0 + 1.0)) - xOf (gr.sampleAtPpq (p0));
+        auto rulerLabel = [&] (float x, const juce::String& text, bool big)
+        {
+            g.setFont (Sun::mono (big ? 13.0f : 10.5f));
+            const float w = g.getCurrentFont().getStringWidthFloat (text) + 8.0f;
+            const juce::Rectangle<float> box (x + 2.0f, area.getBottom() - (big ? 19.0f : 16.0f), w, big ? 16.0f : 13.0f);
+            g.setColour (juce::Colour (0xd0120804));
+            g.fillRoundedRectangle (box, 3.0f);
+            g.setColour (big ? juce::Colour (0xffffd9a0) : juce::Colour (0xffb98a5a));
+            g.drawText (text, box, juce::Justification::centred);
+            return box.getRight();
+        };
         for (double w0 = std::floor (p0 / W) * W; w0 <= p1; w0 += W)
         {
             // Straight or triplets in this beat (AUTO: what ALINEAR decided).
@@ -305,13 +317,14 @@ void TrackList::drawLeft (juce::Graphics& g, juce::Rectangle<float> area)
                 const auto sub = triplet ? juce::Colour (0xff3a1c0c) : juce::Colour (0xff27110a);
                 g.setColour (bar ? juce::Colour (0xff7a3a14) : beat ? juce::Colour (0xff4a210c) : sub);
                 g.drawVerticalLine ((int) x, listTop - 4.0f, area.getBottom());
+                // Ruler: every bar numbered; zoomed in, every beat too (bar.beat).
+                const int barNo = (int) std::floor (q / 4.0 + 1.0e-6) + 1;
                 if (bar)
                 {
-                    g.setColour (juce::Colour (0xffc98a4a));
-                    g.setFont (Sun::mono (11.0f));
-                    g.drawText (juce::String ((int) std::floor (q / 4.0 + 1.0e-6) + 1), juce::Rectangle<float> (x + 4.0f, area.getBottom() - 16.0f, 40.0f, 14.0f),
-                                juce::Justification::centredLeft);
+                    rulerLabel (x, juce::String (barNo), true);
                 }
+                else if (beat && beatPx > 44.0f)
+                    rulerLabel (x, juce::String (barNo) + "." + juce::String ((int) std::floor (std::fmod (q + 1.0e-6, 4.0)) + 1), false);
             }
             if (triplet)
             {
@@ -325,6 +338,38 @@ void TrackList::drawLeft (juce::Graphics& g, juce::Rectangle<float> area)
                 }
             }
         }
+    }
+
+    // Which bar you are looking at (always shown at the left edge) and where Ableton is.
+    if (haveGrid)
+    {
+        auto gr = map != nullptr ? map->grid : group.currentGrid();
+        const double pv = gr.ppqAt (viewStart);
+        const double firstBar = std::ceil (pv / 4.0 - 1.0e-6) * 4.0;
+        const float xb = xOf (gr.sampleAtPpq (firstBar));
+        if (xb - waveX > 46.0f)
+        {
+            const auto text = juce::String ((int) std::floor (pv / 4.0 + 1.0e-6) + 1);
+            g.setFont (Sun::mono (13.0f));
+            const float w = g.getCurrentFont().getStringWidthFloat (text) + 8.0f;
+            const juce::Rectangle<float> box (waveX + 2.0f, area.getBottom() - 19.0f, w, 16.0f);
+            g.setColour (juce::Colour (0xd0120804));
+            g.fillRoundedRectangle (box, 3.0f);
+            g.setColour (juce::Colour (0xffffd9a0).withAlpha (0.75f));
+            g.drawText (text, box, juce::Justification::centred);
+        }
+        const double pp = gr.ppqAt ((double) playPos);
+        const int bar = (int) std::floor (pp / 4.0 + 1.0e-6) + 1;
+        const int beat = (int) std::floor (std::fmod (std::fmod (pp, 4.0) + 4.0, 4.0) + 1.0e-6) + 1;
+        const auto text = fromUtf8 ("COMPÁS ") + juce::String (bar) + fromUtf8 (" · ") + juce::String (beat);
+        const juce::Rectangle<float> box (area.getRight() - 150.0f, area.getY() + 3.0f, 140.0f, 17.0f);
+        g.setColour (juce::Colour (0xff120804));
+        g.fillRoundedRectangle (box, 4.0f);
+        g.setColour (juce::Colour (0xff8a5a2a));
+        g.drawRoundedRectangle (box, 4.0f, 1.0f);
+        g.setFont (Sun::mono (12.5f));
+        g.setColour (playingNow ? juce::Colour (0xffffd9a0) : juce::Colour (0xffb98a5a));
+        g.drawText (text, box, juce::Justification::centred);
     }
 
     // Header: legend.

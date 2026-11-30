@@ -819,6 +819,17 @@ namespace
             juce::PNGImageFormat png;
             check (png.writeImageToStream (img, os), "interface picture saved: " + out.getFullPathName());
 
+            {
+                // Zoomed in: every beat is numbered (bar.beat).
+                ed->getTrackList().setView ((juce::int64) (0.25 * sr + 4.6 * spq), 0.6);
+                ed->refreshNow();
+                auto zoom = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                juce::File outZ = out.getSiblingFile (out.getFileNameWithoutExtension() + "-zoom.png");
+                outZ.deleteFile();
+                juce::FileOutputStream osZ (outZ);
+                png.writeImageToStream (zoom, osZ);
+                ed->getTrackList().setView ((juce::int64) (0.25 * sr + 3.6 * spq), 2.0);
+            }
             // Drag the corner: everything grows together and the size is kept with the song.
             ed->setSize (DrumsEditor::designW * 3 / 4, DrumsEditor::designH * 3 / 4);
             ed->refreshNow();
