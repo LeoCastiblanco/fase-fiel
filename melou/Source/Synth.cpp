@@ -36,10 +36,11 @@ static inline float oscSample (int wave, double t, double dt, float shape)
             float s = (float) (2.0 * t - 1.0) - blep (t, dt);
             if (shape > 0.001f)
             {
-                // A second saw a third of a cycle later, subtracted: a hollower, brassier colour.
-                const double t2 = wrap (t + 0.3333);
-                s -= shape * 0.75f * ((float) (2.0 * t2 - 1.0) - blep (t2, dt));
-                s *= 1.0f / (1.0f + 0.35f * shape);
+                // A second saw slides away in phase and is added: the sound gets hollow and,
+                // all the way up, jumps to the octave (the saw version of pulse width).
+                const double t2 = wrap (t + 0.5 * shape);
+                s = 0.5f * (s + (float) (2.0 * t2 - 1.0) - blep (t2, dt));
+                s *= 1.0f + shape;                 // keep the loudness about even
             }
             return s;
         }
@@ -188,7 +189,6 @@ void Voice::start (int n, float velocity, bool legato, bool glide, const Params&
             if (p.character == digital)
                 for (auto& o : ph) for (auto& x : o) x = 0.0;     // digital: same attack every time
             phLfo = r.nextDouble();
-            for (int k = 0; k < maxUnison; ++k) uniPan[(size_t) k] = 0.0f;
         }
         amp.gate (true, true);
         fenv.gate (true, true);
@@ -209,17 +209,30 @@ void Voice::render (float* left, float* right, int num, const Params& p)
     fenv.set (p.filA, p.filD, p.filS, p.filR);
 
     const bool analogChar = p.character == analog;
-    const int uni = p.unison < 0.02f ? 1 : 1 + juce::roundToInt (p.unison * (maxUnison - 1));
-    const float spreadCents = 4.0f + 36.0f * p.unison;
-    std::array<double, maxUnison> uniRatio {};
-    for (int k = 0; k < uni; ++k)
+    // Unison per oscillator: each one can have 1 to 7 detuned copies spread across the stereo field.
+    std::array<int, 3> uni {};
+    std::array<std::array<double, maxUnison>, 3> uniRatio {};
+    std::array<std::array<float, maxUnison>, 3> uniGl {}, uniGr {};
+    std::array<float, 3> uniNorm {};
+    bool stereoPath = false;
+    for (int o = 0; o < 3; ++o)
     {
-        const float pos = uni == 1 ? 0.0f : (float) k / (float) (uni - 1) * 2.0f - 1.0f;
-        uniRatio[(size_t) k] = std::exp2 (pos * spreadCents * 0.5 / 1200.0);
-        uniPan[(size_t) k] = pos * p.width;
+        const auto& op = p.osc[(size_t) o];
+        const bool needed = op.level > 0.0005f || (o == 0 && p.sync) || (o == 2 && p.fm > 0.001f);
+        const int n = (! needed || op.unison < 0.02f) ? 1 : 1 + juce::roundToInt (op.unison * (maxUnison - 1));
+        const float spreadCents = 4.0f + 36.0f * op.unison;
+        uni[(size_t) o] = n;
+        uniNorm[(size_t) o] = 1.0f / std::sqrt ((float) n);
+        for (int k = 0; k < n; ++k)
+        {
+            const float pos = n == 1 ? 0.0f : (float) k / (float) (n - 1) * 2.0f - 1.0f;
+            uniRatio[(size_t) o][(size_t) k] = std::exp2 (pos * spreadCents * 0.5 / 1200.0);
+            const float pk = pos * p.width;
+            uniGl[(size_t) o][(size_t) k] = std::sqrt (0.5f * (1.0f - pk));
+            uniGr[(size_t) o][(size_t) k] = std::sqrt (0.5f * (1.0f + pk));
+        }
+        stereoPath = stereoPath || (n > 1 && op.level > 0.0005f);
     }
-    const float uniNorm = 1.0f / std::sqrt ((float) uni);
-    const bool stereoPath = uni > 1;
     const float velGain = 1.0f - p.velSens + p.velSens * vel;
     const double glideCoef = p.glide > 0.0005f ? 1.0 - std::exp (-1.0 / (p.glide * 0.35 * sr)) : 1.0;
     const double nyq = 0.48;
@@ -252,48 +265,57 @@ void Voice::render (float* left, float* right, int num, const Params& p)
         }
 
         float outL = 0.0f, outR = 0.0f;
-        for (int k = 0; k < uni; ++k)
+        auto mix = [&] (int o, int k, float v)
         {
-            const double r = uniRatio[(size_t) k];
-            const double dt1 = juce::jmin (nyq, f[0] * r), dt2 = juce::jmin (nyq, f[1] * r), dt3 = juce::jmin (nyq, f[2] * r);
-            auto& p1 = ph[0][(size_t) k];
-            auto& p2 = ph[1][(size_t) k];
-            auto& p3 = ph[2][(size_t) k];
-
-            const float s3 = oscSample (p.osc[2].wave, p3, dt3, p.osc[2].shape);
-            double t1 = p1;
-            if (p.fm > 0.001f) t1 = wrap (p1 + p.fm * 0.5 * s3);    // osc 3 bends osc 1's phase (FM)
-            const float s1 = oscSample (p.osc[0].wave, t1, dt1, p.osc[0].shape);
-            float s2 = oscSample (p.osc[1].wave, p2, dt2, p.osc[1].shape);
-
-            float v = p.osc[0].level * s1 + p.osc[1].level * s2 + p.osc[2].level * s3;
-
-            advance (p3, dt3);
-            const double before1 = p1;
-            advance (p1, dt1);
-            if (p.sync && p1 < before1)
-            {
-                // Osc 1 started a new cycle: restart osc 2 there (hard sync).
-                const double frac = dt1 > 0.0 ? p1 / dt1 : 0.0;
-                p2 = frac * dt2;
-            }
-            else advance (p2, dt2);
-
-            if (k == 0)
-            {
-                if (p.sub > 0.001f) v += p.sub * (phSub < 0.5 ? 0.9f : -0.9f) * (float) uni * uniNorm;
-                const double subDt = f[0] * (p.subOct == 0 ? 0.5 : 0.25) / std::exp2 ((p.osc[0].octave - 2) + p.osc[0].tune / 12.0);
-                advance (phSub, subDt);
-            }
-            v *= uniNorm;
-            if (stereoPath)
-            {
-                const float pk = uniPan[(size_t) k];
-                outL += v * std::sqrt (0.5f * (1.0f - pk));
-                outR += v * std::sqrt (0.5f * (1.0f + pk));
-            }
+            if (stereoPath) { outL += v * uniGl[(size_t) o][(size_t) k]; outR += v * uniGr[(size_t) o][(size_t) k]; }
             else outL += v;
+        };
+
+        // Osc 3 first (it is the FM source for osc 1).
+        std::array<float, maxUnison> s3 {};
+        for (int k = 0; k < uni[2]; ++k)
+        {
+            auto& ph3 = ph[2][(size_t) k];
+            const double dt = juce::jmin (nyq, f[2] * uniRatio[2][(size_t) k]);
+            s3[(size_t) k] = oscSample (p.osc[2].wave, ph3, dt, p.osc[2].shape);
+            mix (2, k, p.osc[2].level * s3[(size_t) k] * uniNorm[2]);
+            advance (ph3, dt);
         }
+
+        // Osc 1 (remember where each copy starts a new cycle, for sync).
+        std::array<bool, maxUnison> wrapped {};
+        std::array<double, maxUnison> wrapFrac {};
+        for (int k = 0; k < uni[0]; ++k)
+        {
+            auto& ph1 = ph[0][(size_t) k];
+            const double dt = juce::jmin (nyq, f[0] * uniRatio[0][(size_t) k]);
+            double t1 = ph1;
+            if (p.fm > 0.001f) t1 = wrap (ph1 + p.fm * 0.5 * s3[(size_t) juce::jmin (k, uni[2] - 1)]);   // osc 3 bends osc 1's phase (FM)
+            mix (0, k, p.osc[0].level * oscSample (p.osc[0].wave, t1, dt, p.osc[0].shape) * uniNorm[0]);
+            const double before = ph1;
+            advance (ph1, dt);
+            wrapped[(size_t) k] = ph1 < before;
+            wrapFrac[(size_t) k] = dt > 0.0 ? ph1 / dt : 0.0;
+        }
+
+        // Osc 2 (hard sync: restarts when osc 1 starts a new cycle).
+        for (int k = 0; k < uni[1]; ++k)
+        {
+            auto& ph2 = ph[1][(size_t) k];
+            const double dt = juce::jmin (nyq, f[1] * uniRatio[1][(size_t) k]);
+            mix (1, k, p.osc[1].level * oscSample (p.osc[1].wave, ph2, dt, p.osc[1].shape) * uniNorm[1]);
+            const int j = juce::jmin (k, uni[0] - 1);
+            if (p.sync && wrapped[(size_t) j]) ph2 = wrapFrac[(size_t) j] * dt;
+            else advance (ph2, dt);
+        }
+
+        // Sub (always centred).
+        if (p.sub > 0.001f)
+        {
+            const float sv = p.sub * (phSub < 0.5 ? 0.9f : -0.9f);
+            if (stereoPath) { outL += sv * 0.707f; outR += sv * 0.707f; } else outL += sv;
+        }
+        advance (phSub, f[0] * (p.subOct == 0 ? 0.5 : 0.25) / std::exp2 ((p.osc[0].octave - 2) + p.osc[0].tune / 12.0));
 
         if (p.noise > 0.001f)
         {

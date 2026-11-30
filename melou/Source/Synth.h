@@ -20,13 +20,14 @@ namespace Sound
         float tune = 0.0f;              // semitones, -12..+12
         float shape = 0.0f;             // 0..1 (pulse width, triangle skew, saw colour, sine fold)
         float level = 0.0f;
+        float unison = 0.0f;            // 0..1: 1 to 7 detuned copies of this oscillator
     };
 
     struct Params
     {
         std::array<OscParams, 3> osc;
         float sub = 0.0f; int subOct = 0;            // subOct: 0 = -1 oct, 1 = -2 oct
-        float noise = 0.0f, unison = 0.0f, drift = 0.3f;
+        float noise = 0.0f, drift = 0.3f;
         bool sync = false; float fm = 0.0f;          // osc 2 synced to osc 1; osc 3 -> osc 1 FM
         int character = analog;
         float cutoff = 2000.0f, reso = 0.2f, filterEnv = 0.4f, drive = 0.3f, keyTrack = 0.5f, lfoFilter = 0.0f;
@@ -109,7 +110,6 @@ namespace Sound
         float vel = 1.0f, pan = 0.0f;
         double pitch = 60.0, targetPitch = 60.0;     // in semitones (glides)
         std::array<std::array<double, maxUnison>, 3> ph {};
-        std::array<float, maxUnison> uniDetune {}, uniPan {};
         double phSub = 0.0, phLfo = 0.0;
         std::array<float, 3> drift {}, driftTarget {};
         int driftCounter = 0;

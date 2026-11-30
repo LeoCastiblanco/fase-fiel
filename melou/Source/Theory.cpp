@@ -101,6 +101,7 @@ ArpChord arpChord (int rootNote, int keyPc, int scale, int tensions)
         add (iv);
     };
     tension (t9, ninth, ninth == 13);
+    if (tensions & t10) add (third + 12);           // the 10th: a chord tone, never clashes
     tension (t11, eleventh, false);
     tension (t13, thirteenth, thirteenth == 20);
     return c;
@@ -112,7 +113,7 @@ juce::String chordName (const ArpChord& c, int keyPc, int scale)
     auto has = [&] (int iv) { for (int i = 0; i < c.count; ++i) if (c.notes[(size_t) i] - c.notes[0] == iv) return true; return false; };
     const bool min3 = has (3), dim = min3 && has (6);
     const int s7 = has (11) ? 11 : has (10) ? 10 : has (9) && dim ? 9 : 0;
-    const bool n9 = has (14), b9 = has (13), s9 = has (15), n11 = has (17), s11 = has (18), n13 = has (21), b13 = has (20);
+    const bool n9 = has (14), b9 = has (13), s9 = has (15) && ! min3, n11 = has (17), s11 = has (18), n13 = has (21), b13 = has (20);
 
     juce::String q;
     if (dim)       q = s7 == 10 ? "m7b5" : s7 == 9 ? juce::String::fromUTF8 ("°7") : juce::String::fromUTF8 ("°");

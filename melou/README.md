@@ -1,6 +1,6 @@
 # LACH Melou · Sintetizador de melodías, bajos y texturas
 
-Instrumento (VST3 y AU) con la misma idea de LACH Chords: **sigue la tonalidad de tu canción**. Tiene **3 osciladores + sub-oscilador + ruido**, un **filtro escalera de 24 dB** hecho etapa por etapa (con la saturación de cada transistor y resonancia que auto-oscila), **mono con legato y glide** o **poli de 8 voces**, un **arpegiador que arma el acorde de la nota que tocas** (con 7, 9, 11 y 13, mayor o menor según la tonalidad), efectos, y **62 sonidos propios** en 5 grupos: Melodías, Bajos, Texturas, Plucks y Arpegios.
+Instrumento (VST3 y AU) con la misma idea de LACH Chords: **sigue la tonalidad de tu canción**. Tiene **3 osciladores + sub-oscilador + ruido**, un **filtro escalera de 24 dB** hecho etapa por etapa (con la saturación de cada transistor y resonancia que auto-oscila), **mono con legato y glide** o **poli de 8 voces**, un **arpegiador que arma el acorde de la nota que tocas** (con 7, 9, 10, 11 y 13, mayor o menor según la tonalidad), efectos, y **62 sonidos propios** en 5 grupos: Melodías, Bajos, Texturas, Plucks y Arpegios.
 
 ![Interfaz](docs/interfaz.png)
 
@@ -10,7 +10,7 @@ Instrumento (VST3 y AU) con la misma idea de LACH Chords: **sigue la tonalidad d
 2. Haz clic en la pantalla roja de **CANCIÓN** y elige la tonalidad (por ejemplo La menor).
 3. Haz clic en la pantalla del **PROGRAMA** (o usa ◀ ▶) para elegir un sonido.
 4. ¿No quieres desafinar nunca? Pulsa **ESCALA**: cualquier tecla cae en una nota de la tonalidad. **LIBRE** = las teclas suenan tal cual.
-5. Para arpegios: enciende **ON** en ARPEGIADOR, elige las tensiones **7 9 11 13** y mantén una nota. La pantalla muestra el acorde (por ejemplo Am9: A C E G B). Con el DAW en play va a la rejilla; parado, va solo a tempo.
+5. Para arpegios: enciende **ON** en ARPEGIADOR, elige las tensiones **7 9 10 11 13** y mantén una nota (la **10** es la 3ra del acorde una octava arriba). La pantalla muestra el acorde (por ejemplo Am9: A C E G B). Con el DAW en play va a la rejilla; parado, va solo a tempo.
 6. ¿Te gustó el arpegio? **Arrastra ARRASTRAR MIDI** a una pista MIDI de Ableton (2 compases).
 
 **Usar tus propios sonidos:** en otra pista MIDI elige "MIDI From: LACH Melou" (las notas tocadas y arpegiadas salen por MIDI canal 1).
@@ -22,7 +22,7 @@ Instrumento (VST3 y AU) con la misma idea de LACH Chords: **sigue la tonalidad d
 | **PROGRAMA** | Sonido actual (A = Melodías, B = Bajos, C = Texturas, D = Plucks, E = Arpegios). **GUARDAR** guarda el tuyo en Música/LACH Melou/Presets ("MIS SONIDOS"). |
 | **CANCIÓN** | Tonalidad, ESCALA / LIBRE, MONO / POLI, LEGATO (si tocas ligado no se reataca y el glide se desliza), GLIDE y VOLUMEN. |
 | **ARPEGIADOR** | Modos ↑, ↑↓, ↓, AZAR y RITMO (el acorde completo en cada paso, mejor en POLI). Con RITMO aparecen las figuras: **blanca, negra, corchea, semicorchea** y el botón **3 (tresillo)**. VELOC. (blanca a fusa, con tresillos; se automatiza en Ableton como "Velocidad arpegio"), OCTAVAS (1 a 3), GATE y SWING. Si una tensión choca con el acorde (por ejemplo la 11 sobre un acorde mayor), se omite sola; en los dominantes se permiten b9 y b13. |
-| **OSCILADORES** | Clic en el nombre de la onda para cambiarla (sierra, cuadrada, triángulo, seno). OCT, AFIN (semitonos, para quintas u octavas), FORMA (ancho de pulso, inclinación del triángulo, color de la sierra, plegado del seno) y NIVEL. **SUB** una o dos octavas abajo, RUIDO, UNÍS. (hasta 7 copias desafinadas por oscilador, para texturas anchas) y DERIVA (lo que se desafina un sinte viejo). **SYNC** (el 2 se reinicia con el 1), **FM 3→1**, **ANALÓG.** (osciladores libres, deriva y transistores saturando) o **DIGITAL** (exacto y limpio). |
+| **OSCILADORES** | Clic en el nombre de la onda para cambiarla (sierra, cuadrada, triángulo, seno). OCT, AFIN (semitonos, para quintas u octavas), FORMA (sierra: se vuelve hueca hasta llegar a la octava; cuadrada: ancho de pulso; triángulo: se inclina; seno: se pliega), NIVEL y **UNÍS.** (cada oscilador con su propio unísono: hasta 7 copias desafinadas y abiertas en estéreo). **SUB** una o dos octavas abajo, RUIDO y DERIVA (lo que se desafina un sinte viejo). **SYNC** (el 2 se reinicia con el 1), **FM 3→1**, **ANALÓG.** (osciladores libres, deriva y transistores saturando) o **DIGITAL** (exacto y limpio). |
 | **MOVIMIENTO** | LFO, VIBRATO (la rueda MOD añade más), ANCHO estéreo y TOQUE (cuánto responde a la fuerza). |
 | **FILTRO ESCALERA 24 dB** | CORTE, RESON. (arriba del todo silba solo), ENVOLV. (cuánto lo abre la envolvente, también al revés), DRIVE, TECLADO (las notas agudas abren el filtro) y LFO→F. |
 | **ENVOLVENTES** | AMP o FILTRO: las mismas 4 perillas (ataque, caída, sostén, soltar) editan la envolvente que elijas. Curvas tipo condensador, como los sintes analógicos. |

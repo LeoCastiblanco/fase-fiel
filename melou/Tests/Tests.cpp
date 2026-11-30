@@ -46,6 +46,11 @@ static void theoryTests()
     CHECK (chordName (e7b9, 9, 2) == "E7(b9)", "V en La menor armónica con 9 = E7(b9): " + chordName (e7b9, 9, 2));
     auto c13 = arpChord (67, 0, 0, t7 | t13);
     CHECK (chordName (c13, 0, 0) == "G13", "G7 + 13 = G13: " + chordName (c13, 0, 0));
+    auto am10 = arpChord (57, 9, 1, t7 | t9 | t10);
+    CHECK (noteList (am10) == "57 60 64 67 71 72", "Am9 + 10 = la 3ra (C) una octava arriba (" + noteList (am10) + ")");
+    CHECK (chordName (am10, 9, 1) == "Am9", "la 10 no cambia el nombre (no es #9): " + chordName (am10, 9, 1));
+    auto c10 = arpChord (60, 0, 0, t10 | t13);
+    CHECK (noteList (c10) == "60 64 67 76 81", "C + 10 + 13 = C E G E' A' (" + noteList (c10) + ")");
     CHECK (snapToScale (61, 9, 1) == 60, "C# en La menor cae a C");
     CHECK (snapToScale (69, 9, 1) == 69, "A queda igual");
     CHECK (keyDisplayName (9, 1) == "La menor", "nombre de tonalidad: " + keyDisplayName (9, 1));
@@ -239,6 +244,71 @@ static void playTests()
     p.setPlayHead (nullptr);
 }
 
+/** FORMA must change the sound clearly on every wave, and each oscillator has its own unison. */
+static void shapeUnisonTests()
+{
+    auto renderNote = [] (std::function<void (MelouProcessor&)> setup, std::vector<float>& L, std::vector<float>& R)
+    {
+        MelouProcessor p;
+        p.prepareToPlay (48000.0, 512);
+        auto set = [&] (const char* id, float v) { auto* pr = p.apvts.getParameter (id); pr->setValueNotifyingHost (pr->convertTo0to1 (v)); };
+        set ("character", 1.0f); set ("drift", 0.0f); set ("cutoff", 8000.0f); set ("reso", 0.0f); set ("filterEnv", 0.0f);
+        set ("chorus", 0.0f); set ("delay", 0.0f); set ("reverb", 0.0f); set ("tape", 0.0f); set ("vibrato", 0.0f);
+        setup (p);
+        juce::AudioBuffer<float> buf (2, 512);
+        L.clear(); R.clear();
+        for (int b = 0; b < 40; ++b)
+        {
+            juce::MidiBuffer m;
+            if (b == 0) m.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 100), 0);
+            p.processBlock (buf, m);
+            if (b >= 10)
+                for (int k = 0; k < 512; ++k) { L.push_back (buf.getSample (0, k)); R.push_back (buf.getSample (1, k)); }
+        }
+    };
+    auto rms = [] (const std::vector<float>& v) { double s = 0; for (auto x : v) s += x * x; return std::sqrt (s / (double) v.size()); };
+    const char* waveNames[] = { "sierra", "cuadrada", "triangulo", "seno" };
+    for (int w = 0; w < 4; ++w)
+    {
+        std::vector<float> a, b, r;
+        renderNote ([&] (MelouProcessor& p) { auto* pr = p.apvts.getParameter ("o1Wave"); pr->setValueNotifyingHost (pr->convertTo0to1 ((float) w)); }, a, r);
+        renderNote ([&] (MelouProcessor& p) { auto* pr = p.apvts.getParameter ("o1Wave"); pr->setValueNotifyingHost (pr->convertTo0to1 ((float) w));
+                                              auto* sh = p.apvts.getParameter ("o1Shape"); sh->setValueNotifyingHost (sh->convertTo0to1 (1.0f)); }, b, r);
+        std::vector<float> d (a.size());
+        for (size_t i = 0; i < a.size(); ++i) d[i] = a[i] - b[i];
+        const double change = rms (d) / juce::jmax (1.0e-9, rms (a));
+        const double level = juce::Decibels::gainToDecibels (rms (b) / juce::jmax (1.0e-9, rms (a)));
+        CHECK (change > 0.5, juce::String ("FORMA cambia la onda ") + waveNames[w] + " (diferencia " + juce::String (change, 2) + ")");
+        CHECK (std::abs (level) < 6.0, juce::String ("FORMA no cambia mucho el volumen en ") + waveNames[w] + " (" + juce::String (level, 1) + " dB)");
+    }
+    // Unison only on osc 2: the sound gets wide; with no unison it stays centred.
+    auto corr = [&] (const std::vector<float>& L, const std::vector<float>& R)
+    {
+        double lr = 0, ll = 0, rr = 0;
+        for (size_t i = 0; i < L.size(); ++i) { lr += L[i] * R[i]; ll += L[i] * L[i]; rr += R[i] * R[i]; }
+        return lr / juce::jmax (1.0e-12, std::sqrt (ll * rr));
+    };
+    std::vector<float> L, R;
+    auto twoOsc = [] (MelouProcessor& p, float uni2)
+    {
+        auto set = [&] (const char* id, float v) { auto* pr = p.apvts.getParameter (id); pr->setValueNotifyingHost (pr->convertTo0to1 (v)); };
+        set ("o1Level", 0.0f); set ("o2Wave", 0.0f); set ("o2Level", 0.8f); set ("o2Uni", uni2); set ("width", 1.0f);
+    };
+    renderNote ([&] (MelouProcessor& p) { twoOsc (p, 0.0f); }, L, R);
+    const double narrow = corr (L, R);
+    renderNote ([&] (MelouProcessor& p) { twoOsc (p, 0.8f); }, L, R);
+    const double wide = corr (L, R);
+    CHECK (narrow > 0.99 && wide < 0.8, "UNÍSONO del oscilador 2 abre el estéreo (correlación " + juce::String (narrow, 3) + " -> " + juce::String (wide, 2) + ")");
+    renderNote ([&] (MelouProcessor& p) { twoOsc (p, 0.0f); auto* pr = p.apvts.getParameter ("o1Uni"); pr->setValueNotifyingHost (1.0f); }, L, R);
+    CHECK (corr (L, R) > 0.99, "UNÍSONO del oscilador 1 no toca al 2 (osc 1 en silencio, sigue centrado)");
+
+    // Old sounds with one shared unison give it to every oscillator.
+    MelouProcessor p;
+    std::vector<std::pair<juce::String, float>> old { { "unison", 0.5f } };
+    p.applyValues (old);
+    CHECK (std::abs (p.apvts.getRawParameterValue ("o3Uni")->load() - 0.5f) < 0.01f, "sonidos guardados con el unísono viejo lo pasan a los 3 osciladores");
+}
+
 static void pictureTests (const juce::File& folder)
 {
     MelouProcessor p;
@@ -283,6 +353,7 @@ int main (int argc, char** argv)
     ladderTests();
     presetTests();
     playTests();
+    shapeUnisonTests();
     pictureTests (argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getParentDirectory()
                            : juce::File::getCurrentWorkingDirectory());
     std::cout << (failures == 0 ? "\nTODO BIEN\n" : "\nHAY FALLAS: " + std::to_string (failures) + "\n");

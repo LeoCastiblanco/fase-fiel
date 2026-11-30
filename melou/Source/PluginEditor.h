@@ -200,7 +200,7 @@ private:
     // ARPEGIADOR
     LedButton arpOn { "ON" }, arpUp { juce::String::fromUTF8 ("↑") }, arpUpDown { juce::String::fromUTF8 ("↑↓") }, arpDown { juce::String::fromUTF8 ("↓") },
               arpRandom { "AZAR" }, arpRhythm { "RITMO" };
-    LedButton t7 { "7" }, t9 { "9" }, t11 { "11" }, t13 { "13" };
+    LedButton t7 { "7" }, t9 { "9" }, t10 { "10" }, t11 { "11" }, t13 { "13" };
     LcdDisplay chordDisplay;
     juce::OwnedArray<FigureButton> figures;
     Knob arpRate, arpOct, arpGate, arpSwing;
@@ -210,7 +210,7 @@ private:
     std::array<std::unique_ptr<CycleButton>, 3> waves;
     CycleButton subOct;
     juce::OwnedArray<Knob> oscKnobs;
-    Knob subLevel, noise, unison, drift, fm;
+    Knob subLevel, noise, drift, fm;
     LedButton syncButton { "SYNC" }, analogButton { juce::String::fromUTF8 ("ANALÓG.") }, digitalButton { "DIGITAL" };
     Knob lfoRate, vibrato, width, velSens;
 

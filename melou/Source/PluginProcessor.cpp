@@ -29,6 +29,7 @@ APVTS::ParameterLayout MelouProcessor::createLayout()
     choice ("keysMode", "Teclas", { "Libre", "Solo escala" }, 0);
     boolean ("t7", u ("Tensión 7"), true);
     boolean ("t9", u ("Tensión 9"), false);
+    boolean ("t10", u ("Tensión 10"), false);
     boolean ("t11", u ("Tensión 11"), false);
     boolean ("t13", u ("Tensión 13"), false);
 
@@ -54,11 +55,11 @@ APVTS::ParameterLayout MelouProcessor::createLayout()
         lin ("o" + n + "Tune", u ("Afinación ") + n, -12.0f, 12.0f, 0.0f, "st");
         lin ("o" + n + "Shape", "Forma " + n, 0.0f, 1.0f, 0.0f);
         lin ("o" + n + "Level", "Nivel " + n, 0.0f, 1.0f, o == 1 ? 0.8f : 0.0f);
+        lin ("o" + n + "Uni", u ("Unísono ") + n, 0.0f, 1.0f, 0.0f);
     }
     lin ("subLevel", "Sub", 0.0f, 1.0f, 0.0f);
     choice ("subOct", "Octava sub", { "-1", "-2" }, 0);
     lin ("noise", "Ruido", 0.0f, 1.0f, 0.0f);
-    lin ("unison", u ("Unísono"), 0.0f, 1.0f, 0.0f);
     lin ("drift", "Deriva", 0.0f, 1.0f, 0.3f);
     boolean ("sync", "Sync", false);
     lin ("fm", "FM 3 a 1", 0.0f, 1.0f, 0.0f);
@@ -130,6 +131,7 @@ int MelouProcessor::getTensions() const
     int t = 0;
     if (raw (apvts, "t7") > 0.5f)  t |= Theory::t7;
     if (raw (apvts, "t9") > 0.5f)  t |= Theory::t9;
+    if (raw (apvts, "t10") > 0.5f) t |= Theory::t10;
     if (raw (apvts, "t11") > 0.5f) t |= Theory::t11;
     if (raw (apvts, "t13") > 0.5f) t |= Theory::t13;
     return t;
@@ -152,9 +154,10 @@ void MelouProcessor::readParams()
         op.tune = raw (s, "o" + n + "Tune");
         op.shape = raw (s, "o" + n + "Shape");
         op.level = raw (s, "o" + n + "Level");
+        op.unison = raw (s, "o" + n + "Uni");
     }
     sp.sub = raw (s, "subLevel"); sp.subOct = rawi (s, "subOct");
-    sp.noise = raw (s, "noise"); sp.unison = raw (s, "unison"); sp.drift = raw (s, "drift");
+    sp.noise = raw (s, "noise"); sp.drift = raw (s, "drift");
     sp.sync = raw (s, "sync") > 0.5f; sp.fm = raw (s, "fm"); sp.character = rawi (s, "character");
     sp.cutoff = raw (s, "cutoff"); sp.reso = raw (s, "reso"); sp.filterEnv = raw (s, "filterEnv");
     sp.drive = raw (s, "drive"); sp.keyTrack = raw (s, "keyTrack"); sp.lfoFilter = raw (s, "lfoFilter");
@@ -566,8 +569,18 @@ juce::StringArray MelouProcessor::presetNames() const
 
 int MelouProcessor::getPresetIndex() const { return presetNames().indexOf (getPresetName()); }
 
-void MelouProcessor::applyValues (const std::vector<std::pair<juce::String, float>>& values)
+void MelouProcessor::applyValues (const std::vector<std::pair<juce::String, float>>& valuesIn)
 {
+    // Older sounds had one unison for all oscillators: give it to each one.
+    auto values = valuesIn;
+    for (auto& v : valuesIn)
+        if (v.first == "unison")
+            for (auto id : { "o1Uni", "o2Uni", "o3Uni" })
+            {
+                bool has = false;
+                for (auto& w : valuesIn) has = has || w.first == id;
+                if (! has) values.push_back ({ id, v.second });
+            }
     for (auto& id : Presets::soundParamIds())
     {
         auto* p = apvts.getParameter (id);
@@ -630,7 +643,24 @@ void MelouProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
+        {
+            // Sessions saved before unison was per oscillator: copy the old value to all three.
+            juce::String oldUni;
+            bool hasNew = false;
+            for (auto* e : xml->getChildWithTagNameIterator ("PARAM"))
+            {
+                if (e->getStringAttribute ("id") == "unison") oldUni = e->getStringAttribute ("value");
+                if (e->getStringAttribute ("id") == "o1Uni") hasNew = true;
+            }
+            if (oldUni.isNotEmpty() && ! hasNew)
+                for (auto id : { "o1Uni", "o2Uni", "o3Uni" })
+                {
+                    auto* e = xml->createNewChildElement ("PARAM");
+                    e->setAttribute ("id", id);
+                    e->setAttribute ("value", oldUni);
+                }
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        }
 }
 
 juce::AudioProcessorEditor* MelouProcessor::createEditor() { return new MelouEditor (*this); }

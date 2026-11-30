@@ -86,12 +86,13 @@ public:
     bool saveUserPreset (const juce::String& name);
     juce::String getPresetName() const { return apvts.state.getProperty ("presetName", "").toString(); }
     int getPresetIndex() const;
+    /** Sets the sound parameters (anything not listed goes back to its default). */
+    void applyValues (const std::vector<std::pair<juce::String, float>>&);
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void readParams();
     juce::Array<juce::File> userPresetFiles() const;
-    void applyValues (const std::vector<std::pair<juce::String, float>>&);
 
     void keyDown (int note, float vel, int offset, juce::MidiBuffer& out);
     void keyUp (int note, int offset, juce::MidiBuffer& out);

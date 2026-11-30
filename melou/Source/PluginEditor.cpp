@@ -612,7 +612,7 @@ MainPanel::MainPanel (MelouProcessor& p)
       arpRate (s, "arpRate", "Veloc."), arpOct (s, "arpOct", "Octavas"), arpGate (s, "arpGate", "Gate"), arpSwing (s, "arpSwing", "Swing"),
       dragMidi (p),
       subOct (s, "subOct"),
-      subLevel (s, "subLevel", "Nivel"), noise (s, "noise", "Ruido"), unison (s, "unison", u8 ("Unís.")), drift (s, "drift", "Deriva"),
+      subLevel (s, "subLevel", "Nivel"), noise (s, "noise", "Ruido"), drift (s, "drift", "Deriva"),
       fm (s, "fm", u8 ("FM 3→1"), u8 ("El oscilador 3 modula al 1 (FM): de brillo suave a campanas y metales.")),
       lfoRate (s, "lfoRate", "LFO"), vibrato (s, "vibrato", "Vibrato"), width (s, "width", "Ancho"), velSens (s, "velSens", "Toque", u8 ("Cuánto cambian el volumen y el brillo según la fuerza con que tocas.")),
       cutoff (s, "cutoff", "Corte"), reso (s, "reso", "Reson."), filterEnv (s, "filterEnv", "Envolv."), drive (s, "drive", "Drive"),
@@ -667,13 +667,14 @@ MainPanel::MainPanel (MelouProcessor& p)
     LedButton* modes[] = { &arpUp, &arpUpDown, &arpDown, &arpRandom, &arpRhythm };
     for (int i = 0; i < 5; ++i) modes[i]->bindChoice (s, "arpMode", i);
     arpRhythm.setTooltip (u8 ("Ritmo: el acorde completo en cada paso (mejor en POLI). Elige la figura: blanca, negra, corchea, semicorchea y tresillo."));
-    t7.bindToggle (s, "t7"); t9.bindToggle (s, "t9"); t11.bindToggle (s, "t11"); t13.bindToggle (s, "t13");
+    t7.bindToggle (s, "t7"); t9.bindToggle (s, "t9"); t10.bindToggle (s, "t10"); t11.bindToggle (s, "t11"); t13.bindToggle (s, "t13");
     for (auto* t : { &t7, &t9, &t11, &t13 })
         t->setTooltip (u8 ("Agrega la ") + t->getButtonText() + u8 (" al acorde del arpegio. Sale mayor o menor según la tonalidad; "
                                                                    "si una tensión choca (nota de evitar), se omite sola."));
+    t10.setTooltip (u8 ("Agrega la 10: la 3ra del acorde una octava arriba (mayor o menor según la tonalidad). Nunca choca."));
     chordDisplay.textHeight = 12.0f;
     chordDisplay.setTooltip (u8 ("El acorde que está arpegiando y sus notas."));
-    for (auto* b : { &arpOn, &arpUp, &arpUpDown, &arpDown, &arpRandom, &arpRhythm, &t7, &t9, &t11, &t13 }) { addAndMakeVisible (b); leds.add (b); }
+    for (auto* b : { &arpOn, &arpUp, &arpUpDown, &arpDown, &arpRandom, &arpRhythm, &t7, &t9, &t10, &t11, &t13 }) { addAndMakeVisible (b); leds.add (b); }
     addAndMakeVisible (chordDisplay);
     for (int f = 0; f <= (int) FigureButton::triplet; ++f)
         addChildComponent (figures.add (new FigureButton (s, (FigureButton::Figure) f)));
@@ -681,20 +682,25 @@ MainPanel::MainPanel (MelouProcessor& p)
     addAndMakeVisible (dragMidi);
 
     // --- OSCILADORES
-    static const char* oscLabels[] = { "Oct", "Afin", "Forma", "Nivel" };
-    static const char* oscIds[] = { "Oct", "Tune", "Shape", "Level" };
+    const juce::String oscLabels[] = { "Oct", "Afin", "Forma", "Nivel", u8 ("Unís.") };
+    const juce::String oscIds[] = { "Oct", "Tune", "Shape", "Level", "Uni" };
+    const juce::String oscTips[] = { {}, {},
+        u8 ("Forma: cambia el color de la onda. Sierra: se vuelve hueca y llega a la octava. Cuadrada: ancho de pulso. "
+            "Triángulo: se inclina hacia sierra. Seno: se pliega y gana brillo. (Sube NIVEL para oír este oscilador.)"),
+        {},
+        u8 ("Unísono de este oscilador: hasta 7 copias desafinadas y abiertas en estéreo, para sonidos anchos.") };
     for (int o = 0; o < 3; ++o)
     {
         const auto n = juce::String (o + 1);
         waves[(size_t) o] = std::make_unique<CycleButton> (s, "o" + n + "Wave");
         addAndMakeVisible (*waves[(size_t) o]);
         cycles.add (waves[(size_t) o].get());
-        for (int k = 0; k < 4; ++k)
-            addAndMakeVisible (oscKnobs.add (new Knob (s, "o" + n + oscIds[k], oscLabels[k])));
+        for (int k = 0; k < 5; ++k)
+            addAndMakeVisible (oscKnobs.add (new Knob (s, "o" + n + oscIds[k], oscLabels[k], oscTips[k])));
     }
     addAndMakeVisible (subOct);
     cycles.add (&subOct);
-    for (auto* k : { &subLevel, &noise, &unison, &drift, &fm, &lfoRate, &vibrato, &width, &velSens }) addAndMakeVisible (k);
+    for (auto* k : { &subLevel, &noise, &drift, &fm, &lfoRate, &vibrato, &width, &velSens }) addAndMakeVisible (k);
     syncButton.bindToggle (s, "sync");
     syncButton.setTooltip (u8 ("Sync: el oscilador 2 se reinicia con el 1. Sube AFIN del oscilador 2 para el clásico lead que grita."));
     analogButton.bindChoice (s, "character", 0);
@@ -930,7 +936,7 @@ void MainPanel::paintSynthBody (juce::Graphics& g)
     g.setColour (ink);
     const char* rows[] = { "OSC 1", "OSC 2", "OSC 3", "SUB" };
     for (int i = 0; i < 4; ++i)
-        g.drawText (rows[i], juce::Rectangle<float> (422.0f, 160.0f + i * 58.0f, 40.0f, 40.0f), juce::Justification::centredLeft, false);
+        g.drawText (rows[i], juce::Rectangle<float> (422.0f, 160.0f + i * 58.0f, 50.0f, 18.0f), juce::Justification::centredLeft, false);
     // Ladder stages
     for (int i = 0; i < 4; ++i)
     {
@@ -1000,8 +1006,8 @@ void MainPanel::resized()
     arpDown.setBounds (ax + 132, 158, 40, 36);
     arpRandom.setBounds (ax, 198, 62, 36);
     arpRhythm.setBounds (ax + 66, 198, 62, 36);
-    LedButton* ts[] = { &t7, &t9, &t11, &t13 };
-    for (int i = 0; i < 4; ++i) ts[i]->setBounds (ax + i * 44, 252, 40, 36);
+    LedButton* ts[] = { &t7, &t9, &t10, &t11, &t13 };
+    for (int i = 0; i < 5; ++i) ts[i]->setBounds (ax + i * 35, 252, 32, 36);
     chordDisplay.setBounds (ax, 294, 172, 40);
     for (int f = 0; f < figures.size(); ++f) figures[f]->setBounds (ax + f * 35, 296, 32, 38);
     arpRate.setBounds (ax - 2, 344, 44, 62);
@@ -1014,13 +1020,13 @@ void MainPanel::resized()
     for (int o = 0; o < 3; ++o)
     {
         const int y = 158 + o * 58;
-        waves[(size_t) o]->setBounds (464, y + 14, 56, 18);
-        for (int k = 0; k < 4; ++k) oscKnobs[o * 4 + k]->setBounds (526 + k * 46, y - 2, 46, 58);
+        waves[(size_t) o]->setBounds (422, y + 24, 50, 18);
+        for (int k = 0; k < 5; ++k) oscKnobs[o * 5 + k]->setBounds (474 + k * 47, y - 2, 47, 58);
     }
     const int sy = 158 + 3 * 58;
-    subOct.setBounds (464, sy + 14, 56, 18);
-    Knob* subRow[] = { &subLevel, &noise, &unison, &drift };
-    for (int k = 0; k < 4; ++k) subRow[k]->setBounds (526 + k * 46, sy - 2, 46, 58);
+    subOct.setBounds (422, sy + 24, 50, 18);
+    Knob* subRow[] = { &subLevel, &noise, &drift };
+    for (int k = 0; k < 3; ++k) subRow[k]->setBounds (474 + k * 47, sy - 2, 47, 58);
     syncButton.setBounds (422, 398, 54, 36);
     analogButton.setBounds (480, 398, 64, 36);
     digitalButton.setBounds (548, 398, 64, 36);

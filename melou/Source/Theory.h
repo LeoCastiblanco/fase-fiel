@@ -24,7 +24,7 @@ namespace Theory
     int degreeOf (int pc, int keyPc, int scale);
 
     /** Tension buttons (bit flags). */
-    enum Tension : int { t7 = 1, t9 = 2, t11 = 4, t13 = 8 };
+    enum Tension : int { t7 = 1, t9 = 2, t11 = 4, t13 = 8, t10 = 16 };   // t10: the 3rd an octave up
 
     struct ArpChord
     {
