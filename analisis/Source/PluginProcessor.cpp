@@ -5,7 +5,7 @@ PiProcessor::PiProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "LachPI", createLayout())
+      apvts (*this, &undoManager, "LachPI", createLayout())
 {
     formats.addDefaultFormats();
     listenParam = apvts.getRawParameterValue ("escuchar");
@@ -130,15 +130,73 @@ std::unique_ptr<juce::AudioPluginInstance> PiProcessor::createInstance (const ju
     return inst;
 }
 
-juce::String PiProcessor::loadPlugin (const juce::File& file)
+bool PiProcessor::describeFile (const juce::File& file, juce::PluginDescription& d)
 {
     juce::OwnedArray<juce::PluginDescription> found;
     for (auto* f : formats.getFormats())
         if (f->fileMightContainThisPluginType (file.getFullPathName()))
             f->findAllTypesForFile (found, file.getFullPathName());
-    if (found.isEmpty())
+    if (found.isEmpty()) return false;
+    d = *found[0];
+    return true;
+}
+
+juce::String PiProcessor::loadPlugin (const juce::File& file)
+{
+    juce::PluginDescription d;
+    if (! describeFile (file, d))
         return juce::String::fromUTF8 ("No pude abrir ") + file.getFileName() + juce::String::fromUTF8 (" como plugin.");
-    return loadPlugin (*found[0]);
+    return loadPlugin (d);
+}
+
+//==============================================================================
+/** Swapping the plugin under test, as one undo step. Each side remembers the plugin's
+    settings at the moment you left it, so undo/redo bring it back exactly as it was. */
+struct PiProcessor::PluginSwap : public juce::UndoableAction
+{
+    struct Side { bool has = false; juce::PluginDescription desc; juce::MemoryBlock state; };
+    PluginSwap (PiProcessor& o, Side from, Side to) : p (o), before (std::move (from)), after (std::move (to)) {}
+
+    static Side current (PiProcessor& p)
+    {
+        Side s;
+        if (p.live != nullptr) { s.has = true; s.desc = p.desc; p.live->getStateInformation (s.state); }
+        return s;
+    }
+    bool apply (Side& leaving, const Side& target)
+    {
+        leaving = current (p);
+        if (! target.has) { p.unloadPlugin(); return true; }
+        p.lastLoadError = p.loadPlugin (target.desc, target.state.getSize() > 0 ? &target.state : nullptr);
+        return p.lastLoadError.isEmpty();
+    }
+    bool perform() override { return apply (before, after); }
+    bool undo() override    { return apply (after, before); }
+    int getSizeInUnits() override { return 100 + (int) (before.state.getSize() + after.state.getSize()) / 64; }
+
+    PiProcessor& p;
+    Side before, after;
+};
+
+juce::String PiProcessor::loadPluginUndoable (const juce::File& file)
+{
+    PluginSwap::Side to;
+    if (! describeFile (file, to.desc))
+        return juce::String::fromUTF8 ("No pude abrir ") + file.getFileName() + juce::String::fromUTF8 (" como plugin.");
+    if (to.desc.name.startsWithIgnoreCase ("LACH P.I"))
+        return juce::String::fromUTF8 ("No puedo analizarme a mí mismo.");
+    to.has = true;
+    lastLoadError = {};
+    undoManager.beginNewTransaction ("Cargar plugin");
+    undoManager.perform (new PluginSwap (*this, PluginSwap::current (*this), to));
+    return lastLoadError;
+}
+
+void PiProcessor::removePluginUndoable()
+{
+    if (live == nullptr) return;
+    undoManager.beginNewTransaction ("Quitar plugin");
+    undoManager.perform (new PluginSwap (*this, PluginSwap::current (*this), {}));
 }
 
 juce::String PiProcessor::loadPlugin (const juce::PluginDescription& d, const juce::MemoryBlock* state)

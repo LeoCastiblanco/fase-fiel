@@ -66,10 +66,18 @@ public:
     void resetClip() { clipped = false; }
     float getLiveCpu() const { return liveCpu.load(); }
 
+    /** Undo / redo (buttons at the top): test level, switches, loading and removing plugins. */
+    juce::UndoManager undoManager { 30000, 50 };
+    juce::String loadPluginUndoable (const juce::File&);
+    void removePluginUndoable();
+
     juce::AudioProcessorValueTreeState apvts;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    bool describeFile (const juce::File&, juce::PluginDescription&);
+    struct PluginSwap;
+    juce::String lastLoadError;
 
     void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override;
     void audioProcessorChanged (juce::AudioProcessor*, const juce::AudioProcessorListener::ChangeDetails&) override;

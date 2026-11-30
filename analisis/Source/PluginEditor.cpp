@@ -373,6 +373,37 @@ void BandStrip::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+void UndoButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    const bool on = isEnabled();
+    g.setColour (down ? lab::card.darker (0.2f) : (over && on ? lab::card.brighter (0.15f) : lab::card.brighter (0.05f)));
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (lab::edge.brighter (0.25f));
+    g.drawRoundedRectangle (r, 6.0f, 1.0f);
+
+    // Curved arrow: an arc with an arrow head, mirrored for redo.
+    auto c = r.reduced (r.getHeight() * 0.26f);
+    juce::Path arc;
+    const float cx = c.getCentreX(), cy = c.getCentreY() + c.getHeight() * 0.12f, rad = c.getHeight() * 0.42f;
+    arc.addCentredArc (cx, cy, rad, rad, 0.0f, -juce::MathConstants<float>::halfPi * 1.05f, juce::MathConstants<float>::halfPi * 0.95f, true);
+    juce::Path head;
+    const float hx = cx - rad * 1.05f, hy = cy;
+    head.addTriangle (hx - 5.0f, hy - 1.0f, hx + 5.0f, hy - 1.0f, hx, hy + 6.0f);
+    juce::Path icon;
+    icon.addPath (arc);
+    const auto col = on ? lab::text : lab::dim.withAlpha (0.4f);
+    g.setColour (col);
+    auto t = redo ? juce::AffineTransform::scale (-1.0f, 1.0f, c.getCentreX(), c.getCentreY()) : juce::AffineTransform();
+    juce::Path stroked;
+    juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (stroked, arc);
+    stroked.applyTransform (t);
+    head.applyTransform (t);
+    g.fillPath (stroked);
+    g.fillPath (head);
+}
+
+//==============================================================================
 OutputMeter::OutputMeter (PiProcessor& p) : proc (p)
 {
     setTooltip (u ("Salida. Verde: bien. Amarillo: cerca del tope. Rojo: se pasa de 0 dB. "
@@ -483,7 +514,15 @@ PiPanel::PiPanel (PiProcessor& p) : proc (p), meter (p)
 
     loadButton.onClick = [this] { showLoadMenu(); };
     openButton.onClick = [this] { openPluginWindow(); };
-    removeButton.onClick = [this] { proc.unloadPlugin(); refreshNow(); };
+    removeButton.onClick = [this] { proc.removePluginUndoable(); refreshNow(); };
+    undoButton.setTooltip (u ("Deshacer (Cmd+Z)"));
+    redoButton.setTooltip (u ("Rehacer (Cmd+Shift+Z)"));
+    undoButton.onClick = [this] { doUndo (false); };
+    redoButton.onClick = [this] { doUndo (true); };
+    listen.onClick = [this] { proc.undoManager.beginNewTransaction ("Escuchar"); };
+    autoButton.onClick = [this] { proc.undoManager.beginNewTransaction ("Auto"); };
+    level.onDragStart = [this] { proc.undoManager.beginNewTransaction ("Nivel de prueba"); };
+    setWantsKeyboardFocus (true);
     analyseButton.onClick = [this] { proc.requestAnalysis(); };
 
     for (auto* t : { &tabFreq, &tabPhase, &tabDist })
@@ -506,7 +545,7 @@ PiPanel::PiPanel (PiProcessor& p) : proc (p), meter (p)
     levelAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "nivel", level);
     level.onDragEnd = [this] { proc.requestAnalysis(); };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &graph, &bands, &meter, &loadButton, &openButton, &removeButton,
+    for (auto* c : std::initializer_list<juce::Component*> { &undoButton, &redoButton, &graph, &bands, &meter, &loadButton, &openButton, &removeButton,
                                                              &analyseButton, &listen, &autoButton, &level })
         addAndMakeVisible (c);
 
@@ -538,6 +577,8 @@ void PiPanel::showTab (GraphView::Mode m)
 void PiPanel::resized()
 {
     meter.setBounds (676, 16, 300, 40);
+    undoButton.setBounds (568, 18, 44, 34);
+    redoButton.setBounds (618, 18, 44, 34);
     loadButton.setBounds (24, 76, 180, 40);
     openButton.setBounds (620, 76, 100, 40);
     removeButton.setBounds (726, 76, 80, 40);
@@ -557,8 +598,30 @@ void PiPanel::resized()
     browser.setBounds (24, 124, 952, 522);
 }
 
+void PiPanel::doUndo (bool redo)
+{
+    if (redo) proc.undoManager.redo();
+    else proc.undoManager.undo();
+    message = {};
+    proc.requestAnalysis(); // e.g. the test level came back
+    refreshNow();
+    repaint();
+}
+
+bool PiPanel::keyPressed (const juce::KeyPress& k)
+{
+    if (k.getModifiers().isCommandDown() && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'z'))
+    {
+        doUndo (k.getModifiers().isShiftDown());
+        return true;
+    }
+    return false;
+}
+
 void PiPanel::updatePluginButtons()
 {
+    undoButton.setEnabled (proc.undoManager.canUndo());
+    redoButton.setEnabled (proc.undoManager.canRedo());
     const bool has = proc.hasPlugin();
     openButton.setEnabled (has && proc.getPlugin() != nullptr && proc.getPlugin()->hasEditor());
     removeButton.setEnabled (has);
@@ -617,7 +680,7 @@ void PiPanel::load (const juce::File& f)
 {
     message = u ("Cargando ") + f.getFileNameWithoutExtension() + "...";
     repaint();
-    message = proc.loadPlugin (f);
+    message = proc.loadPluginUndoable (f);
     refreshNow();
 }
 

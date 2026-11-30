@@ -323,6 +323,29 @@ int main (int argc, char** argv)
         dir.deleteRecursively();
     }
 
+    std::cout << "Undo / redo" << std::endl;
+    {
+        PiProcessor p;
+        auto* lvl = p.apvts.getParameter ("nivel");
+        auto* lis = p.apvts.getParameter ("escuchar");
+        p.undoManager.beginNewTransaction ("Nivel");
+        auto pump = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (250); }; // the state tree updates on a timer
+        lvl->setValueNotifyingHost (lvl->convertTo0to1 (-24.0f));
+        pump();
+        p.undoManager.beginNewTransaction ("Escuchar");
+        lis->setValueNotifyingHost (0.0f);
+        pump();
+        check (p.undoManager.canUndo(), "can undo");
+        p.undoManager.undo();
+        check (lis->getValue() > 0.5f, "undo turns ESCUCHAR back on");
+        p.undoManager.undo();
+        check (std::abs (lvl->convertFrom0to1 (lvl->getValue()) + 12.0f) < 0.01f, "undo brings the test level back to -12 dB");
+        p.undoManager.redo();
+        check (std::abs (lvl->convertFrom0to1 (lvl->getValue()) + 24.0f) < 0.01f, "redo puts -24 dB again");
+        p.removePluginUndoable();
+        check (p.undoManager.canRedo(), "QUITAR with nothing loaded adds no step (redo still there)");
+    }
+
     // ---- Pictures of the interface ------------------------------------------------------
     if (argc > 1)
     {

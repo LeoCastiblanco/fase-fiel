@@ -85,7 +85,7 @@ if(PIA_BUILD_TESTS)
     juce_add_console_app(PIAnalisisTests PRODUCT_NAME "PIAnalisisTests")
     target_sources(PIAnalisisTests PRIVATE Tests/Tests.cpp ${PIA_SOURCES})
     target_compile_definitions(PIAnalisisTests PRIVATE ${PIA_DEFS}
-        JucePlugin_Name="LACH P.I Analisis")
+        JucePlugin_Name="LACH P.I Analisis" JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(PIAnalisisTests PRIVATE
         PIAnalisisAssets
         juce::juce_audio_utils juce::juce_audio_processors juce::juce_dsp

@@ -82,6 +82,18 @@ private:
 //==============================================================================
 /** Output meter (top right, same in every LACH plugin): green, yellow near the top, red over 0 dB.
     The CLIP light stays on until you click it. */
+/** Round arrow button for undo (left) / redo (right), drawn as a path so it looks the same everywhere. */
+class UndoButton : public juce::Button
+{
+public:
+    explicit UndoButton (bool isRedo) : juce::Button (isRedo ? "rehacer" : "deshacer"), redo (isRedo) {}
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+
+private:
+    bool redo;
+};
+
+//==============================================================================
 class OutputMeter : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -153,6 +165,9 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> levelAtt;
     std::unique_ptr<juce::FileChooser> chooser;
     PluginBrowser browser;
+    UndoButton undoButton { false }, redoButton { true };
+    bool keyPressed (const juce::KeyPress&) override;
+    void doUndo (bool redo);
     std::unique_ptr<HostedWindow> window;
 
     AnalysisResult shown;
