@@ -61,6 +61,8 @@ public:
     /** Message thread: take the newest columns (returns how many were copied). */
     int popDisplayColumns (DisplayColumn* dest, int maxColumns);
 
+    /** Undo / redo for every knob and switch (declared before apvts, which uses it). */
+    juce::UndoManager undoManager;
     juce::AudioProcessorValueTreeState apvts;
 
     /** Output meter: the highest peak per channel since the screen last read it. */

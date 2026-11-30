@@ -58,7 +58,7 @@ FaseFielProcessor::FaseFielProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "FaseFiel", createLayout())
+      apvts (*this, &undoManager, "FaseFiel", createLayout())
 {
     formatManager.registerBasicFormats();
 
@@ -341,6 +341,7 @@ void FaseFielProcessor::setStateInformation (const void* data, int sizeInBytes)
     uiScale.store ((float) juce::jlimit (0.5, 2.0, (double) state.getProperty ("uiScale", 1.0)));
     state.removeProperty ("uiScale", nullptr);
     apvts.replaceState (state);
+    undoManager.clearUndoHistory(); // loading a session starts a fresh history
 
     for (int s = 0; s < numSlots; ++s)
     {

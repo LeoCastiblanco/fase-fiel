@@ -86,6 +86,18 @@ private:
 };
 
 //==============================================================================
+/** Round button with a curved arrow: undo (pointing left) or redo (pointing right). */
+class HistoryButton : public juce::Button
+{
+public:
+    HistoryButton (bool isRedo, const juce::String& label) : juce::Button (label), redo (isRedo) {}
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+
+private:
+    const bool redo;
+};
+
+//==============================================================================
 /** The whole rack, always laid out at its design size (1000 x 640). The editor
     scales it to the window size with a transform, so any size costs no extra CPU. */
 class RackView : public juce::Component, private juce::Timer
@@ -109,6 +121,8 @@ private:
     void timerCallback() override;
     void drawMeter (juce::Graphics&) const;
 
+    HistoryButton undoButton { false, "DESHACER" }, redoButton { true, "REHACER" };
+
     float meterDb[2] { -100.0f, -100.0f }, holdDb[2] { -100.0f, -100.0f };
     int holdFrames[2] { 0, 0 }, clipFrames = 0;
 
@@ -122,7 +136,8 @@ private:
 //==============================================================================
 class FaseFielEditor : public juce::AudioProcessorEditor,
                        public juce::FileDragAndDropTarget,
-                       public juce::TextDragAndDropTarget
+                       public juce::TextDragAndDropTarget,
+                       private juce::AudioProcessorListener
 {
 public:
     explicit FaseFielEditor (FaseFielProcessor&);
@@ -149,6 +164,11 @@ public:
     void refreshNow() { rack.refreshNow(); }
 
 private:
+    // Each knob turn (from mouse-down to mouse-up) becomes one step you can undo.
+    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int) override { proc.undoManager.beginNewTransaction(); }
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override {}
+
     static juce::StringArray lines (const juce::String& t) { return juce::StringArray::fromLines (t); }
     void dropItems (const juce::StringArray& items);
 

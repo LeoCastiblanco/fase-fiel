@@ -35,6 +35,8 @@ El plugin trabaja con una latencia fija de 35 ms que tu DAW compensa sola (no la
 
 **Pantalla:** abajo ves los últimos 3 segundos: tu bombo original en morado, el sample en verde y una línea verde donde entra cada golpe del sample. La línea blanca es lo que escucha el detector, y la línea naranja es el UMBRAL. Si la línea blanca pasa por encima de la naranja, ese golpe dispara el sample; si se queda en la zona oscura del medio, se ignora. Arrastra la línea naranja con el mouse para moverla (doble clic la devuelve a su valor inicial).
 
+**DESHACER / REHACER (arriba):** deshace o rehace los cambios de perillas, botones y de la línea de UMBRAL, uno por uno. (Cargar un sample no se deshace: usa INTERNO o vuelve a cargar el anterior.)
+
 **Medidor de SALIDA (arriba a la derecha):** verde mientras todo está bien, amarillo cerca del máximo y rojo si se pasa. La luz **CLIP** se prende si la salida llega a 0 dB; haz clic en el medidor para apagarla.
 
 **Tamaño de la ventana:** arrastra la esquina de abajo a la derecha para hacer el plugin más grande o más pequeño (de 50 % a 200 %). Mantiene la forma y se guarda con tu sesión.

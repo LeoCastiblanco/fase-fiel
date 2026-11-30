@@ -410,6 +410,29 @@ namespace
         check (p.outClipped.exchange (false), "signal over 0 dB lights CLIP");
     }
 
+    /** DESHACER / REHACER bring knob changes back and forth. */
+    void undoTest()
+    {
+        std::cout << "\nUndo / redo test" << std::endl;
+        FaseFielProcessor p;
+        p.prepareToPlay (48000.0, 512);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); // the editor starts a new step per knob turn
+        auto* thr = p.apvts.getParameter ("kick_threshold");
+        auto value = [&] { return thr->convertFrom0to1 (thr->getValue()); };
+        const float before = value();
+
+        thr->beginChangeGesture();
+        thr->setValueNotifyingHost (thr->convertTo0to1 (-40.0f));
+        thr->endChangeGesture();
+        p.apvts.copyState(); // let the change reach the history (normally done by a timer)
+        check (p.undoManager.canUndo(), "a knob turn can be undone");
+
+        p.undoManager.undo();
+        check (std::abs (value() - before) < 0.05f, "DESHACER puts UMBRAL back to " + juce::String (value(), 1) + " dB");
+        p.undoManager.redo();
+        check (std::abs (value() + 40.0f) < 0.05f, "REHACER brings it to " + juce::String (value(), 1) + " dB again");
+    }
+
     void snapshot (const juce::File& file)
     {
         std::cout << "\nRendering interface to " << file.getFullPathName() << std::endl;
@@ -462,6 +485,7 @@ int main (int argc, char** argv)
     dynamicsAndGhostTest (48000.0);
     dropTest();
     meterTest();
+    undoTest();
     resizeTest (argc > 1 ? juce::File (juce::String (argv[1])) : juce::File());
 
     if (argc > 1)

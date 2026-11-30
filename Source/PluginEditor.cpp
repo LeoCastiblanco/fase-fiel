@@ -467,6 +467,14 @@ RackView::RackView (FaseFielProcessor& p)
       output (p.apvts, "output", "SALIDA", "Volumen final del plugin.")
 {
     brandLogo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
+
+    undoButton.setTooltip ("Deshacer el ultimo cambio");
+    redoButton.setTooltip ("Rehacer lo que deshiciste");
+    undoButton.onClick = [this] { proc.undoManager.undo(); refreshNow(); };
+    redoButton.onClick = [this] { proc.undoManager.redo(); refreshNow(); };
+    addAndMakeVisible (undoButton);
+    addAndMakeVisible (redoButton);
+
     addAndMakeVisible (display);
     addAndMakeVisible (kick);
     addAndMakeVisible (mix);
@@ -481,6 +489,7 @@ FaseFielEditor::FaseFielEditor (FaseFielProcessor& p)
 {
     setLookAndFeel (&lnf);
     addAndMakeVisible (rack);
+    proc.addListener (this);
 
     // Drag the bottom-right corner to make the plugin bigger or smaller (50 % to 200 %).
     // The shape stays the same, and the size is saved with your session.
@@ -523,7 +532,41 @@ void FaseFielEditor::dropItems (const juce::StringArray& items)
 
 FaseFielEditor::~FaseFielEditor()
 {
+    proc.removeListener (this);
     setLookAndFeel (nullptr);
+}
+
+//==============================================================================
+void HistoryButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    auto b = getLocalBounds().toFloat();
+    auto circle = b.withTrimmedBottom (14.0f).withSizeKeepingCentre (34.0f, 34.0f);
+    const float alpha = isEnabled() ? 1.0f : 0.35f;
+
+    g.setColour (juce::Colours::black.withAlpha (0.35f * alpha));
+    g.fillEllipse (circle.translated (0.0f, 1.5f));
+    g.setColour (juce::Colour (down ? 0xff111316 : (highlighted && isEnabled() ? 0xff262a31 : 0xff1b1e23)));
+    g.fillEllipse (circle);
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawEllipse (circle, 1.0f);
+
+    // Curved arrow.
+    const auto c = circle.getCentre();
+    const float r = 8.0f;
+    juce::Path arc;
+    const float a0 = redo ? -2.4f : 2.4f, a1 = redo ? 0.9f : -0.9f;
+    arc.addCentredArc (c.x, c.y + 1.0f, r, r, 0.0f, a0, a1, true);
+    g.setColour (purple.brighter (0.4f).withAlpha (alpha));
+    g.strokePath (arc, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    const auto tip = arc.getCurrentPosition();
+    const float dir = redo ? 1.0f : -1.0f;
+    juce::Path head;
+    head.addTriangle (tip.x + dir * 4.5f, tip.y + 1.5f, tip.x - dir * 2.5f, tip.y - 4.5f, tip.x - dir * 1.5f, tip.y + 5.0f);
+    g.fillPath (head);
+
+    g.setColour (Theme::text.withAlpha (0.8f * alpha));
+    g.setFont (sans (8.5f, true));
+    g.drawText (getButtonText(), b.removeFromBottom (12.0f), juce::Justification::centred, false);
 }
 
 void FaseFielEditor::resized()
@@ -537,6 +580,8 @@ void RackView::timerCallback()
 {
     display.update();
     kick.refresh();
+    undoButton.setEnabled (proc.undoManager.canUndo());
+    redoButton.setEnabled (proc.undoManager.canRedo());
 
     // Output meter: fast up, falls about 24 dB per second, peak marker held 1.5 s.
     bool changed = false;
@@ -635,6 +680,8 @@ void RackView::drawMeter (juce::Graphics& g) const
 
 void RackView::resized()
 {
+    undoButton.setBounds (622, 28, 52, 52);
+    redoButton.setBounds (680, 28, 52, 52);
     kick.setBounds   (36, 110, 700, 280);
     mix.setBounds    (756, 160, 108, 150);
     output.setBounds (868, 178, 86, 120);
