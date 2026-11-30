@@ -656,6 +656,14 @@ MainPanel::MainPanel (MelouProcessor& p)
     legatoButton.setTooltip (u8 ("Legato: si tocas ligado, la nota no se vuelve a atacar y el glide se desliza entre notas."));
     for (auto* b : { &progNumber, &progName, &keyDisplay }) addAndMakeVisible (b);
     for (auto* b : { &prevPreset, &nextPreset, &savePresetButton }) { b->showLed = false; addAndMakeVisible (b); }
+
+    // DESHACER / REHACER (top of the plugin, same in every LACH plugin)
+    undoButton.onClick = [this] { proc.undo(); refreshUndo(); };
+    redoButton.onClick = [this] { proc.redo(); refreshUndo(); };
+    undoButton.setTooltip (u8 ("Deshacer: vuelve al paso anterior (perillas, botones, sonido elegido)."));
+    redoButton.setTooltip (u8 ("Rehacer: vuelve a aplicar lo que deshiciste."));
+    for (auto* b : { &undoButton, &redoButton }) { b->showLed = false; addAndMakeVisible (b); }
+    addMouseListener (this, true);
     for (auto* b : { &scaleKeys, &freeKeys, &monoButton, &polyButton, &legatoButton }) { addAndMakeVisible (b); leds.add (b); }
     glide.slider.setTooltip (u8 ("Glide: la nota se desliza hasta la siguiente (portamento)."));
     addAndMakeVisible (glide);
@@ -773,7 +781,7 @@ void MainPanel::showPresetMenu()
     }
     juce::Component::SafePointer<MainPanel> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&progName).withMaximumNumColumns (3),
-                     [safe] (int r) { if (safe != nullptr && r > 0) safe->proc.loadPreset (r - 1); });
+                     [safe] (int r) { if (safe != nullptr && r > 0) { safe->touched(); safe->proc.loadPreset (r - 1); } });
 }
 
 void MainPanel::showKeyMenu()
@@ -789,6 +797,7 @@ void MainPanel::showKeyMenu()
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&keyDisplay).withMaximumNumColumns (2), [safe] (int r)
     {
         if (safe == nullptr || r <= 0) return;
+        safe->touched();
         auto* p = safe->s.getParameter (r >= 100 ? "scale" : "key");
         p->beginChangeGesture();
         p->setValueNotifyingHost (p->convertTo0to1 ((float) (r >= 100 ? r - 100 : r - 1)));
@@ -809,8 +818,24 @@ void MainPanel::savePreset()
     }), true);
 }
 
+void MainPanel::mouseDown (const juce::MouseEvent&) { touched(); }
+void MainPanel::mouseDrag (const juce::MouseEvent&) { touched(); }
+void MainPanel::mouseUp (const juce::MouseEvent&)   { touched(); }
+void MainPanel::mouseDoubleClick (const juce::MouseEvent&) { touched(); }
+void MainPanel::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) { touched(); }
+
+void MainPanel::refreshUndo()
+{
+    undoButton.setEnabled (proc.canUndo() || proc.historyPending());
+    redoButton.setEnabled (proc.canRedo());
+    undoButton.setAlpha (undoButton.isEnabled() ? 1.0f : 0.4f);
+    redoButton.setAlpha (redoButton.isEnabled() ? 1.0f : 0.4f);
+}
+
 void MainPanel::timerCallback()
 {
+    proc.historyTick (juce::Time::getMillisecondCounter() - lastTouchMs < 2000u);
+    refreshUndo();
     meter.refresh();
     imager.refresh();
     keyboard.refresh();
@@ -979,6 +1004,8 @@ void MainPanel::paint (juce::Graphics& g)
 void MainPanel::resized()
 {
     // Header (on the studio wall)
+    undoButton.setBounds (440, 34, 82, 26);
+    redoButton.setBounds (528, 34, 82, 26);
     sizeBox.setBounds (620, 34, 76, 26);
     imager.setBounds (706, 14, 84, 70);
     meter.setBounds (798, 26, 182, 46);

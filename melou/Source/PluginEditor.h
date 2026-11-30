@@ -175,7 +175,17 @@ public:
     void refreshNow() { timerCallback(); }
     std::function<void (int percent)> onSizeChosen;
     void setSizeShown (int percent);
+    /** The user touched the plugin: changes in the next moments go into the undo history. */
+    void touched() { lastTouchMs = juce::Time::getMillisecondCounter(); }
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 private:
+    void refreshUndo();
+    juce::uint32 lastTouchMs = 0;
+    LedButton undoButton { juce::String::fromUTF8 ("↶ DESHACER") }, redoButton { juce::String::fromUTF8 ("REHACER ↷") };
     void timerCallback() override;
     void showPresetMenu();
     void showKeyMenu();

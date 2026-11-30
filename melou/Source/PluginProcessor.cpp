@@ -663,6 +663,84 @@ void MelouProcessor::setStateInformation (const void* data, int size)
         }
 }
 
+//==============================================================================
+std::vector<float> MelouProcessor::snapshot() const
+{
+    std::vector<float> v;
+    for (auto* p : getParameters()) v.push_back (p->getValue());
+    return v;
+}
+
+void MelouProcessor::restore (const Snap& snap)
+{
+    auto params = getParameters();
+    const auto& v = snap.values;
+    for (int i = 0; i < params.size() && i < (int) v.size(); ++i)
+    {
+        auto* p = params[i];
+        if (std::abs (p->getValue() - v[(size_t) i]) < 1.0e-6f) continue;
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (v[(size_t) i]);
+        p->endChangeGesture();
+    }
+    apvts.state.setProperty ("presetName", snap.presetName, nullptr);
+    committed = snap;
+    lastSeen = v;
+    stableTicks = 0;
+    changeFromUser = false;
+}
+
+void MelouProcessor::historyTick (bool userTouchedRecently)
+{
+    const auto now = snapshot();
+    if (committed.values.empty()) { committed = { now, getPresetName() }; lastSeen = now; return; }
+    if (now != lastSeen)
+    {
+        lastSeen = now;
+        stableTicks = 0;
+        changeFromUser = changeFromUser || userTouchedRecently;
+        return;
+    }
+    if (now == committed.values) { changeFromUser = false; return; }
+    if (++stableTicks < 9) return;                       // ~0.3 s without movement: one step
+    if (changeFromUser)
+    {
+        undoStack.push_back (committed);
+        if (undoStack.size() > 100) undoStack.erase (undoStack.begin());
+        redoStack.clear();
+    }
+    committed = { now, getPresetName() };
+    changeFromUser = false;
+}
+
+bool MelouProcessor::undo()
+{
+    // A change still moving (not yet saved as a step) counts as the last step.
+    const auto now = snapshot();
+    if (! committed.values.empty() && now != committed.values)
+    {
+        undoStack.push_back (committed);
+        redoStack.clear();
+        committed = { now, getPresetName() };
+    }
+    if (undoStack.empty()) return false;
+    redoStack.push_back (committed);
+    auto s = undoStack.back();
+    undoStack.pop_back();
+    restore (s);
+    return true;
+}
+
+bool MelouProcessor::redo()
+{
+    if (redoStack.empty()) return false;
+    undoStack.push_back ({ snapshot(), getPresetName() });
+    auto s = redoStack.back();
+    redoStack.pop_back();
+    restore (s);
+    return true;
+}
+
 juce::AudioProcessorEditor* MelouProcessor::createEditor() { return new MelouEditor (*this); }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new MelouProcessor(); }

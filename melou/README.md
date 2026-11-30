@@ -27,6 +27,7 @@ Instrumento (VST3 y AU) con la misma idea de LACH Chords: **sigue la tonalidad d
 | **FILTRO ESCALERA 24 dB** | CORTE, RESON. (arriba del todo silba solo), ENVOLV. (cuánto lo abre la envolvente, también al revés), DRIVE, TECLADO (las notas agudas abren el filtro) y LFO→F. |
 | **ENVOLVENTES** | AMP o FILTRO: las mismas 4 perillas (ataque, caída, sostén, soltar) editan la envolvente que elijas. Curvas tipo condensador, como los sintes analógicos. |
 | **EFECTOS** | CHORUS, DELAY (a tempo), REVERB y CINTA (saturación cálida con un poco de wow). |
+| **DESHACER / REHACER** | Arriba, junto al tamaño: deshace o rehace lo que cambiaste en el plugin (perillas, botones, sonido elegido), hasta 100 pasos. La automatización de Ableton no entra en el historial. |
 | **Arriba a la derecha** | **Imagen estéreo** (solo visual, en tiempo real: alta y delgada = mono; ancha = estéreo; la barra va de -1 a +1) y el **medidor de salida** con luz CLIP (clic para apagarla). |
 
 Doble clic en una perilla la devuelve a su valor inicial. Las ruedas PITCH (±2 semitonos) y MOD se pueden mover con el ratón o desde tu teclado MIDI.

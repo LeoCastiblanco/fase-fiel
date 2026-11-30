@@ -86,10 +86,31 @@ public:
     bool saveUserPreset (const juce::String& name);
     juce::String getPresetName() const { return apvts.state.getProperty ("presetName", "").toString(); }
     int getPresetIndex() const;
+    //==========================================================================
+    /** Undo / redo for everything you change on the plugin (message thread only).
+        The editor calls historyTick about 30 times a second; a change is saved as one step
+        once the knobs stop moving, but only if it came from the user touching the plugin
+        (DAW automation doesn't fill the history). */
+    void historyTick (bool userTouchedRecently);
+    bool undo();
+    bool redo();
+    bool canUndo() const { return ! undoStack.empty(); }
+    bool canRedo() const { return ! redoStack.empty(); }
+    bool historyPending() const { return ! committed.values.empty() && lastSeen != committed.values; }
+
     /** Sets the sound parameters (anything not listed goes back to its default). */
     void applyValues (const std::vector<std::pair<juce::String, float>>&);
 
 private:
+    struct Snap { std::vector<float> values; juce::String presetName; };
+    std::vector<float> snapshot() const;
+    void restore (const Snap&);
+    std::vector<Snap> undoStack, redoStack;
+    Snap committed;
+    std::vector<float> lastSeen;
+    int stableTicks = 0;
+    bool changeFromUser = false;
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void readParams();
     juce::Array<juce::File> userPresetFiles() const;

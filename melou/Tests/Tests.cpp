@@ -309,6 +309,36 @@ static void shapeUnisonTests()
     CHECK (std::abs (p.apvts.getRawParameterValue ("o3Uni")->load() - 0.5f) < 0.01f, "sonidos guardados con el unísono viejo lo pasan a los 3 osciladores");
 }
 
+static void undoTests()
+{
+    MelouProcessor p;
+    auto* cut = p.apvts.getParameter ("cutoff");
+    auto tick = [&] (bool user, int n) { for (int i = 0; i < n; ++i) p.historyTick (user); };
+    tick (false, 2);
+    const float start = cut->getValue();
+    cut->setValueNotifyingHost (0.2f); tick (true, 12);
+    cut->setValueNotifyingHost (0.9f); tick (true, 12);
+    CHECK (p.canUndo() && ! p.canRedo(), "dos cambios quedan en el historial");
+    p.undo();
+    CHECK (std::abs (cut->getValue() - 0.2f) < 1.0e-4f, "DESHACER vuelve al paso anterior");
+    p.undo();
+    CHECK (std::abs (cut->getValue() - start) < 1.0e-4f, "DESHACER otra vez vuelve al inicio");
+    p.redo();
+    CHECK (std::abs (cut->getValue() - 0.2f) < 1.0e-4f && p.canRedo(), "REHACER vuelve a aplicar el cambio");
+    cut->setValueNotifyingHost (0.5f); tick (false, 12);       // DAW automation, nobody touched the plugin
+    p.undo();
+    CHECK (std::abs (cut->getValue() - start) < 1.0e-4f, "la automatización del DAW no llena el historial");
+    p.loadPreset (5); tick (true, 12);
+    const auto name = p.getPresetName();
+    p.loadPreset (9); tick (true, 12);
+    p.undo();
+    CHECK (p.getPresetName() == name, "DESHACER también devuelve el sonido elegido (" + p.getPresetName() + ")");
+    cut->setValueNotifyingHost (0.33f); tick (true, 2);         // still moving when you press DESHACER
+    const float before = cut->getValue();
+    p.undo();
+    CHECK (std::abs (cut->getValue() - 0.33f) > 1.0e-3f && std::abs (before - 0.33f) < 1.0e-4f, "DESHACER justo después de mover una perilla la deshace");
+}
+
 static void pictureTests (const juce::File& folder)
 {
     MelouProcessor p;
@@ -354,6 +384,7 @@ int main (int argc, char** argv)
     presetTests();
     playTests();
     shapeUnisonTests();
+    undoTests();
     pictureTests (argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getParentDirectory()
                            : juce::File::getCurrentWorkingDirectory());
     std::cout << (failures == 0 ? "\nTODO BIEN\n" : "\nHAY FALLAS: " + std::to_string (failures) + "\n");
