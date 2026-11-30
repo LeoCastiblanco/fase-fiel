@@ -308,6 +308,7 @@ void LevelProcessor::startCapture()
     {
         const juce::ScopedLock l (analysisLock);
         analysis = {};
+        ++analysisId;
     }
     freeChunks();
     chunkLength = juce::jmax (1, (int) (currentRate * chunkSeconds));
@@ -352,6 +353,7 @@ void LevelProcessor::clearAll()
     {
         const juce::ScopedLock l (analysisLock);
         analysis = {};
+        ++analysisId;
     }
     freeChunks();
     captureLength = 0;
@@ -373,6 +375,7 @@ void LevelProcessor::markEdited()
 
 void LevelProcessor::setBreathOffset (int segment, float db)
 {
+    commitPendingKnobs();
     {
         const juce::ScopedLock l (analysisLock);
         if (! juce::isPositiveAndBelow (segment, (int) analysis.segments.size())) return;
@@ -384,6 +387,7 @@ void LevelProcessor::setBreathOffset (int segment, float db)
 
 void LevelProcessor::toggleBreath (int segment)
 {
+    commitPendingKnobs();
     {
         const juce::ScopedLock l (analysisLock);
         if (! juce::isPositiveAndBelow (segment, (int) analysis.segments.size())) return;
@@ -397,6 +401,120 @@ void LevelProcessor::toggleBreath (int segment)
 }
 
 void LevelProcessor::resetBreath (int segment) { setBreathOffset (segment, 0.0f); }
+
+//==============================================================================
+namespace { const char* const undoParamIds[6] = { "amount", "level", "breath", "speed", "ess", "listen" }; }
+
+bool LevelProcessor::UndoState::sameAs (const UndoState& o) const noexcept
+{
+    for (int i = 0; i < 6; ++i)
+        if (! juce::approximatelyEqual (values[i], o.values[i])) return false;
+    if (analysisId != o.analysisId || segments.size() != o.segments.size()) return false;
+    for (size_t i = 0; i < segments.size(); ++i)
+    {
+        const auto& a = segments[i]; const auto& b = o.segments[i];
+        if (a.start != b.start || a.end != b.end || a.breath != b.breath || a.manual != b.manual
+            || ! juce::approximatelyEqual (a.offsetDb, b.offsetDb)) return false;
+    }
+    return true;
+}
+
+LevelProcessor::UndoState LevelProcessor::captureUndoState() const
+{
+    UndoState u;
+    for (int i = 0; i < 6; ++i)
+        if (auto* v = apvts.getRawParameterValue (undoParamIds[i])) u.values[i] = v->load();
+    const juce::ScopedLock l (analysisLock);
+    u.segments = analysis.segments;
+    u.analysisId = analysisId;
+    return u;
+}
+
+void LevelProcessor::applyUndoState (const UndoState& u)
+{
+    for (int i = 0; i < 6; ++i)
+        if (auto* p = apvts.getParameter (undoParamIds[i]))
+        {
+            const float v = p->convertTo0to1 (u.values[i]);
+            if (std::abs (p->getValue() - v) < 1.0e-6f) continue;
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (v);
+            p->endChangeGesture();
+        }
+    bool segs = false;
+    {
+        const juce::ScopedLock l (analysisLock);
+        // Breath edits only apply to the take they were made on.
+        if (u.analysisId == analysisId && u.segments.size() == analysis.segments.size())
+        {
+            analysis.segments = u.segments;
+            segs = true;
+        }
+    }
+    if (segs) markEdited();
+    if (stage.load() == Stage::ready) rebuildCurve();
+    committed = seen = captureUndoState();
+    haveCommitted = true;
+    seenSince = juce::Time::getMillisecondCounter();
+}
+
+void LevelProcessor::trackHistory()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    auto cur = captureUndoState();
+    if (! haveCommitted) { committed = seen = cur; haveCommitted = true; seenSince = now; return; }
+    if (! cur.sameAs (seen)) { seen = std::move (cur); seenSince = now; return; }
+    // Once a knob or a breath has stopped moving for a moment, that move is one step.
+    if (! seen.sameAs (committed) && now - seenSince >= 350)
+    {
+        undoStack.push_back (committed);
+        if (undoStack.size() > 200) undoStack.erase (undoStack.begin());
+        redoStack.clear();
+        committed = seen;
+    }
+}
+
+void LevelProcessor::commitPendingKnobs()
+{
+    // A knob moved just before a breath edit is its own step, even if it never settled.
+    if (! haveCommitted) return;
+    auto cur = captureUndoState();
+    for (int i = 0; i < 6; ++i)
+        if (! juce::approximatelyEqual (cur.values[i], committed.values[i]))
+        {
+            undoStack.push_back (committed);
+            redoStack.clear();
+            committed = seen = cur;
+            seenSince = juce::Time::getMillisecondCounter();
+            return;
+        }
+}
+
+void LevelProcessor::undo()
+{
+    auto cur = captureUndoState();
+    if (haveCommitted && ! cur.sameAs (committed)) // a move that hasn't settled yet counts too
+    {
+        undoStack.push_back (committed);
+        committed = cur;
+    }
+    if (undoStack.empty()) return;
+    redoStack.push_back (committed);
+    const auto target = undoStack.back();
+    undoStack.pop_back();
+    applyUndoState (target);
+}
+
+void LevelProcessor::redo()
+{
+    if (redoStack.empty()) return;
+    auto cur = captureUndoState();
+    if (haveCommitted && ! cur.sameAs (committed)) { redoStack.clear(); trackHistory(); return; }
+    undoStack.push_back (committed);
+    const auto target = redoStack.back();
+    redoStack.pop_back();
+    applyUndoState (target);
+}
 
 void LevelProcessor::rebuildCurve()
 {
@@ -429,6 +547,7 @@ void LevelProcessor::rebuildCurve()
 
 void LevelProcessor::timerCallback()
 {
+    trackHistory();
     const auto st = stage.load();
     if (st == Stage::capturing || st == Stage::armed)
     {
@@ -515,6 +634,7 @@ void LevelProcessor::launchAnalysis()
         {
             const juce::ScopedLock l (analysisLock);
             analysis = std::move (a);
+            ++analysisId;
         }
         {
             // The curve is quick to make; do it here so playback is ready at once.
@@ -712,6 +832,7 @@ void LevelProcessor::loadFile (const juce::File& file)
         {
             const juce::ScopedLock l (analysisLock);
             analysis = std::move (a);
+            ++analysisId;
         }
         fileEnv = std::move (env);
         captureRate = sr;
@@ -961,6 +1082,7 @@ void LevelProcessor::setStateInformation (const void* data, int size)
         {
             const juce::ScopedLock l (analysisLock);
             analysis = std::move (restored);
+            ++analysisId;
             captureRate = analysis.sampleRate;
             captureLength = analysis.length;
         }

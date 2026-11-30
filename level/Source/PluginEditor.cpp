@@ -697,11 +697,16 @@ LevelPanel::LevelPanel (LevelProcessor& p)
     };
     clearButton.setTooltip (juce::String::fromUTF8 ("Borra la nivelación: la pista vuelve a sonar exactamente como la grabaste."));
     clearButton.onClick = [this] { proc.clearAll(); timerCallback(); };
+    undoButton.setTooltip (juce::String::fromUTF8 ("Deshace el último cambio (perillas y respiraciones). Cmd+Z"));
+    redoButton.setTooltip (juce::String::fromUTF8 ("Vuelve a hacer lo que deshiciste. Cmd+Shift+Z"));
+    undoButton.onClick = [this] { proc.undo(); timerCallback(); };
+    redoButton.onClick = [this] { proc.redo(); timerCallback(); };
+    setWantsKeyboardFocus (true);
     listen.setTooltip (juce::String::fromUTF8 ("Apágalo para escuchar tu voz original y comparar."));
     listenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "listen", listen);
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &screen, &dragTile, &meter, &captureButton, &loadButton, &clearButton, &listen, &amount, &level, &breath, &speed, &ess })
+             &screen, &dragTile, &meter, &captureButton, &loadButton, &clearButton, &listen, &amount, &level, &breath, &speed, &ess, &undoButton, &redoButton })
         addAndMakeVisible (c);
     setSize (LevelEditor::baseWidth, LevelEditor::baseHeight);
     startTimerHz (30);
@@ -737,6 +742,8 @@ void LevelPanel::timerCallback()
     captureButton.setColour (juce::TextButton::buttonOnColourId, recording ? rec : amber);
     captureButton.setToggleState (true, juce::dontSendNotification);
     clearButton.setEnabled (st != Stage::empty);
+    undoButton.setEnabled (proc.canUndo());
+    redoButton.setEnabled (proc.canRedo());
 
     const auto status = statusText();
     const float in = std::round (proc.getInputLevel() * 40.0f) / 40.0f;
@@ -754,6 +761,8 @@ void LevelPanel::resized()
 {
     screen.setBounds (24, 78, 1032, 300);
     meter.setBounds (766, 20, 290, 44);
+    undoButton.setBounds (548, 28, 98, 28);
+    redoButton.setBounds (652, 28, 98, 28);
     captureButton.setBounds (42, 430, 200, 46);
     loadButton.setBounds (42, 484, 118, 30);
     clearButton.setBounds (166, 484, 76, 30);
@@ -846,6 +855,17 @@ void LevelPanel::paint (juce::Graphics& g)
         const float shown = shownGain > -99.0f ? shownGain : 0.0f;
         g.drawText ((shown > 0.05f ? "+" : "") + juce::String (shown, 1) + " dB", r, juce::Justification::centredLeft, false);
     }
+}
+
+bool LevelPanel::keyPressed (const juce::KeyPress& k)
+{
+    if (k.getKeyCode() == 'Z' && k.getModifiers().isCommandDown())
+    {
+        if (k.getModifiers().isShiftDown()) proc.redo(); else proc.undo();
+        timerCallback();
+        return true;
+    }
+    return false;
 }
 
 bool LevelPanel::isInterestedInFileDrag (const juce::StringArray& files)

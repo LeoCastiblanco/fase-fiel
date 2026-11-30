@@ -63,6 +63,12 @@ public:
     void toggleBreath (int segment);   // breath <-> voice, for a wrong guess
     void resetBreath (int segment);
 
+    /** DESHACER / REHACER: every knob move and every breath edit (message thread only). */
+    bool canUndo() const noexcept { return ! undoStack.empty() || ! pendingIsCommitted(); }
+    bool canRedo() const noexcept { return ! redoStack.empty(); }
+    void undo();
+    void redo();
+
     Stage getStage() const noexcept { return stage.load(); }
     double getProgress() const noexcept { return progress.load(); }
     bool isHostPlaying() const noexcept { return hostPlaying.load(); }
@@ -145,6 +151,24 @@ private:
 
     // The analysis (message thread + worker) and the curve the audio thread reads.
     LevelEngine::Analysis analysis;
+    int analysisId = 0; // changes whenever a new take replaces the analysis
+
+    struct UndoState
+    {
+        float values[6] {};
+        std::vector<LevelEngine::Segment> segments;
+        int analysisId = 0;
+        bool sameAs (const UndoState&) const noexcept;
+    };
+    UndoState captureUndoState() const;
+    void applyUndoState (const UndoState&);
+    void trackHistory();
+    void commitPendingKnobs();
+    bool pendingIsCommitted() const noexcept { return ! haveCommitted || seen.sameAs (committed); }
+    std::vector<UndoState> undoStack, redoStack;
+    UndoState committed, seen;
+    bool haveCommitted = false;
+    juce::uint32 seenSince = 0;
     mutable juce::CriticalSection analysisLock;
     struct Curve
     {

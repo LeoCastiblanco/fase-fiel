@@ -60,6 +60,8 @@ Si después mueves el clip, arrástralo de nuevo. **Freeze** también sirve: pul
 | **ESCUCHAR NIVELADA** | Apágalo para comparar con tu voz original (el cambio es suave, sin clics). |
 | **ARRASTRA LA VOZ** | Tu voz nivelada como WAV de 32 bits (misma calidad), empieza en el compás 1. Arrástrala a una pista de Ableton. |
 
+**DESHACER / REHACER** (arriba): deshace o rehace cada movimiento de perilla y cada cambio de respiración. También con Cmd+Z y Cmd+Shift+Z.
+
 **Tamaño de la ventana:** arrastra la esquina de abajo a la derecha (de 50 % a 200 %). Mantiene la forma, no gasta CPU extra y cada copia del plugin recuerda su tamaño.
 
 Los controles se aplican al momento, no hace falta capturar de nuevo. La nivelación se guarda con tu proyecto: al abrirlo, el plugin la recupera sola.

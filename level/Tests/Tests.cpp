@@ -605,6 +605,31 @@ void testPlugin (const juce::String& screenshot)
         check (! d.segments[(size_t) idx].breath, "right-click turns a wrong breath into voice");
         proc.toggleBreath (idx);
         proc.resetBreath (idx);
+
+        // DESHACER / REHACER: a knob move and a breath edit, back and forth.
+        proc.runBackgroundNow();
+        auto* amt = proc.apvts.getParameter ("amount");
+        const float before = proc.apvts.getRawParameterValue ("amount")->load();
+        amt->setValueNotifyingHost (amt->convertTo0to1 (40.0f));
+        proc.runBackgroundNow();
+        proc.setBreathOffset (idx, 5.0f);
+        proc.undo(); // the breath goes back
+        proc.getDisplay (d, gen);
+        const bool breathBack = std::abs (d.segments[(size_t) idx].offsetDb) < 0.01f;
+        proc.undo(); // then the knob
+        const bool knobBack = std::abs (proc.apvts.getRawParameterValue ("amount")->load() - before) < 0.5f;
+        proc.redo();
+        const bool knobAgain = std::abs (proc.apvts.getRawParameterValue ("amount")->load() - 40.0f) < 0.5f;
+        proc.redo();
+        proc.getDisplay (d, gen);
+        const bool breathAgain = std::abs (d.segments[(size_t) idx].offsetDb - 5.0f) < 0.01f;
+        std::cout << "         undo breath " << breathBack << ", undo knob " << knobBack << ", redo knob " << knobAgain
+                  << ", redo breath " << breathAgain << std::endl;
+        check (breathBack && knobBack && knobAgain && breathAgain && ! proc.canRedo(), "DESHACER and REHACER step back and forth through knob moves and breath edits");
+        proc.undo(); proc.undo();
+        proc.resetBreath (idx);
+        amt->setValueNotifyingHost (amt->convertTo0to1 (before));
+        proc.runBackgroundNow();
     }
 
     // Leveled WAV for drag and drop.
