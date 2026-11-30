@@ -108,6 +108,12 @@ Chord diatonic (int keyPc, int scale, int degree, int colours, int typeOverride)
     c.root = (keyPc + r) % 12;
     c.degree = degree;
     c.dropped = dropped;
+    if (colours & c10)
+    {
+        // The 10th: the chord's own 3rd (major or minor) an octave up, on top of the voicing.
+        if (! sus) c.tenth = third;
+        else       c.dropped |= c10;
+    }
     c.count = (int) juce::jmin ((size_t) 8, iv.size());
     for (int i = 0; i < c.count; ++i) c.iv[(size_t) i] = iv[(size_t) i];
     return c;
@@ -300,6 +306,16 @@ Voicing voice (const Chord& c, int centre, int spread, const Voicing& previous, 
                 cost = std::abs (m - (float) centre) + (inv == 0 ? 0.0f : 2.5f);
             if (cost < bestCost) { bestCost = cost; best = v; }
         }
+    }
+    if (c.tenth >= 0 && best.count > 0 && best.count < (int) best.notes.size())
+    {
+        // Put the 3rd again above the highest note: the "10th" on top.
+        int top = best.notes[0];
+        for (int i = 1; i < best.count; ++i) top = juce::jmax (top, best.notes[(size_t) i]);
+        const int pc = (c.root + c.tenth) % 12;
+        int n = top + 1;
+        while (((n % 12) + 12) % 12 != pc) ++n;
+        best.notes[(size_t) best.count++] = n;
     }
     for (int i = 0; i < best.count; ++i) best.notes[(size_t) i] = juce::jlimit (21, 108, best.notes[(size_t) i]);
     return best;

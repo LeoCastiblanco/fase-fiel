@@ -35,6 +35,7 @@ APVTS::ParameterLayout ChordsProcessor::createLayout()
     boolean ("colSus4", "Color sus4", false);
     boolean ("colAdd9", "Color add9", false);
     boolean ("col6", "Color 6", false);
+    boolean ("col10", "Color 10", false);
     l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "register", 1 }, "Registro", 40, 76, 60));
     choice ("spread", "Apertura", { "Cerrado", "Abierto", "Amplio" }, 0);
     boolean ("voiceLead", u ("Conducción de voces"), true);
@@ -151,6 +152,7 @@ int ChordsProcessor::getColours() const
     if (raw (apvts, "colSus4") > 0.5f) c |= Theory::sus4;
     if (raw (apvts, "colAdd9") > 0.5f) c |= Theory::add9;
     if (raw (apvts, "col6") > 0.5f)    c |= Theory::six;
+    if (raw (apvts, "col10") > 0.5f)   c |= Theory::c10;
     return c;
 }
 

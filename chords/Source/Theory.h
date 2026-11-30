@@ -21,7 +21,7 @@ namespace Theory
     bool isMinorLike (int scale);
 
     /** Chord colours (bit flags) and chord-type overrides. */
-    enum Colour : int { c7 = 1, c9 = 2, c11 = 4, sus2 = 8, sus4 = 16, add9 = 32, six = 64 };
+    enum Colour : int { c7 = 1, c9 = 2, c11 = 4, sus2 = 8, sus4 = 16, add9 = 32, six = 64, c10 = 128 };
     constexpr int numColours = 7;
     enum TypeOverride : int { typeAuto = 0, typeMajor, typeMinor, typeDim, typeAug };
 
@@ -32,6 +32,7 @@ namespace Theory
         std::array<int, 8> iv {};     // semitones above the root, ascending, iv[0] == 0
         int degree = 0;               // 0..6 in the key
         int dropped = 0;              // colours left out because they'd be "avoid notes" in this scale
+        int tenth = -1;               // "10": the chord's 3rd (semitones above root) doubled as the top voice
         bool has (int semis) const noexcept;
     };
 

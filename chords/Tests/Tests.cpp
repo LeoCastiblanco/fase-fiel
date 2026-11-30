@@ -34,6 +34,25 @@ static void theoryTests()
 {
     // C major
     CHECK (notes (Theory::diatonic (0, 0, 0, 0)) == "0 4 7", "I de C mayor = C E G");
+    // 10th: the chord's 3rd again on top (major on C, minor on Am)
+    {
+        auto top10 = [] (int degree, int colours) -> std::pair<int, int>
+        {
+            auto v = Theory::voice (Theory::diatonic (0, 0, degree, colours), 60, 0, {}, false);
+            int top = 0, second = 0;
+            for (int i = 0; i < v.count; ++i) top = juce::jmax (top, v.notes[(size_t) i]);
+            for (int i = 0; i < v.count; ++i) if (v.notes[(size_t) i] < top) second = juce::jmax (second, v.notes[(size_t) i]);
+            return { top, top - second };
+        };
+        auto [cTop, cGap] = top10 (0, Theory::c10);
+        CHECK (cTop % 12 == 4 && cGap > 0, "C + 10: la nota mas aguda es E (3a mayor arriba)");
+        auto [aTop, aGap] = top10 (5, Theory::c10);
+        CHECK (aTop % 12 == 0 && aGap > 0, "Am + 10: la nota mas aguda es C (3a menor arriba)");
+        auto [c7Top, c7Gap] = top10 (0, Theory::c10 | Theory::c7);
+        CHECK (c7Top % 12 == 4, "Cmaj7 + 10: E arriba de todo");
+        CHECK ((Theory::diatonic (0, 0, 0, Theory::c10 | Theory::sus4).dropped & Theory::c10) != 0, "sus4 + 10: sin 10 (no hay 3a)");
+        CHECK (Theory::chordName (Theory::diatonic (0, 0, 0, Theory::c10), 0, 0) == "C", "C + 10 se sigue llamando C");
+    }
     CHECK (Theory::chordName (Theory::diatonic (0, 0, 6, 0), 0, 0) == juce::String::fromUTF8 ("B°"), "vii de C mayor = B°");
     CHECK (Theory::chordName (Theory::diatonic (0, 0, 0, Theory::c7), 0, 0) == "Cmaj7", "C + 7 = Cmaj7");
     CHECK (Theory::chordName (Theory::diatonic (0, 0, 4, Theory::c7), 0, 0) == "G7", "V7 = G7");
