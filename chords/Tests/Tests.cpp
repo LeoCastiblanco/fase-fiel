@@ -1,3 +1,4 @@
+#include <vector>
 #include <functional>
 // Tests for LACH Chords. Run: LACHChordsTests [folder for pictures]
 #include "../Source/PluginProcessor.h"
@@ -294,10 +295,56 @@ static void processorTests (const juce::File& pics)
     }
 }
 
+// Clicks: biggest sample-to-sample jump around a chord change vs. steady playing.
+static void clickTests()
+{
+    const double sr = 48000.0;
+    auto run = [&] (bool bass, int engine, bool steal) -> std::pair<float, float>
+    {
+        Sound::Synth syn;
+        syn.prepare (sr);
+        Sound::Params p;
+        p.engine = engine; p.wave1 = p.wave2 = 3; p.cutoff = 18000.0f; p.reso = 0.0f; p.filterEnv = 0.0f;
+        p.analogDrift = 0.0f; p.vibrato = 0.0f; p.ampA = 0.001f; p.ampR = 0.01f; p.bassType = 0;
+        syn.setParams (p);
+        const int blk = 64, total = (int) sr;
+        std::vector<float> L ((size_t) total, 0.0f), R ((size_t) total, 0.0f), BL ((size_t) total, 0.0f), BR ((size_t) total, 0.0f);
+        const int change = total / 2;
+        if (bass) syn.bassOn (36, 0.9f);
+        else if (steal) for (int n = 40; n < 56; ++n) syn.noteOn (n, 0.9f);
+        else for (int n : { 60, 64, 67 }) syn.noteOn (n, 0.9f);
+        for (int pos = 0; pos < total; pos += blk)
+        {
+            if (pos == change)
+            {
+                if (bass) { syn.bassOff (36); syn.bassOn (41, 0.9f); }
+                else if (steal) syn.noteOn (70, 0.9f);          // all 16 voices busy: steal one
+                else { for (int n : { 60, 64, 67 }) syn.noteOff (n); for (int n : { 60, 65, 69 }) syn.noteOn (n, 0.9f); }
+            }
+            syn.render (L.data() + pos, R.data() + pos, BL.data() + pos, BR.data() + pos, blk);
+        }
+        auto& x = bass ? BL : L;
+        float steady = 0.0f, around = 0.0f, onset = 0.0f;
+        for (int i = 1; i < 2000; ++i) onset = juce::jmax (onset, std::abs (x[(size_t) i] - x[(size_t) i - 1]));
+        for (int i = change - 4000; i < change - 10; ++i) steady = juce::jmax (steady, std::abs (x[(size_t) i] - x[(size_t) i - 1]));
+        for (int i = change - 2; i < change + 2000; ++i) around = juce::jmax (around, std::abs (x[(size_t) i] - x[(size_t) i - 1]));
+        // A change may be as bright as a normal note attack (FM / piano hammer), never sharper.
+        return { juce::jmax (steady, onset * 0.65f), around };
+    };
+    for (int e = 0; e < 3; ++e)
+    {
+        auto [s, a] = run (false, e, false);
+        CHECK (a < s * 2.0f, "sin click al cambiar de acorde con nota en comun, motor " + std::to_string (e) + " (" + std::to_string (a / s) + "x)");
+    }
+    { auto [s, a] = run (false, 0, true); CHECK (a < s * 2.0f, "sin click al robar una voz (" + std::to_string (a / s) + "x)"); }
+    { auto [s, a] = run (true, 0, false); CHECK (a < s * 2.0f, "sin click al cambiar la nota del bajo (" + std::to_string (a / s) + "x)"); }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     theoryTests();
+    clickTests();
     processorTests (argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getParentDirectory() : juce::File());
     std::cout << (failures == 0 ? "\nTODO OK\n" : "\nHAY FALLAS: " + std::to_string (failures) + "\n");
     return failures == 0 ? 0 : 1;

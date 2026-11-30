@@ -58,8 +58,8 @@ void Voice::prepare (double sampleRate)
 
 void Voice::start (int n, float velocity, const Params& p, juce::Random& r)
 {
-    const bool stolen = active;
     note = n;
+    fadeGain = 1.0f; fadeStep = 0.0f;
     vel = velocity;
     active = held = true;
     driftCents = (r.nextFloat() * 2.0f - 1.0f) * 6.0f * p.analogDrift;
@@ -77,12 +77,12 @@ void Voice::start (int n, float velocity, const Params& p, juce::Random& r)
     phLfo = r.nextDouble();
     phDrift = r.nextDouble();
     idxEnv = bellEnv = hammerEnv = 1.0f;
-    if (! stolen) { ic1eq = ic2eq = ic1eqB = ic2eqB = 0.0f; }
+    ic1eq = ic2eq = ic1eqB = ic2eqB = 0.0f;
     coefCounter = 0;
 
-    amp.setParameters ({ p.ampA, p.ampD, p.ampS, p.ampR });
+    amp.setParameters ({ juce::jmax (0.003f, p.ampA), p.ampD, p.ampS, juce::jmax (0.012f, p.ampR) });
     fenv.setParameters ({ p.filA, p.filD, p.filS, p.filR });
-    if (stolen) { amp.reset(); fenv.reset(); }
+    amp.reset(); fenv.reset();
     amp.noteOn();
     fenv.noteOn();
 }
@@ -98,7 +98,8 @@ void Voice::render (float* left, float* right, int num, const Params& p)
 {
     if (! active) return;
 
-    amp.setParameters ({ p.ampA, p.ampD, p.ampS, p.ampR });
+    // Minimum attack/release so a note never starts or stops with a step (click).
+    amp.setParameters ({ juce::jmax (0.003f, p.ampA), p.ampD, p.ampS, juce::jmax (0.012f, p.ampR) });
     fenv.setParameters ({ p.filA, p.filD, p.filS, p.filR });
 
     const double baseHz = 440.0 * std::pow (2.0, (note - 69) / 12.0);
@@ -182,10 +183,11 @@ void Voice::render (float* left, float* right, int num, const Params& p)
 
         const float trem = 1.0f - p.tremolo * (0.5f + 0.5f * lfo);
         const float a = amp.getNextSample();
-        y *= a * velGain * trem * 0.16f;
+        y *= a * velGain * trem * 0.16f * fadeGain;
         left[i]  += y * gl;
         right[i] += y * gr;
 
+        if (fadeStep > 0.0f && (fadeGain -= fadeStep) <= 0.0f) { active = false; fadeStep = 0.0f; fadeGain = 1.0f; break; }
         if (! amp.isActive()) { active = false; break; }
     }
     if (! std::isfinite (ic1eq + ic2eq + ic1eqB + ic2eqB)) { ic1eq = ic2eq = ic1eqB = ic2eqB = 0.0f; active = false; }
@@ -198,8 +200,10 @@ void BassVoice::start (int n, float velocity, int t)
 {
     note = n; vel = velocity; type = t;
     pitchEnv = 1.0f; decayEnv = 1.0f; filtEnv = 1.0f;
-    if (! env.isActive()) ph = 0.0;
+    fadeGain = 1.0f; fadeStep = 0.0f;
+    ph = 0.0; lp = 0.0f;
     env.setParameters ({ 0.004f, 0.1f, 1.0f, type == 1 ? 0.25f : 0.08f });
+    env.reset();
     env.noteOn();
 }
 
@@ -240,8 +244,9 @@ void BassVoice::render (float* left, float* right, int num, const Params& p)
         }
         advance (ph, dt);
         pitchEnv *= pitchCoef; decayEnv *= decayCoef; filtEnv *= filtCoef;
-        const float y = s * env.getNextSample() * gain;
+        const float y = s * env.getNextSample() * gain * fadeGain;
         left[i] += y; right[i] += y;
+        if (fadeStep > 0.0f && (fadeGain -= fadeStep) <= 0.0f) { env.reset(); note = -1; fadeStep = 0.0f; fadeGain = 1.0f; break; }
         if (! env.isActive()) { note = -1; break; }
     }
 }
@@ -250,14 +255,30 @@ void BassVoice::render (float* left, float* right, int num, const Params& p)
 void Synth::prepare (double sampleRate)
 {
     for (auto& v : voices) v.prepare (sampleRate);
+    for (auto& v : ghosts) v.prepare (sampleRate);
     bass.prepare (sampleRate);
+    bassGhost.prepare (sampleRate);
     reset();
 }
 
 void Synth::reset()
 {
     for (auto& v : voices) v.kill();
+    for (auto& v : ghosts) v.kill();
     bass.kill();
+    bassGhost.kill();
+}
+
+void Synth::ghost (const Voice& v)
+{
+    // Hand the sounding voice to a ghost slot that fades it out in ~8 ms,
+    // so the slot can restart from silence without a hard cut.
+    Voice* slot = nullptr;
+    for (auto& gv : ghosts) if (! gv.active) { slot = &gv; break; }
+    if (slot == nullptr)
+        for (auto& gv : ghosts) if (slot == nullptr || gv.fadeGain < slot->fadeGain) slot = &gv;
+    *slot = v;
+    slot->beginFade();
 }
 
 void Synth::noteOn (int n, float velocity)
@@ -271,6 +292,7 @@ void Synth::noteOn (int n, float velocity)
         for (auto& v : voices) if (! v.held && (target == nullptr || v.age < target->age)) target = &v;
         if (target == nullptr) for (auto& v : voices) if (target == nullptr || v.age < target->age) target = &v;
     }
+    if (target->active) ghost (*target);
     target->age = ++counter;
     target->start (n, velocity, params, rnd);
 }
@@ -280,20 +302,26 @@ void Synth::noteOff (int n)
     for (auto& v : voices) if (v.active && v.held && v.note == n) v.release();
 }
 
-void Synth::bassOn (int n, float velocity)  { bass.start (n, velocity, params.bassType); }
+void Synth::bassOn (int n, float velocity)
+{
+    if (bass.isActive()) { bassGhost = bass; bassGhost.beginFade(); }
+    bass.start (n, velocity, params.bassType);
+}
 void Synth::bassOff (int n)                 { bass.release (n); }
 
 void Synth::allNotesOff()
 {
     for (auto& v : voices) if (v.active) v.release();
-    bass.release (-999);
+    if (bass.isActive()) { bassGhost = bass; bassGhost.beginFade(); }
     bass.kill();
 }
 
 void Synth::render (float* sl, float* sr_, float* bl, float* br, int num)
 {
     for (auto& v : voices) v.render (sl, sr_, num, params);
+    for (auto& v : ghosts) v.render (sl, sr_, num, params);
     bass.render (bl, br, num, params);
+    bassGhost.render (bl, br, num, params);
 }
 
 //==============================================================================

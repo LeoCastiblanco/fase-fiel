@@ -53,9 +53,13 @@ namespace Sound
         void start (int note, float velocity, const Params&, juce::Random&);
         void release();
         void kill() { active = false; }
+        /** Quick (~8 ms) fade to silence, used when this voice is stolen or retriggered. */
+        void beginFade() { fadeStep = (float) (1.0 / (0.008 * sr)); held = false; }
+        bool isFading() const { return fadeStep > 0.0f; }
         void render (float* left, float* right, int numSamples, const Params&);
 
         bool active = false, held = false;
+        float fadeGain = 1.0f, fadeStep = 0.0f;
         int note = -1;
         juce::uint32 age = 0;
 
@@ -77,8 +81,11 @@ namespace Sound
         void prepare (double sampleRate);
         void start (int note, float velocity, int type);
         void release (int note);
-        void kill() { env.reset(); note = -1; }
+        void kill() { env.reset(); note = -1; fadeStep = 0.0f; fadeGain = 1.0f; }
+        void beginFade() { fadeStep = (float) (1.0 / (0.008 * sr)); }
+        bool isActive() const { return env.isActive(); }
         void render (float* left, float* right, int numSamples, const Params&);
+        float fadeGain = 1.0f, fadeStep = 0.0f;
 
     private:
         double sr = 44100.0, ph = 0;
@@ -107,7 +114,9 @@ namespace Sound
     private:
         Params params;
         std::array<Voice, numVoices> voices;
-        BassVoice bass;
+        std::array<Voice, numVoices> ghosts;   // stolen voices fading out (no clicks)
+        BassVoice bass, bassGhost;
+        void ghost (const Voice&);
         juce::uint32 counter = 0;
         juce::Random rnd;
     };
