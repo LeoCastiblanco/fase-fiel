@@ -267,6 +267,30 @@ static void processorTests (const juce::File& pics)
         setP ("rhyOn", 0.0f); setP ("bassMode", 1.0f);
     }
 
+    // DESHACER / REHACER
+    {
+        auto real = [&] (const char* id) { return proc.apvts.getRawParameterValue (id)->load(); };
+        auto setP = [&] (const char* id, float v) { auto* p = proc.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+        proc.apvts.copyState(); proc.undoManager.clearUndoHistory();
+        const float cut0 = real ("cutoff");
+        proc.beginUndoStep(); setP ("cutoff", 900.0f); proc.apvts.copyState();
+        proc.beginUndoStep(); setP ("key", 5.0f); proc.apvts.copyState();
+        proc.beginUndoStep();
+        CHECK (proc.undoManager.canUndo(), "deshacer disponible tras un cambio");
+        proc.undoManager.undo();
+        CHECK ((int) real ("key") != 5 && std::abs (real ("cutoff") - 900.0f) < 1.0f, "deshacer revierte solo el ultimo cambio (tonalidad)");
+        proc.undoManager.undo();
+        CHECK (std::abs (real ("cutoff") - cut0) < 1.0f, "deshacer otra vez revierte el filtro");
+        proc.undoManager.redo();
+        CHECK (std::abs (real ("cutoff") - 900.0f) < 1.0f, "rehacer vuelve a aplicar el filtro");
+        const auto name0 = proc.getPresetName();
+        proc.loadPreset (5); proc.apvts.copyState(); proc.beginUndoStep();
+        CHECK (proc.getPresetName() != name0, "cargar otro preset");
+        proc.undoManager.undo();
+        CHECK (proc.getPresetName() == name0 && std::abs (real ("cutoff") - 900.0f) < 1.0f, "deshacer el cambio de preset vuelve al sonido anterior");
+        proc.undoManager.clearUndoHistory();
+    }
+
     // Hits genre: borrowed V (major) in the Andalusian cadence
     {
         const auto hits = Theory::progressionsForGenre (6);

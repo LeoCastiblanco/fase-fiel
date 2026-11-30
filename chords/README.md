@@ -22,6 +22,7 @@ Instrumento (VST3 y AU) que **toca acordes completos con una sola tecla**, siemp
 | **TONALIDAD** | Nota y escala. Frigia y Menor armónica suenan muy bien en reggaetón y trap. |
 | **ESTILO / PROGRESIÓN** | Progresiones típicas de cada género. Al elegir una, la escala cambia sola a la que corresponde. |
 | **TOCAR CON EL DAW** | Toca la progresión sola cuando le das play, 1 acorde por compás (o 2 tiempos / 2 compases). |
+| **DESHACER / REHACER** | Las flechas arriba, al lado de SONIDO: deshacen o rehacen el último cambio (perillas, acordes, presets). |
 | **COLOR** | Añade 7, 9, 11, 6, add9, **10** (la 3ª del acorde, mayor o menor, repetida arriba como nota más aguda), o cambia la 3ª por sus2/sus4. Un click deja solo ese color; **Shift + click** combina varios (por ejemplo sus4 + 9). **TIPO** fuerza Mayor, Menor, Disminuido o Aumentado. Las tensiones salen de la escala (por ejemplo F con 11 en C mayor da Fmaj7(#11)); si una tensión sería "nota de evitar" se omite y el pad dice "sin 11". En los dominantes se permiten b9 y b13 (E7(b9) en La menor armónica). |
 | **REGISTRO** | Qué tan agudos o graves suenan los acordes. |
 | **RASGUEO** | Separa las notas como una guitarra. |

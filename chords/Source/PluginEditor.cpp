@@ -776,6 +776,25 @@ void SoundPage::resized()
 }
 
 //==============================================================================
+void ArrowButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    juce::TextButton::paintButton (g, over, down);
+    const bool redo = ! this->redo;   // the arc below is drawn mirrored
+    auto r = getLocalBounds().toFloat().reduced (7.0f);
+    const float cx = r.getCentreX(), cy = r.getCentreY() + 1.5f, rad = r.getWidth() * 0.42f;
+    juce::Path arc;
+    // Curved arrow: an arc opening upwards, with the head on the left (undo) or right (redo).
+    arc.addCentredArc (cx, cy, rad, rad, 0.0f, redo ? -2.2f : 2.2f, redo ? 0.9f : -0.9f, true);
+    const auto col = isEnabled() ? (over ? amberHi : amber) : textDim.withAlpha (0.4f);
+    g.setColour (col);
+    g.strokePath (arc, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    const auto tip = arc.getPointAlongPath (0.0f);
+    const float dir = redo ? 1.0f : -1.0f;
+    juce::Path head;
+    head.addTriangle (tip.x - dir * 4.5f, tip.y - 1.0f, tip.x + dir * 2.5f, tip.y - 4.5f, tip.x + dir * 1.5f, tip.y + 3.5f);
+    g.fillPath (head);
+}
+
 MainPanel::MainPanel (ChordsProcessor& p) : proc (p), meter (p), chordsPage (p), soundPage (p)
 {
     logo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
@@ -798,7 +817,11 @@ MainPanel::MainPanel (ChordsProcessor& p) : proc (p), meter (p), chordsPage (p),
     nextPreset.onClick = [this] { const int n = proc.presetNames().size(); proc.loadPreset ((proc.getPresetIndex() + 1) % n); };
     savePresetButton.setTooltip (u8 ("Guarda el sonido actual con tu propio nombre (en Música/LACH Chords/Presets)."));
     savePresetButton.onClick = [this] { savePreset(); };
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBox, &prevPreset, &nextPreset, &savePresetButton, &meter })
+    undoButton.setTooltip (u8 ("Deshacer el último cambio."));
+    redoButton.setTooltip (u8 ("Rehacer lo que deshiciste."));
+    undoButton.onClick = [this] { proc.apvts.copyState(); proc.undoManager.undo(); proc.undoManager.beginNewTransaction(); };
+    redoButton.onClick = [this] { proc.undoManager.redo(); proc.undoManager.beginNewTransaction(); };
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBox, &prevPreset, &nextPreset, &savePresetButton, &undoButton, &redoButton, &meter })
         addAndMakeVisible (c);
     addAndMakeVisible (chordsPage);
     addChildComponent (soundPage);
@@ -857,6 +880,8 @@ void MainPanel::savePreset()
 void MainPanel::timerCallback()
 {
     meter.refresh();
+    undoButton.setEnabled (proc.undoManager.canUndo());
+    redoButton.setEnabled (proc.undoManager.canRedo());
     if (chordsPage.isVisible()) chordsPage.refresh();
     soundPage.refresh();
     if (proc.getPresetName() != shownPreset)
@@ -887,10 +912,12 @@ void MainPanel::resized()
 {
     tabChords.setBounds (300, 22, 84, 28);
     tabSound.setBounds (388, 22, 84, 28);
-    prevPreset.setBounds (488, 22, 24, 28);
-    presetBox.setBounds (514, 22, 160, 28);
-    nextPreset.setBounds (676, 22, 24, 28);
-    savePresetButton.setBounds (706, 22, 74, 28);
+    undoButton.setBounds (480, 22, 28, 28);
+    redoButton.setBounds (510, 22, 28, 28);
+    prevPreset.setBounds (546, 22, 22, 28);
+    presetBox.setBounds (570, 22, 132, 28);
+    nextPreset.setBounds (704, 22, 22, 28);
+    savePresetButton.setBounds (730, 22, 60, 28);
     meter.setBounds (796, 16, 180, 42);
     chordsPage.setBounds (0, 66, getWidth(), getHeight() - 66);
     soundPage.setBounds (0, 66, getWidth(), getHeight() - 66);

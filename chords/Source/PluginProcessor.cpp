@@ -108,7 +108,7 @@ APVTS::ParameterLayout ChordsProcessor::createLayout()
 
 ChordsProcessor::ChordsProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "LACHChords", createLayout())
+      apvts (*this, &undoManager, "LACHChords", createLayout())
 {
     apvts.state.setProperty ("presetName", Presets::factory().front().name, nullptr);
     applyValues (Presets::factory().front().values);
@@ -172,6 +172,7 @@ void ChordsProcessor::selectProgression (int genre, int position)
 {
     const auto list = Theory::progressionsForGenre (genre);
     if (list.empty()) return;
+    beginUndoStep();
     position = ((position % (int) list.size()) + (int) list.size()) % (int) list.size();
     auto set = [this] (const char* id, float realValue)
     {
@@ -747,10 +748,12 @@ void ChordsProcessor::loadPreset (int index)
 {
     const auto& fac = Presets::factory();
     if (index < 0) return;
+    apvts.copyState();     // flush pending changes into the previous undo step first
+    beginUndoStep();
     if (index < (int) fac.size())
     {
         applyValues (fac[(size_t) index].values);
-        apvts.state.setProperty ("presetName", fac[(size_t) index].name, nullptr);
+        apvts.state.setProperty ("presetName", fac[(size_t) index].name, &undoManager);
         return;
     }
     const auto files = userPresetFiles();
@@ -762,7 +765,7 @@ void ChordsProcessor::loadPreset (int index)
         for (auto* e : xml->getChildWithTagNameIterator ("P"))
             values.push_back ({ e->getStringAttribute ("id"), (float) e->getDoubleAttribute ("v") });
         applyValues (values);
-        apvts.state.setProperty ("presetName", files[u].getFileNameWithoutExtension(), nullptr);
+        apvts.state.setProperty ("presetName", files[u].getFileNameWithoutExtension(), &undoManager);
     }
 }
 

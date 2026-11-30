@@ -39,7 +39,10 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
+    juce::UndoManager undoManager;            // DESHACER / REHACER (declared before apvts)
     juce::AudioProcessorValueTreeState apvts;
+    /** Starts a new undo step for a change made from code (preset, progression...). */
+    void beginUndoStep() { undoManager.beginNewTransaction(); }
 
     //==========================================================================
     // From the interface (thread safe): press / release a pad, a piano key or a progression card.

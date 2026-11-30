@@ -174,6 +174,16 @@ private:
 
 //==============================================================================
 /** Everything at the base size; the editor scales it as a whole. */
+/** Small header button with a curved arrow (undo or redo). */
+class ArrowButton : public juce::TextButton
+{
+public:
+    explicit ArrowButton (bool isRedo) : redo (isRedo) {}
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+private:
+    bool redo;
+};
+
 class MainPanel : public juce::Component, private juce::Timer
 {
 public:
@@ -192,6 +202,7 @@ private:
     juce::Image logo;
     juce::TextButton tabChords { "ACORDES" }, tabSound { "SONIDO" };
     juce::TextButton prevPreset { "<" }, nextPreset { ">" }, savePresetButton { "GUARDAR" };
+    ArrowButton undoButton { false }, redoButton { true };
     juce::ComboBox presetBox;
     OutputMeter meter;
     ChordsPage chordsPage;
