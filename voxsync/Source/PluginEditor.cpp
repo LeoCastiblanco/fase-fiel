@@ -77,6 +77,29 @@ void LabelledKnob::paint (juce::Graphics& g)
     g.drawText (title, getLocalBounds().removeFromTop (18), juce::Justification::centred, false);
 }
 
+namespace
+{
+    /** "COMPÁS 12 · 3": where Ableton is now. */
+    void drawBarCounter (juce::Graphics& g, VoxSyncProcessor& proc, juce::Rectangle<float> r)
+    {
+        const auto mus = proc.getMusical();
+        const double barQ = mus.num * 4.0 / mus.den, beatQ = 4.0 / mus.den;
+        const int bar = (int) std::floor (mus.ppq / barQ + 1.0e-9);
+        const int beat = (int) std::floor ((mus.ppq - bar * barQ) / beatQ + 1.0e-9) + 1;
+        g.setColour (juce::Colour (0xff030a18).withAlpha (0.9f));
+        g.fillPath (chamfered (r, 5.0f));
+        g.setColour (proc.isHostPlaying() ? cyan : line.brighter (0.3f));
+        g.strokePath (chamfered (r, 5.0f), juce::PathStrokeType (1.0f));
+        g.setColour (textDim);
+        g.setFont (wide (8.5f, 0.25f));
+        g.drawText (juce::String::fromUTF8 ("COMPÁS"), r.withTrimmedLeft (8.0f), juce::Justification::centredLeft, false);
+        g.setColour (proc.isHostPlaying() ? ice : text);
+        g.setFont (mono (13.0f));
+        g.drawText (juce::String (bar + 1) + juce::String::fromUTF8 (" · ") + juce::String (beat), r.withTrimmedRight (8.0f),
+                    juce::Justification::centredRight, false);
+    }
+}
+
 //==============================================================================
 void VoxScreen::update()
 {
@@ -292,6 +315,7 @@ void VoxScreen::paint (juce::Graphics& g)
         g.setFont (wide (10.0f, 0.2f));
         g.drawText (juce::String::fromUTF8 ("GUÍA GRABADA  ") + timeString (proc.getGuideRecordedSeconds()),
                     topLane.withHeight (16.0f).translated (6.0f, 2.0f), juce::Justification::centredLeft, false);
+        drawBarCounter (g, proc, { bounds.getRight() - 356.0f, bounds.getY() + 12.0f, 140.0f, 20.0f });
         return;
     }
 
@@ -335,6 +359,7 @@ void VoxScreen::paint (juce::Graphics& g)
             g.drawText ("ESPERANDO PLAY", bounds.withTrimmedTop (bounds.getHeight() - 40.0f),
                         juce::Justification::centred, false);
         }
+        drawBarCounter (g, proc, { bounds.getRight() - 356.0f, bounds.getY() + 12.0f, 140.0f, 20.0f });
         return;
     }
 
@@ -446,23 +471,62 @@ void VoxScreen::paint (juce::Graphics& g)
     drawFilled (ol, bottomLane, dubColour, 0.6f);
     drawLine (gl, bottomLane, guideColour.withAlpha (0.8f), 1.0f, false);
 
-    // Time ruler for the visible part.
-    const double seconds = (double) len / sr;
-    const double visStart = viewStart * seconds, visLen = viewLen * seconds;
-    const double steps[] = { 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0 };
-    double step = 60.0;
-    for (double st : steps) if (visLen / st <= 9.0) { step = st; break; }
-    g.setFont (mono (10.0f));
-    for (double sec = std::ceil (visStart / step) * step; sec <= visStart + visLen - step * 0.3; sec += step)
+    // Ableton's bars along the bottom (like LACH Drums): a number on every bar line,
+    // bar.beat when zoomed in, and the bar at the left edge always visible.
     {
-        const float x = ruler.getX() + (float) ((sec - visStart) / visLen) * width;
-        g.setColour (cyan.withAlpha (0.35f));
-        g.drawVerticalLine ((int) x, ruler.getY(), ruler.getY() + 5.0f);
-        g.setColour (textDim);
-        const juce::String label = step < 1.0 ? timeString (sec) + "." + juce::String ((int) std::lround (std::fmod (sec, 1.0) * 100.0)).paddedLeft ('0', 2)
-                                              : timeString (sec);
-        g.drawText (label, juce::Rectangle<float> (x + 3.0f, ruler.getY(), 64.0f, ruler.getHeight()),
-                    juce::Justification::centredLeft, false);
+        const auto mus = proc.getMusical();
+        const double qPerSample = mus.bpm / 60.0 / sr;
+        const double barQ = mus.num * 4.0 / mus.den, beatQ = 4.0 / mus.den;
+        const double pos0 = (double) proc.getPlayPosition();
+        const double originS = (double) proc.getCaptureOrigin();
+        const double visStartS = originS + viewStart * (double) len, visLenS = viewLen * (double) len;
+        const double q0 = mus.ppq + (visStartS - pos0) * qPerSample;
+        const double q1 = q0 + visLenS * qPerSample;
+        const double visBars = (q1 - q0) / barQ;
+        auto xAtQ = [&] (double q) { return ruler.getX() + (float) ((q - q0) / (q1 - q0)) * width; };
+        int barStep = 1;
+        for (int st : { 1, 2, 4, 8, 16, 32, 64, 128 }) { barStep = st; if (visBars / st <= 12.0) break; }
+        const bool showBeats = visBars <= 4.0;
+        const float top = topLane.getY(), bottom = bottomLane.getBottom();
+        auto chip = juce::Rectangle<float> (ruler.getX() - 2.0f, ruler.getY(), 34.0f, ruler.getHeight());
+        g.setFont (mono (10.0f));
+        if (showBeats)
+            for (double q = std::ceil (q0 / beatQ - 1.0e-9) * beatQ; q <= q1; q += beatQ)
+            {
+                const int bar = (int) std::floor (q / barQ + 1.0e-9);
+                const int beat = (int) std::lround ((q - bar * barQ) / beatQ) + 1;
+                if (beat == 1) continue;
+                const float x = xAtQ (q);
+                g.setColour (cyan.withAlpha (0.05f));
+                g.drawVerticalLine ((int) x, top, bottom);
+                g.setColour (cyan.withAlpha (0.25f));
+                g.drawVerticalLine ((int) x, ruler.getY(), ruler.getY() + 3.0f);
+                g.setColour (textDim.withAlpha (0.6f));
+                if (x > chip.getRight() + 2.0f)
+                    g.drawText (juce::String (bar + 1) + "." + juce::String (beat),
+                            juce::Rectangle<float> (x + 3.0f, ruler.getY(), 48.0f, ruler.getHeight()), juce::Justification::centredLeft, false);
+            }
+        for (int bar = (int) std::ceil (q0 / barQ - 1.0e-9); bar * barQ <= q1; ++bar)
+        {
+            if (((bar % barStep) + barStep) % barStep != 0) continue;
+            const float x = xAtQ (bar * barQ);
+            g.setColour (cyan.withAlpha (0.13f));
+            g.drawVerticalLine ((int) x, top, bottom);
+            g.setColour (cyan.withAlpha (0.5f));
+            g.drawVerticalLine ((int) x, ruler.getY(), ruler.getY() + 6.0f);
+            g.setColour (text);
+            if (x > chip.getRight() + 2.0f)
+                g.drawText (juce::String (bar + 1), juce::Rectangle<float> (x + 3.0f, ruler.getY(), 48.0f, ruler.getHeight()),
+                            juce::Justification::centredLeft, false);
+        }
+        // The bar at the left edge, always shown.
+        const int leftBar = (int) std::floor (q0 / barQ) + 1;
+        g.setColour (juce::Colour (0xff030a18));
+        g.fillRect (chip);
+        g.setColour (cyan.withAlpha (0.6f));
+        g.drawRect (chip, 1.0f);
+        g.setColour (cyan);
+        g.drawText (juce::String (leftBar), chip, juce::Justification::centred, false);
     }
 
     // Song position: a bright scan line.
@@ -538,6 +602,7 @@ void VoxScreen::paint (juce::Graphics& g)
         drawBtn (zoomOutArea, juce::String::fromUTF8 ("−"));
         drawBtn (zoomInArea, "+");
         drawBtn (zoomAllArea, "TODO");
+        drawBarCounter (g, proc, { zoomOutArea.getX() - 206.0f, zoomOutArea.getY(), 140.0f, 20.0f });
         if (viewLen < 0.999)
         {
             g.setColour (textDim);

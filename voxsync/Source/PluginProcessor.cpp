@@ -239,6 +239,14 @@ void VoxSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 pos = *t;
             else if (auto ppq = info->getPpqPosition(); ppq && info->getBpm())
                 pos = (juce::int64) std::llround (*ppq * 60.0 / *info->getBpm() * currentRate);
+            if (auto bpm = info->getBpm(); bpm && *bpm > 1.0) hostBpm = *bpm;
+            if (auto sig = info->getTimeSignature(); sig && sig->numerator > 0 && sig->denominator > 0)
+            {
+                sigNum = sig->numerator;
+                sigDen = sig->denominator;
+            }
+            if (auto ppq = info->getPpqPosition()) { hostPpq = *ppq; musicalKnown = true; }
+            else hostPpq = (double) pos / currentRate * hostBpm.load() / 60.0;
         }
     }
     freeRunningPos = pos + n;

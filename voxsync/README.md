@@ -60,6 +60,8 @@ CAPTURAR sigue funcionando igual. Si mueves el clip en la canción, vuelve a arr
 
 **Medidor de salida** (arriba a la derecha): verde normal, amarillo cuando va caliente y rojo cerca de 0 dB. La luz **CLIP** se prende 2 segundos si la salida se pasa de 0 dB (clic para apagarla).
 
+**Compases:** abajo de la pantalla se ven los compases de Ableton (con zoom, compás.tiempo); a la izquierda siempre está el número del compás que estás viendo, y arriba el contador **COMPÁS 12 · 3** muestra dónde va Ableton.
+
 **Deshacer / rehacer** (flechas arriba, junto al nombre, o Cmd+Z / Cmd+Shift+Z): vuelve atrás los cambios de FUERZA, FLEXIBILIDAD, VOLUMEN, ESCUCHAR ALINEADA, el rol y también BORRAR (la voz alineada vuelve).
 
 **Tamaño de la ventana:** arrastra la esquina de abajo a la derecha para hacerla más grande o más pequeña (de 50 % a 200 %). Mantiene la forma, no gasta CPU extra y cada copia del plugin recuerda su tamaño.

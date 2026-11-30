@@ -82,6 +82,16 @@ public:
     juce::int64 getPlayPosition() const noexcept { return lastTimelinePos.load(); }
     bool isHostPlaying() const noexcept { return hostPlaying.load(); }
 
+    /** Ableton's bars: tempo, time signature and the beat position (in quarter notes) at
+        getPlayPosition(). Used to draw bar numbers and the "COMPÁS 12 · 3" counter. */
+    struct Musical { double bpm = 120.0, ppq = 0.0; int num = 4, den = 4; bool known = false; };
+    Musical getMusical() const noexcept
+    {
+        Musical m;
+        m.bpm = hostBpm.load(); m.ppq = hostPpq.load(); m.num = sigNum.load(); m.den = sigDen.load(); m.known = musicalKnown.load();
+        return m;
+    }
+
     /** Level meters for the two inputs (0..1, decays). Shows whether the guide arrives. */
     float getGuideLevel() const noexcept { return guideMeter.load(); }
     float getDubLevel() const noexcept { return dubMeter.load(); }
@@ -152,7 +162,9 @@ private:
     std::vector<float> guideCap, dubCap, guidePeaks, dubPeaks;
     std::atomic<juce::int64> captureLength { 0 }, captureOrigin { 0 }, lastTimelinePos { 0 };
     std::atomic<Stage> stage { Stage::empty };
-    std::atomic<bool> hostPlaying { false }, missingGuide { false };
+    std::atomic<bool> hostPlaying { false }, missingGuide { false }, musicalKnown { false };
+    std::atomic<double> hostBpm { 120.0 }, hostPpq { 0.0 };
+    std::atomic<int> sigNum { 4 }, sigDen { 4 };
     std::atomic<float> guideMeter { 0.0f }, dubMeter { 0.0f };
     std::atomic<float> outMeter[2] { 0.0f, 0.0f };
     std::atomic<bool> outClipped { false };
