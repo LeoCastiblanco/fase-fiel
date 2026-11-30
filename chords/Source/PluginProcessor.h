@@ -123,6 +123,8 @@ private:
     void fireArpOffs (juce::int64 upTo, juce::int64 blockStart, juce::MidiBuffer& out);
     bool arpHasNotes() const;
     double arpStepSamples (double bpm) const;
+    double stepBeats() const;
+    bool arpOrRhythm() const;
     std::array<ArpOff, 128> arpOffs;
     int numArpOffs = 0, arpIndex = 0, arpParity = 0;
     juce::int64 arpNextTime = -1;      // free-running clock (DAW stopped)

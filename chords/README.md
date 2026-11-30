@@ -30,6 +30,7 @@ Instrumento (VST3 y AU) que **toca acordes completos con una sola tecla**, siemp
 | **CONDUCCIÓN** | Cada acorde elige la inversión más cercana al anterior, como un pianista. |
 | **BAJO** | Apagado, Raíz, Raíz + octava o Raíz + quinta, en tres octavas. |
 | **ARPEGIADOR** | Toca el acorde nota por nota, a tempo con el DAW. Modo (arriba, abajo, arriba y abajo, al azar, acorde rítmico), velocidad (1/4 a 1/32, con tresillos), octavas, duración de cada nota y swing. |
+| **RITMO** | Repite el acorde entero a tempo en la figura que elijas: redonda, blanca, negra, corchea, tresillo de corchea o semicorchea. Usa la duración y el swing del arpegiador. Si está prendido, manda sobre el arpegiador. |
 | **TECLADO MIDI** | "Teclas blancas = grados" o "Nota real": cada nota toca el acorde de la tonalidad más cercano. |
 
 ## Página SONIDO

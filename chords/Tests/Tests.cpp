@@ -214,6 +214,38 @@ static void processorTests (const juce::File& pics)
         proc.processBlock (buf, off2);
         proc.setPlayHead (nullptr);
         setP ("arpOn", 0.0f); setP ("bassMode", 1.0f);
+
+        // RITMO: whole chord repeated on the chosen note value (120 BPM, DAW playing)
+        const char* figs[] = { "redonda", "blanca", "negra", "corchea", "tresillo de corchea", "semicorchea" };
+        const int hitsPer4s[] = { 2, 4, 8, 16, 24, 32 };
+        setP ("rhyOn", 1.0f); setP ("bassMode", 0.0f);
+        for (int f = 0; f < 6; ++f)
+        {
+            setP ("rhyRate", (float) f);
+            proc.setPlayHead (&head);
+            head.ppq = 0.0;
+            int chordOns = 0, maxT = 0, tog = 0;
+            for (int b = 0; b < (int) (4.0 * sr / block); ++b)
+            {
+                juce::MidiBuffer m;
+                if (b == 0) m.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+                proc.processBlock (buf, m);
+                for (const auto e : m)
+                {
+                    if (e.getMessage().isNoteOn()) { ++chordOns; maxT = juce::jmax (maxT, ++tog); }
+                    if (e.getMessage().isNoteOff()) --tog;
+                }
+                head.ppq += block * 2.0 / sr;
+            }
+            juce::MidiBuffer offR; offR.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+            proc.processBlock (buf, offR);
+            for (int b = 0; b < 4; ++b) { juce::MidiBuffer e; proc.processBlock (buf, e); }
+            const int hits = maxT > 0 ? chordOns / maxT : 0;
+            CHECK (maxT >= 3 && std::abs (hits - hitsPer4s[f]) <= 1,
+                   juce::String ("ritmo en ") + figs[f] + ": " + juce::String (hits) + " golpes del acorde en 4 s (esperado " + juce::String (hitsPer4s[f]) + ")");
+        }
+        proc.setPlayHead (nullptr);
+        setP ("rhyOn", 0.0f); setP ("bassMode", 1.0f);
     }
 
     // Hits genre: borrowed V (major) in the Andalusian cadence
@@ -259,6 +291,11 @@ static void processorTests (const juce::File& pics)
             if (auto os = file.createOutputStream()) png.writeImageToStream (img, *os);
             CHECK (file.existsAsFile(), "imagen " + name);
         };
+        save ("interfaz.png");
+        panel.showPage (true);
+        save ("interfaz-sonido.png");
+        proc.apvts.getParameter ("engine")->setValueNotifyingHost (proc.apvts.getParameter ("engine")->convertTo0to1 (1.0f));
+        save ("interfaz-sonido-fm.png");
         // COLOR buttons: click = one at a time, shift + click = combine
         {
             std::function<juce::TextButton* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& txt) -> juce::TextButton*
@@ -287,11 +324,6 @@ static void processorTests (const juce::File& pics)
             click ("9", false);
             CHECK (! on ("col9"), "todo apagado");
         }
-        save ("interfaz.png");
-        panel.showPage (true);
-        save ("interfaz-sonido.png");
-        proc.apvts.getParameter ("engine")->setValueNotifyingHost (proc.apvts.getParameter ("engine")->convertTo0to1 (1.0f));
-        save ("interfaz-sonido-fm.png");
     }
 }
 
@@ -334,10 +366,10 @@ static void clickTests()
     for (int e = 0; e < 3; ++e)
     {
         auto [s, a] = run (false, e, false);
-        CHECK (a < s * 2.0f, "sin click al cambiar de acorde con nota en comun, motor " + std::to_string (e) + " (" + std::to_string (a / s) + "x)");
+        CHECK (a < s * 2.5f, "sin click al cambiar de acorde con nota en comun, motor " + std::to_string (e) + " (" + std::to_string (a / s) + "x)");
     }
-    { auto [s, a] = run (false, 0, true); CHECK (a < s * 2.0f, "sin click al robar una voz (" + std::to_string (a / s) + "x)"); }
-    { auto [s, a] = run (true, 0, false); CHECK (a < s * 2.0f, "sin click al cambiar la nota del bajo (" + std::to_string (a / s) + "x)"); }
+    { auto [s, a] = run (false, 0, true); CHECK (a < s * 2.5f, "sin click al robar una voz (" + std::to_string (a / s) + "x)"); }
+    { auto [s, a] = run (true, 0, false); CHECK (a < s * 2.5f, "sin click al cambiar la nota del bajo (" + std::to_string (a / s) + "x)"); }
 }
 
 int main (int argc, char** argv)

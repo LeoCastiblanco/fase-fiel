@@ -50,6 +50,8 @@ APVTS::ParameterLayout ChordsProcessor::createLayout()
     choice ("arpMode", "Modo arpegio", { "Arriba", "Abajo", "Arriba y abajo", "Abajo y arriba", "Al azar", u ("Acorde rítmico") }, 0);
     choice ("arpRate", "Velocidad arpegio", { "1/4", "1/8", "1/8 tresillo", "1/16", "1/16 tresillo", "1/32" }, 3);
     choice ("arpOct", "Octavas arpegio", { "1 oct", "2 oct", "3 oct" }, 0);
+    boolean ("rhyOn", "Ritmo", false);
+    choice ("rhyRate", "Figura ritmo", { "Redonda", "Blanca", "Negra", "Corchea", "Corchea tresillo", "Semicorchea" }, 2);
     lin ("arpGate", u ("Duración nota"), 0.05f, 1.0f, 0.6f);
     lin ("arpSwing", "Swing", 0.0f, 1.0f, 0.0f);
 
@@ -261,7 +263,7 @@ void ChordsProcessor::triggerOn (int sourceId, const Theory::Chord& chord, float
     for (int i = 0; i < (int) triggers.size(); ++i) if (! triggers[(size_t) i].active) { slot = i; break; }
     if (slot < 0) { triggerOff (triggers[0].source, offset, out); slot = 0; }
 
-    const bool arp = raw (apvts, "arpOn") > 0.5f;
+    const bool arp = arpOrRhythm();
     const bool arpWasEmpty = ! arpHasNotes();
     auto& t = triggers[(size_t) slot];
     t.active = true;
@@ -366,10 +368,26 @@ bool ChordsProcessor::arpHasNotes() const
     return false;
 }
 
+bool ChordsProcessor::arpOrRhythm() const
+{
+    return raw (apvts, "arpOn") > 0.5f || raw (apvts, "rhyOn") > 0.5f;
+}
+
+double ChordsProcessor::stepBeats() const
+{
+    // RITMO (whole chord repeated on a note value) wins over the arpeggiator's rate.
+    if (raw (apvts, "rhyOn") > 0.5f)
+    {
+        static const double rhy[] = { 4.0, 2.0, 1.0, 0.5, 1.0 / 3.0, 0.25 };
+        return rhy[juce::jlimit (0, 5, rawi (apvts, "rhyRate"))];
+    }
+    static const double beats[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
+    return beats[juce::jlimit (0, 5, rawi (apvts, "arpRate"))];
+}
+
 double ChordsProcessor::arpStepSamples (double bpm) const
 {
-    static const double beats[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
-    return beats[juce::jlimit (0, 5, rawi (apvts, "arpRate"))] * 60.0 / juce::jmax (30.0, bpm) * sr;
+    return stepBeats() * 60.0 / juce::jmax (30.0, bpm) * sr;
 }
 
 void ChordsProcessor::arpStep (int offset, double stepSamples, juce::MidiBuffer& out)
@@ -393,8 +411,9 @@ void ChordsProcessor::arpStep (int offset, double stepSamples, juce::MidiBuffer&
     if (nb == 0) return;
     std::sort (base.begin(), base.begin() + nb);
 
-    const int mode = rawi (apvts, "arpMode");
-    const int octaves = rawi (apvts, "arpOct") + 1;
+    const bool rhythm = raw (apvts, "rhyOn") > 0.5f;
+    const int mode = rhythm ? 5 : rawi (apvts, "arpMode");
+    const int octaves = rhythm ? 1 : rawi (apvts, "arpOct") + 1;
     const float human = raw (apvts, "humanize");
     const juce::int64 offTime = clock + offset + (juce::int64) juce::jmax (8.0, raw (apvts, "arpGate") * stepSamples * 0.98);
 
@@ -523,11 +542,10 @@ void ChordsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     currentBpm = bpm;
     const double arpStepLen = arpStepSamples (bpm);
     const float swing = raw (apvts, "arpSwing") * 0.33f;
-    if (playing && (raw (apvts, "arpOn") > 0.5f || arpHasNotes()))
+    if (playing && (arpOrRhythm() || arpHasNotes()))
     {
         // Arpeggiator steps locked to the song grid (with swing on the off-beats).
-        static const double beatsTab[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
-        const double stepBeats = beatsTab[juce::jlimit (0, 5, rawi (apvts, "arpRate"))];
+        const double stepBeats = this->stepBeats();
         const double ppqPerSample = bpm / 60.0 / sr;
         const double sw = swing * stepBeats;
         auto k = (juce::int64) std::floor ((ppq - sw) / stepBeats);

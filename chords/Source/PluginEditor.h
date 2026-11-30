@@ -145,6 +145,9 @@ private:
     std::unique_ptr<ButtonAttachment> arpAtt;
     Choice arpMode, arpRate, arpOct;
     Knob arpGate, arpSwing;
+    juce::ToggleButton rhyOn { "ACTIVAR" };
+    std::unique_ptr<ButtonAttachment> rhyAtt;
+    Choice rhyRate;
     int shownGenre = -1, shownProg = -1;
 };
 

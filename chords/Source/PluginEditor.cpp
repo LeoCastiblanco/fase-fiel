@@ -476,7 +476,8 @@ ChordsPage::ChordsPage (ChordsProcessor& p)
       arpRate (s, "arpRate", "Velocidad", u8 ("Cada cuánto suena una nota, siguiendo el tempo del DAW.")),
       arpOct (s, "arpOct", "Octavas", u8 ("Cuántas octavas recorre el arpegio.")),
       arpGate (s, "arpGate", u8 ("Duración"), u8 ("Notas cortas (staccato) o largas (ligadas).")),
-      arpSwing (s, "arpSwing", "Swing", u8 ("Retrasa las notas de contratiempo para darle groove."))
+      arpSwing (s, "arpSwing", "Swing", u8 ("Retrasa las notas de contratiempo para darle groove.")),
+      rhyRate (s, "rhyRate", "Figura", u8 ("Cada cuánto se repite el acorde entero: redonda, blanca, negra, corchea, tresillo de corchea o semicorchea. Sigue el tempo del DAW."))
 {
     for (auto* c : { &key, &scale }) addAndMakeVisible (c);
     key.box.setTooltip ("Tonalidad");
@@ -549,9 +550,13 @@ ChordsPage::ChordsPage (ChordsProcessor& p)
     addAndMakeVisible (dragBass);
     addAndMakeVisible (kbMode);
     arpAtt = std::make_unique<ButtonAttachment> (s, "arpOn", arpOn);
-    arpOn.setTooltip (u8 ("Arpegiador: toca las notas del acorde una por una, a tempo con el DAW."));
+    arpOn.setTooltip (u8 ("Arpegiador: toca las notas del acorde una por una, a tempo con el DAW. Con el DAW parado usa su último tempo. El bajo sigue sonando largo."));
     addAndMakeVisible (arpOn);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &arpMode, &arpRate, &arpOct, &arpGate, &arpSwing }) addAndMakeVisible (c);
+    rhyAtt = std::make_unique<ButtonAttachment> (s, "rhyOn", rhyOn);
+    rhyOn.setTooltip (u8 ("Ritmo: repite el acorde entero en la figura elegida, a tempo con el DAW. Si está prendido manda sobre el arpegiador."));
+    addAndMakeVisible (rhyOn);
+    addAndMakeVisible (rhyRate);
     updateProgressionUi();
 }
 
@@ -582,7 +587,8 @@ void ChordsPage::paint (juce::Graphics& g)
     drawPanel (g, { 24, 8, 222, 100 }, "TONALIDAD");
     drawPanel (g, { 258, 8, 360, 100 }, "ESTILO");
     drawPanel (g, { 630, 8, 346, 100 }, u8 ("PROGRESIÓN"));
-    drawPanel (g, { 24, 384, 952, 94 }, "ARPEGIADOR");
+    drawPanel (g, { 24, 384, 676, 94 }, "ARPEGIADOR");
+    drawPanel (g, { 712, 384, 264, 94 }, "RITMO");
     drawPanel (g, { 24, 488, 262, 222 }, "COLOR");
     drawPanel (g, { 298, 488, 330, 222 }, "FORMA");
     drawPanel (g, { 640, 488, 156, 222 }, "BAJO");
@@ -600,10 +606,6 @@ void ChordsPage::paint (juce::Graphics& g)
     g.drawText (u8 ("● SIGUIENTE SUGERIDO"), juce::Rectangle<float> (370, ly, 200, 14), juce::Justification::centredLeft, false);
     g.setColour (textDim);
     g.drawText ("OCTAVA", juce::Rectangle<float> (836, ly, 60, 14), juce::Justification::centredRight, false);
-
-    g.setFont (font (11.0f));
-    g.drawFittedText (u8 ("Sigue el tempo del DAW. Con el DAW parado usa su último tempo. El bajo sigue sonando largo."),
-                      juce::Rectangle<int> (790, 404, 170, 60), juce::Justification::centredLeft, 4);
 }
 
 void ChordsPage::resized()
@@ -627,12 +629,14 @@ void ChordsPage::resized()
     octUp.setBounds (930, 270, 24, 18);
     piano.setBounds (24, 292, 952, 84);
 
-    arpOn.setBounds (40, 428, 110, 30);
-    arpMode.setBounds (160, 412, 160, 46);
-    arpRate.setBounds (332, 412, 130, 46);
-    arpOct.setBounds (474, 412, 96, 46);
-    arpGate.setBounds (590, 388, 76, 86);
-    arpSwing.setBounds (680, 388, 76, 86);
+    arpOn.setBounds (40, 428, 100, 30);
+    arpMode.setBounds (150, 412, 150, 46);
+    arpRate.setBounds (310, 412, 122, 46);
+    arpOct.setBounds (442, 412, 84, 46);
+    arpGate.setBounds (534, 388, 76, 86);
+    arpSwing.setBounds (614, 388, 76, 86);
+    rhyOn.setBounds (728, 428, 100, 30);
+    rhyRate.setBounds (838, 412, 126, 46);
 
     const int y = 64;   // bottom row offset
     chordType.setBounds (40, 456 + y, 230, 44);
