@@ -22,7 +22,7 @@ jobs:
       matrix:
         include:
           - name: macOS
-            os: macos-latest
+            os: macos-15-intel   # arm64 Mac runners were out of capacity (2026-11-30); Intel builds the same universal plugin
             cmake_extra: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
           - name: Linux
             os: ubuntu-24.04
