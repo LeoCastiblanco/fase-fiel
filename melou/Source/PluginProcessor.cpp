@@ -142,6 +142,38 @@ Theory::ArpChord MelouProcessor::chordFor (int rootNote) const
     return Theory::arpChord (rootNote, getKey(), getScale(), getTensions());
 }
 
+bool MelouProcessor::arpBuildsChord() const { return rawi (apvts, "voiceMode") == 1; }
+
+Theory::ArpChord MelouProcessor::heldNotes() const
+{
+    Theory::ArpChord c;
+    std::array<int, 32> v {};
+    int n = 0;
+    for (int i = 0; i < numHeld; ++i) v[(size_t) n++] = held[(size_t) i].played;
+    std::sort (v.begin(), v.begin() + n);
+    for (int i = 0; i < n && c.count < (int) c.notes.size(); ++i)
+        if (c.count == 0 || c.notes[(size_t) c.count - 1] != v[(size_t) i]) c.notes[(size_t) c.count++] = v[(size_t) i];
+    return c;
+}
+
+void MelouProcessor::updateHeldShown()
+{
+    if (numHeld == 0) return;                        // keep showing the last notes you played together
+    const auto c = heldNotes();
+    for (int i = 0; i < c.count; ++i) heldShown[(size_t) i] = c.notes[(size_t) i];
+    heldShownCount = c.count;
+}
+
+Theory::ArpChord MelouProcessor::arpNotesFor (int rootNote) const
+{
+    if (arpBuildsChord()) return chordFor (rootNote);
+    Theory::ArpChord c;
+    const int n = juce::jlimit (0, (int) c.notes.size(), heldShownCount.load());
+    for (int i = 0; i < n; ++i) c.notes[(size_t) c.count++] = heldShown[(size_t) i].load();
+    if (c.count == 0) c.notes[(size_t) c.count++] = juce::jlimit (0, 127, rootNote);
+    return c;
+}
+
 void MelouProcessor::readParams()
 {
     const auto& s = apvts;
@@ -239,6 +271,7 @@ void MelouProcessor::keyDown (int note, float vel, int offset, juce::MidiBuffer&
     if (numHeld >= (int) held.size()) keyUp (held[0].key, offset, out);
     const bool wasEmpty = numHeld == 0;
     held[(size_t) numHeld++] = { note, played, vel };
+    updateHeldShown();
 
     if (arpOnNow)
     {
@@ -288,7 +321,7 @@ void MelouProcessor::arpStep (int offset, double stepSamples, juce::MidiBuffer& 
 {
     if (numHeld == 0) return;
     const auto& top = held[(size_t) numHeld - 1];
-    const auto chord = chordFor (top.played);
+    const auto chord = arpBuildsChord() ? chordFor (top.played) : heldNotes();   // MONO: only your notes
     if (chord.count == 0) return;
 
     const int mode = rawi (apvts, "arpMode");
@@ -507,7 +540,7 @@ int MelouProcessor::readScope (float* left, float* right, int maxPoints)
 juce::File MelouProcessor::writeArpMidi() const
 {
     const int root = getArpRoot() >= 0 ? getArpRoot() : 60 + getKey() - (getKey() > 6 ? 12 : 0);
-    const auto chord = chordFor (root);
+    const auto chord = arpNotesFor (root);
     const double stepBeats = rateBeats (rawi (apvts, "arpRate"));
     const int ticks = 960;
     const int steps = (int) std::round (8.0 / stepBeats);              // 2 bars of 4/4

@@ -68,6 +68,11 @@ public:
     int getTensions() const;
     /** The arpeggio chord on a note, with the current key and tension buttons. */
     Theory::ArpChord chordFor (int rootNote) const;
+    /** True in POLI: the arpeggio builds the chord (with tensions) from one note.
+        In MONO it just uses the notes you hold, as you play them. */
+    bool arpBuildsChord() const;
+    /** The notes the arpeggio uses: the chord in POLI, the held notes in MONO (safe from the UI). */
+    Theory::ArpChord arpNotesFor (int rootNote) const;
 
     /** Arpeggio speeds: 0 half, 1 half triplet, 2 quarter, 3 quarter triplet, 4 eighth, 5 eighth triplet,
         6 sixteenth, 7 sixteenth triplet, 8 thirty-second. */
@@ -130,6 +135,10 @@ private:
     struct Held { int key; int played; float vel; };
     std::array<Held, 32> held {};
     int numHeld = 0;
+    Theory::ArpChord heldNotes() const;              // held notes, low to high, no repeats (audio thread)
+    void updateHeldShown();
+    std::array<std::atomic<int>, 8> heldShown {};
+    std::atomic<int> heldShownCount { 0 };
     struct ArpOff { juce::int64 time; int note; };
     std::array<ArpOff, 64> arpOffs {};
     int numArpOffs = 0, arpIndex = 0, arpParity = 0;

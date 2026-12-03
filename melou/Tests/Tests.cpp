@@ -173,7 +173,7 @@ static void playTests()
     CHECK (released, "al soltar la tecla se apaga la nota corregida");
 
     // Arpeggiator, DAW stopped: A held with 7 + 9 -> A C E G B, one note per 1/16 at 120 BPM.
-    set ("keysMode", 0.0f); set ("arpOn", 1.0f); set ("arpMode", 0.0f); set ("arpRate", 6.0f); set ("arpOct", 0.0f);
+    set ("keysMode", 0.0f); set ("voiceMode", 1.0f); set ("arpOn", 1.0f); set ("arpMode", 0.0f); set ("arpRate", 6.0f); set ("arpOct", 0.0f);
     set ("t7", 1.0f); set ("t9", 1.0f); set ("t11", 0.0f); set ("t13", 0.0f);
     render (p, buf, {});
     juce::Array<int> seq;
@@ -188,6 +188,38 @@ static void playTests()
     CHECK (seq.size() == 8, "arpegio a 1/16 y 120 BPM: 8 notas en 1 s (" + juce::String (seq.size()) + ")");
     CHECK (s.startsWith ("57 60 64 67 71 57"), "arpegio sube A C E G B: " + s);
     CHECK (p.getArpRoot() == 57, "la pantalla sabe qué acorde arpegia");
+
+    // MONO: no chord is built, only the notes you hold.
+    {
+        juce::MidiBuffer up; up.addEvent (juce::MidiMessage::noteOff (1, 57), 0);
+        render (p, buf, up);
+        for (int b = 0; b < 30; ++b) render (p, buf, {});
+        set ("voiceMode", 0.0f);
+        auto run = [&] (std::initializer_list<int> keys, int blocks)
+        {
+            juce::Array<int> notes;
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::MidiBuffer in;
+                if (b == 0) for (auto k : keys) in.addEvent (juce::MidiMessage::noteOn (1, k, (juce::uint8) 100), 0);
+                auto o = render (p, buf, in);
+                for (const auto meta : o) if (meta.getMessage().isNoteOn()) notes.add (meta.getMessage().getNoteNumber());
+            }
+            juce::MidiBuffer rel;
+            for (auto k : keys) rel.addEvent (juce::MidiMessage::noteOff (1, k), 0);
+            render (p, buf, rel);
+            for (int b = 0; b < 30; ++b) render (p, buf, {});
+            juce::String t; for (auto n : notes) t << n << " ";
+            return t.trim();
+        };
+        const auto one = run ({ 57 }, 50);
+        CHECK (one == "57 57 57 57", "MONO con arpegiador y una nota: solo esa nota, sin acorde (" + one + ")");
+        const auto two = run ({ 64, 57 }, 50);
+        CHECK (two == "57 64 57 64", "MONO con dos notas: arpegia solo tus notas A E (" + two + ")");
+        CHECK (p.arpNotesFor (57).count == 2, "la pantalla en MONO muestra tus notas, no un acorde");
+        set ("voiceMode", 1.0f);
+        CHECK (p.arpNotesFor (57).count == 5, "en POLI vuelve a armar el acorde con tensiones");
+    }
 
     // Locked to the DAW grid when playing.
     juce::MidiBuffer stop; stop.addEvent (juce::MidiMessage::noteOff (1, 57), 0);
@@ -254,6 +286,7 @@ static void shapeUnisonTests()
         auto set = [&] (const char* id, float v) { auto* pr = p.apvts.getParameter (id); pr->setValueNotifyingHost (pr->convertTo0to1 (v)); };
         set ("character", 1.0f); set ("drift", 0.0f); set ("cutoff", 8000.0f); set ("reso", 0.0f); set ("filterEnv", 0.0f);
         set ("chorus", 0.0f); set ("delay", 0.0f); set ("reverb", 0.0f); set ("tape", 0.0f); set ("vibrato", 0.0f);
+        set ("width", 0.0f);                                // no random voice pan (keeps the level comparison fair)
         setup (p);
         juce::AudioBuffer<float> buf (2, 512);
         L.clear(); R.clear();

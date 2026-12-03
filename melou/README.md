@@ -10,7 +10,7 @@ Instrumento (VST3 y AU) con la misma idea de LACH Chords: **sigue la tonalidad d
 2. Haz clic en la pantalla roja de **CANCIÓN** y elige la tonalidad (por ejemplo La menor).
 3. Haz clic en la pantalla del **PROGRAMA** (o usa ◀ ▶) para elegir un sonido.
 4. ¿No quieres desafinar nunca? Pulsa **ESCALA**: cualquier tecla cae en una nota de la tonalidad. **LIBRE** = las teclas suenan tal cual.
-5. Para arpegios: enciende **ON** en ARPEGIADOR, elige las tensiones **7 9 10 11 13** y mantén una nota (la **10** es la 3ra del acorde una octava arriba). La pantalla muestra el acorde (por ejemplo Am9: A C E G B). Con el DAW en play va a la rejilla; parado, va solo a tempo.
+5. Para arpegios: enciende **ON** en ARPEGIADOR. En **POLI** una sola nota arma el acorde: elige las tensiones **7 9 10 11 13** y mantén una nota (la **10** es la 3ra del acorde una octava arriba). La pantalla muestra el acorde (por ejemplo Am9: A C E G B). En **MONO** no se arma acorde: el arpegio usa solo las notas que tú tocas. Con el DAW en play va a la rejilla; parado, va solo a tempo.
 6. ¿Te gustó el arpegio? **Arrastra ARRASTRAR MIDI** a una pista MIDI de Ableton (2 compases).
 
 **Usar tus propios sonidos:** en otra pista MIDI elige "MIDI From: LACH Melou" (las notas tocadas y arpegiadas salen por MIDI canal 1).

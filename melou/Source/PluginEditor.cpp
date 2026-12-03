@@ -291,7 +291,7 @@ bool Keyboard::refresh()
     const bool arp = proc.apvts.getRawParameterValue ("arpOn")->load() > 0.5f;
     if (arp && root >= 0)
     {
-        const auto c = proc.chordFor (root);
+        const auto c = proc.arpNotesFor (root);
         for (int i = 0; i < c.count; ++i) now[(size_t) c.notes[(size_t) i]] = 2;
     }
     for (int n = 0; n < 128; ++n) if (proc.isNoteOn (n)) now[(size_t) n] = 1;
@@ -671,7 +671,7 @@ MainPanel::MainPanel (MelouProcessor& p)
 
     // --- ARPEGIADOR
     arpOn.bindToggle (s, "arpOn");
-    arpOn.setTooltip (u8 ("Enciende el arpegiador: toca una nota y suena su acorde (de la tonalidad) nota por nota."));
+    arpOn.setTooltip (u8 ("Enciende el arpegiador. En POLI: toca una nota y suena su acorde (de la tonalidad, con tensiones) nota por nota. En MONO: arpegia solo las notas que tú tocas."));
     LedButton* modes[] = { &arpUp, &arpUpDown, &arpDown, &arpRandom, &arpRhythm };
     for (int i = 0; i < 5; ++i) modes[i]->bindChoice (s, "arpMode", i);
     arpRhythm.setTooltip (u8 ("Ritmo: el acorde completo en cada paso (mejor en POLI). Elige la figura: blanca, negra, corchea, semicorchea y tresillo."));
@@ -870,10 +870,10 @@ void MainPanel::timerCallback()
     // Chord screen
     const bool arp = s.getRawParameterValue ("arpOn")->load() > 0.5f;
     const int root = proc.getArpRoot() >= 0 ? proc.getArpRoot() : 60 + proc.getKey() - (proc.getKey() > 6 ? 12 : 0);
-    const auto chord = proc.chordFor (root);
+    const auto chord = proc.arpNotesFor (root);
     juce::String notes;
     for (int i = 0; i < chord.count; ++i) notes << Theory::noteName (chord.notes[(size_t) i], proc.getKey(), proc.getScale()) << " ";
-    auto name = Theory::chordName (chord, proc.getKey(), proc.getScale());
+    auto name = proc.arpBuildsChord() ? Theory::chordName (chord, proc.getKey(), proc.getScale()) : juce::String ("MONO: TUS NOTAS");
     juce::StringArray lines { name + (arp ? "" : u8 (" · apagado")), notes.trim() };
     chordDisplay.textHeight = juce::jmax (lines[0].length(), lines[1].length()) > 22 ? 10.0f : 12.0f;
     chordDisplay.setLines (lines);
