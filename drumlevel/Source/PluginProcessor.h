@@ -1,15 +1,18 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "DrumLevelEngine.h"
+#include <thread>
 
 /** LACH Drum Level: levels every drum hit (kick, snare, hats, toms) to the same volume using only
     volume, like automation drawn by hand. No compression, no colour: the shape of each hit stays
     exactly the same. Works live, so Freeze / Flatten / Resample / Export in Ableton capture it. */
-class DrumLevelProcessor : public juce::AudioProcessor
+class DrumLevelProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     DrumLevelProcessor();
+    ~DrumLevelProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -38,7 +41,20 @@ public:
     float getOutputLevel (int channel) const noexcept { return outMeter[juce::jlimit (0, 1, channel)].load(); }
     bool hasClipped() const noexcept { return clipped.load(); }
     void resetClip() noexcept { clipped = false; }
-    double getRateForDisplay() const noexcept { return 1000.0; } // display entries per second
+
+    //==========================================================================
+    // CAPTURAR: records the leveled drums while the song plays and makes a WAV that starts at
+    // bar 1, ready to drag into Ableton.
+    enum class Stage { idle, armed, capturing, finishing, ready };
+    Stage getStage() const noexcept { return (Stage) stage.load(); }
+    void startCapture();     // arm (message thread)
+    void stopCapture();      // finish now (message thread)
+    void clearCapture();
+    juce::File getExportFile() const { return exportFile; }
+    double getCapturedSeconds() const noexcept { return captured.load() / juce::jmax (1.0, sampleRateNow.load()); }
+    juce::String getLastError() const { return lastError; }
+    static juce::File dataFolder();
+    void updateTrackProperties (const TrackProperties& p) override { trackName = p.name; }
 
     juce::UndoManager undoManager;
     juce::AudioProcessorValueTreeState apvts;
@@ -54,6 +70,23 @@ private:
     std::atomic<float>* pCompare = nullptr;
     std::atomic<float> outMeter[2] { { 0.0f }, { 0.0f } };
     std::atomic<bool> clipped { false };
+
+    void timerCallback() override;
+    void finishCapture();
+    void writeCapture (const juce::AudioBuffer<float>&, int numSamples);
+
+    std::atomic<int> stage { (int) Stage::idle };
+    std::atomic<bool> stopRequested { false };
+    std::atomic<double> sampleRateNow { 44100.0 };
+    std::atomic<juce::int64> captured { 0 };
+    juce::int64 startStamp = 0, nextStamp = 0;
+    juce::TimeSliceThread writerThread { "LACH Drum Level capture" };
+    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> threaded;
+    juce::File tempFile, exportFile;
+    juce::String trackName, lastError;
+    std::thread finisher;
+    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
+    juce::AudioBuffer<float> captureScratch;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrumLevelProcessor)
 };

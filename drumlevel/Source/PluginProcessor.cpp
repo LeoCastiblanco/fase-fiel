@@ -14,6 +14,178 @@ DrumLevelProcessor::DrumLevelProcessor()
     pCompare   = apvts.getRawParameterValue ("comparar");
     engine.prepare (44100.0, 2);
     setLatencySamples (engine.getLatencySamples());
+    writerThread.startThread();
+    startTimerHz (10);
+}
+
+DrumLevelProcessor::~DrumLevelProcessor()
+{
+    *alive = false;
+    stopTimer();
+    threaded.reset();
+    if (finisher.joinable()) finisher.join();
+    writerThread.stopThread (2000);
+    if (tempFile.existsAsFile()) tempFile.deleteFile();
+}
+
+juce::File DrumLevelProcessor::dataFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LACH Drum Level");
+}
+
+//==============================================================================
+void DrumLevelProcessor::startCapture()
+{
+    if (getStage() == Stage::finishing) return;
+    threaded.reset();
+    if (tempFile.existsAsFile()) tempFile.deleteFile();
+    lastError.clear();
+
+    auto folder = dataFolder().getChildFile ("Capturas");
+    folder.createDirectory();
+    tempFile = folder.getChildFile (".grabando-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()) + ".wav");
+    std::unique_ptr<juce::OutputStream> os (tempFile.createOutputStream());
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> w;
+    if (os != nullptr)
+    {
+        w.reset (wav.createWriterFor (os.get(), sampleRateNow.load(), 2, 32, {}, 0));
+        if (w != nullptr) os.release();   // the writer owns the stream now
+    }
+    if (w == nullptr)
+    {
+        lastError = juce::String::fromUTF8 ("No pude crear el archivo en ") + folder.getFullPathName();
+        stage = (int) Stage::idle;
+        return;
+    }
+    threaded = std::make_unique<juce::AudioFormatWriter::ThreadedWriter> (w.release(), writerThread, 1 << 19);
+    captured = 0;
+    stopRequested = false;
+    stage = (int) Stage::armed;
+}
+
+void DrumLevelProcessor::stopCapture()
+{
+    if (getStage() == Stage::armed) { threaded.reset(); tempFile.deleteFile(); stage = exportFile.existsAsFile() ? (int) Stage::ready : (int) Stage::idle; }
+    else if (getStage() == Stage::capturing) stopRequested = true;
+}
+
+void DrumLevelProcessor::clearCapture()
+{
+    if (getStage() == Stage::capturing || getStage() == Stage::finishing) return;
+    threaded.reset();
+    if (tempFile.existsAsFile()) tempFile.deleteFile();
+    exportFile = juce::File();
+    apvts.state.setProperty ("export", juce::String(), nullptr);
+    captured = 0;
+    stage = (int) Stage::idle;
+}
+
+void DrumLevelProcessor::writeCapture (const juce::AudioBuffer<float>& buf, int n)
+{
+    auto* pos = getPlayHead();
+    juce::Optional<juce::AudioPlayHead::PositionInfo> info;
+    if (pos != nullptr) info = pos->getPosition();
+    const bool playing = info.hasValue() && info->getIsPlaying() && info->getTimeInSamples().hasValue();
+    auto st = getStage();
+
+    if (! playing)
+    {
+        if (st == Stage::capturing) stopRequested = true;
+        return;
+    }
+
+    // The host reports the song time of the audio coming IN; what goes out is that audio
+    // 'latency' samples later, so it belongs to an earlier spot in the song.
+    const juce::int64 stamp = *info->getTimeInSamples() - getLatencySamples();
+    if (st == Stage::armed)
+    {
+        startStamp = juce::jmax<juce::int64> (0, stamp);
+        nextStamp = stamp;
+        stage = (int) Stage::capturing;
+    }
+    else if (stamp != nextStamp)
+    {
+        stopRequested = true;   // the song jumped (loop, click on the timeline): stop here
+        return;
+    }
+    nextStamp = stamp + n;
+
+    const int skip = stamp < 0 ? (int) juce::jmin<juce::int64> (n, -stamp) : 0;
+    const int count = n - skip;
+    if (count <= 0 || threaded == nullptr) return;
+
+    const float* ch[2] = { buf.getReadPointer (0, skip), buf.getReadPointer (juce::jmin (1, buf.getNumChannels() - 1), skip) };
+    while (! threaded->write (ch, count))
+    {
+        if (! isNonRealtime()) return;     // live: never block the audio (very unlikely with a 10 s buffer)
+        juce::Thread::sleep (1);           // offline render (Freeze / Export): wait for the disk
+    }
+    captured += count;
+}
+
+void DrumLevelProcessor::timerCallback()
+{
+    if (stopRequested.exchange (false) && getStage() == Stage::capturing) finishCapture();
+}
+
+void DrumLevelProcessor::finishCapture()
+{
+    stage = (int) Stage::finishing;
+    threaded.reset();   // flushes and closes the temporary file
+    if (finisher.joinable()) finisher.join();
+
+    juce::String base = trackName.isNotEmpty() ? juce::File::createLegalFileName (trackName) : juce::String ("Bateria");
+    auto target = tempFile.getParentDirectory().getNonexistentChildFile (
+        base + " nivelada " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S"), ".wav", false);
+    const auto pad = startStamp;
+    const auto src = tempFile;
+
+    finisher = std::thread ([this, src, target, pad, alive = alive]
+    {
+        // Final file = silence up to where the capture started + the capture, so it lines up when
+        // dropped at bar 1.
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (src));
+        bool ok = false;
+        if (reader != nullptr)
+        {
+            std::unique_ptr<juce::OutputStream> os (target.createOutputStream());
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::AudioFormatWriter> w;
+            if (os != nullptr)
+            {
+                w.reset (wav.createWriterFor (os.get(), reader->sampleRate, 2, 32, {}, 0));
+                if (w != nullptr) os.release();
+            }
+            if (w != nullptr)
+            {
+                juce::AudioBuffer<float> chunk (2, 65536);
+                chunk.clear();
+                for (juce::int64 left = pad; left > 0; left -= chunk.getNumSamples())
+                    w->writeFromAudioSampleBuffer (chunk, 0, (int) juce::jmin<juce::int64> (left, chunk.getNumSamples()));
+                ok = w->writeFromAudioReader (*reader, 0, reader->lengthInSamples);
+            }
+        }
+        reader.reset();
+        src.deleteFile();
+        juce::MessageManager::callAsync ([this, ok, target, alive]
+        {
+            if (! *alive) return;
+            if (ok)
+            {
+                exportFile = target;
+                apvts.state.setProperty ("export", target.getFullPathName(), nullptr);
+                stage = (int) Stage::ready;
+            }
+            else
+            {
+                lastError = juce::String::fromUTF8 ("No pude guardar la captura.");
+                stage = (int) Stage::idle;
+            }
+        });
+    });
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout DrumLevelProcessor::createLayout()
@@ -46,6 +218,7 @@ bool DrumLevelProcessor::isBusesLayoutSupported (const BusesLayout& layouts) con
 
 void DrumLevelProcessor::prepareToPlay (double sampleRate, int)
 {
+    sampleRateNow = sampleRate;
     engine.prepare (sampleRate, juce::jmax (1, getTotalNumOutputChannels()));
     setLatencySamples (engine.getLatencySamples());
 }
@@ -65,6 +238,9 @@ void DrumLevelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     const int nc = juce::jmin (numOut, buffer.getNumChannels());
     engine.process (buffer.getArrayOfWritePointers(), nc, buffer.getNumSamples(), s);
+
+    const auto st = getStage();
+    if (st == Stage::armed || st == Stage::capturing) writeCapture (buffer, buffer.getNumSamples());
 
     for (int c = 0; c < 2; ++c)
     {
@@ -89,6 +265,9 @@ void DrumLevelProcessor::setStateInformation (const void* data, int size)
         {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
             undoManager.clearUndoHistory();
+            const auto path = apvts.state.getProperty ("export").toString();
+            const juce::File f = juce::File::isAbsolutePath (path) ? juce::File (path) : juce::File();
+            if (f.existsAsFile() && getStage() == Stage::idle) { exportFile = f; stage = (int) Stage::ready; }
         }
 }
 

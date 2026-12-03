@@ -2,6 +2,7 @@
 // target level, with the exact same shape (only volume), and ghost notes left alone.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/DrumLevelEngine.h"
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
@@ -218,6 +219,61 @@ static void testProcessorAndUi (const char* pngPath)
     }
 }
 
+struct FakePlayHead : juce::AudioPlayHead
+{
+    juce::int64 time = 0; bool playing = true;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (time); return p;
+    }
+};
+
+static void testCapture()
+{
+    // CAPTURAR from the middle of the song: the WAV must line up with the song from bar 1
+    // (with CUANTO at 0 %, sample by sample identical to the song).
+    const double sr = 48000.0;
+    DrumLevelProcessor p;
+    p.setPlayConfigDetails (2, 2, sr, 480);
+    p.prepareToPlay (sr, 480);
+    p.apvts.getParameter ("cuanto")->setValueNotifyingHost (0.0f);
+    FakePlayHead ph; p.setPlayHead (&ph);
+    auto k = makeKit (sr, 4.0, 31);
+    p.startCapture();
+    CHECK (p.getStage() == DrumLevelProcessor::Stage::armed, "CAPTURAR no se armó");
+    const int startBlock = 100; // start playing at 1 s
+    juce::AudioBuffer<float> buf (2, 480);
+    juce::MidiBuffer midi;
+    for (int b = startBlock; (b + 1) * 480 <= (int) k.L.size(); ++b)
+    {
+        ph.time = (juce::int64) b * 480;
+        buf.copyFrom (0, 0, k.L.data() + b * 480, 480);
+        buf.copyFrom (1, 0, k.R.data() + b * 480, 480);
+        p.processBlock (buf, midi);
+    }
+    ph.playing = false;
+    p.processBlock (buf, midi);
+    for (int i = 0; i < 100 && p.getStage() != DrumLevelProcessor::Stage::ready; ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK (p.getStage() == DrumLevelProcessor::Stage::ready, "la captura no terminó");
+    auto f = p.getExportFile();
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
+    CHECK (r != nullptr, "no se pudo leer la captura");
+    if (r == nullptr) return;
+    juce::AudioBuffer<float> got (2, (int) r->lengthInSamples);
+    r->read (&got, 0, (int) r->lengthInSamples, 0, true, true);
+    const int from = startBlock * 480, to = (int) r->lengthInSamples;
+    double err = 0; int compared = 0;
+    for (int i = from; i < to && i < (int) k.L.size(); ++i) { err = std::max (err, (double) std::abs (got.getSample (0, i) - k.L[(size_t) i])); ++compared; }
+    std::printf ("captura: %s, %.2f s, alineada con la canción (error %.8f en %d muestras)\n",
+                 f.getFileName().toRawUTF8(), r->lengthInSamples / sr, err, compared);
+    CHECK (compared > (int) sr && err < 1.0e-6, "la captura no quedó alineada");
+    r.reset();
+    p.clearCapture();
+    f.deleteFile();
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -227,6 +283,7 @@ int main (int argc, char** argv)
     testLeveling (96000.0, 2, "hi-hat");
     testGhostsKeepRatio();
     testAmountZeroIsTransparent();
+    testCapture();
     testProcessorAndUi (argc > 1 ? argv[1] : nullptr);
     std::printf ("%d comprobaciones, %d fallas\n", checks, failures);
     return failures == 0 ? 0 : 1;

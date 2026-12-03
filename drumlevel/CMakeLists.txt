@@ -44,7 +44,8 @@ juce_add_plugin(LACHDrumLevel
 set(DL_SOURCES
     Source/DrumLevelEngine.cpp
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/GoldLook.cpp)
 
 target_sources(LACHDrumLevel PRIVATE ${DL_SOURCES})
 
@@ -62,6 +63,7 @@ target_link_libraries(LACHDrumLevel
     PRIVATE
         LACHDrumLevelAssets
         juce::juce_audio_utils
+        juce::juce_audio_formats
         juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
@@ -75,9 +77,10 @@ if(DL_BUILD_TESTS)
     juce_add_console_app(LACHDrumLevelTests PRODUCT_NAME "LACHDrumLevelTests")
     target_sources(LACHDrumLevelTests PRIVATE Tests/Tests.cpp ${DL_SOURCES})
     target_compile_definitions(LACHDrumLevelTests PRIVATE ${DL_DEFS}
-        JucePlugin_Name="LACH Drum Level")
+        JucePlugin_Name="LACH Drum Level"
+        JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(LACHDrumLevelTests PRIVATE
         LACHDrumLevelAssets
-        juce::juce_audio_utils juce::juce_dsp
+        juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
         juce::juce_recommended_config_flags)
 endif()

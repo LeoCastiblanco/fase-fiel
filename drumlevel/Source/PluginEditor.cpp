@@ -1,99 +1,19 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
 
+using namespace Gold;
+
 namespace
 {
-    juce::Font bold (float h, float kern = 0.0f)
+    juce::Font bold (float h, float kern = 0.0f) { return Gold::wide (h, kern, true); }
+    juce::Font plain (float h) { return Gold::font (h); }
+
+    juce::Colour meterColour (float db)
     {
-        return juce::Font (juce::FontOptions (h, juce::Font::bold)).withExtraKerningFactor (kern);
+        if (db >= -0.1f) return alert;
+        if (db >= -6.0f) return juce::Colour (0xffffd23f);
+        return green;
     }
-    juce::Font plain (float h) { return juce::Font (juce::FontOptions (h)); }
-
-    /** 0..1 position of a peak level on the meters' 60 dB scale. */
-    float peakHeight (float lin)
-    {
-        if (lin <= 1.0e-6f) return 0.0f;
-        return juce::jlimit (0.0f, 1.08f, (juce::Decibels::gainToDecibels (lin) + 60.0f) / 60.0f);
-    }
-}
-
-//==============================================================================
-ShellLook::ShellLook()
-{
-    setColour (juce::TooltipWindow::backgroundColourId, dl::panel);
-    setColour (juce::TooltipWindow::textColourId, dl::text);
-    setColour (juce::TooltipWindow::outlineColourId, dl::red);
-    setColour (juce::TextButton::textColourOffId, dl::text);
-    setColour (juce::TextButton::textColourOnId, dl::text);
-    setColour (juce::Slider::textBoxTextColourId, dl::text);
-    setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::black.withAlpha (0.35f));
-}
-
-void ShellLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
-                                  float start, float end, juce::Slider& s)
-{
-    auto r = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (6.0f);
-    const float size = juce::jmin (r.getWidth(), r.getHeight());
-    r = r.withSizeKeepingCentre (size, size);
-    const auto accent = s.findColour (juce::Slider::rotarySliderFillColourId);
-    const float angle = start + pos * (end - start);
-    const auto c = r.getCentre();
-
-    // Track and value arc.
-    juce::Path track, value;
-    track.addCentredArc (c.x, c.y, size * 0.5f, size * 0.5f, 0.0f, start, end, true);
-    value.addCentredArc (c.x, c.y, size * 0.5f, size * 0.5f, 0.0f, start, angle, true);
-    g.setColour (juce::Colours::black.withAlpha (0.6f));
-    g.strokePath (track, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour (accent);
-    g.strokePath (value, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    // Chrome cap, like a drum lug.
-    auto knob = r.reduced (size * 0.14f);
-    juce::ColourGradient grad (dl::chrome.brighter (0.4f), knob.getX(), knob.getY(),
-                               dl::chrome.darker (1.4f), knob.getRight(), knob.getBottom(), false);
-    g.setGradientFill (grad);
-    g.fillEllipse (knob);
-    g.setColour (juce::Colours::black.withAlpha (0.6f));
-    g.drawEllipse (knob, 1.2f);
-    auto inner = knob.reduced (knob.getWidth() * 0.16f);
-    g.setColour (dl::panel);
-    g.fillEllipse (inner);
-
-    juce::Path tick;
-    tick.addRoundedRectangle (-1.8f, -inner.getHeight() * 0.5f + 3.0f, 3.6f, inner.getHeight() * 0.32f, 1.5f);
-    g.setColour (accent);
-    g.fillPath (tick, juce::AffineTransform::rotation (angle).translated (c.x, c.y));
-}
-
-void ShellLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
-{
-    auto r = b.getLocalBounds().toFloat().reduced (1.0f);
-    auto base = b.isEnabled() ? dl::panel.brighter (over ? 0.25f : 0.1f) : dl::panel;
-    if (down) base = dl::redDark;
-    g.setColour (base);
-    g.fillRoundedRectangle (r, 5.0f);
-    g.setColour (b.isEnabled() ? dl::red.withAlpha (0.8f) : dl::textDim.withAlpha (0.3f));
-    g.drawRoundedRectangle (r, 5.0f, 1.2f);
-}
-
-juce::Font ShellLook::getTextButtonFont (juce::TextButton&, int) { return bold (13.0f, 0.08f); }
-
-void ShellLook::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
-{
-    auto r = b.getLocalBounds().toFloat().reduced (1.0f);
-    const bool on = b.getToggleState();
-    g.setColour (on ? dl::orange.withAlpha (0.22f) : dl::panel.brighter (over ? 0.2f : 0.08f));
-    g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (on ? dl::orange : dl::textDim.withAlpha (0.6f));
-    g.drawRoundedRectangle (r, 6.0f, 1.3f);
-    auto led = r.removeFromLeft (r.getHeight()).reduced (r.getHeight() * 0.32f);
-    g.setColour (on ? dl::orange : juce::Colours::black.withAlpha (0.6f));
-    g.fillEllipse (led);
-    g.setColour (on ? dl::orange : dl::text);
-    g.setFont (bold (12.5f, 0.08f));
-    g.drawText (b.getButtonText(), r, juce::Justification::centredLeft, false);
 }
 
 //==============================================================================
@@ -102,7 +22,7 @@ LabelledKnob::LabelledKnob (DrumLevelProcessor& p, const juce::String& paramId, 
     : title (t), accent (a)
 {
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 96, 20);
+    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 84, 20);
     slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
     slider.setTooltip (tooltip);
     slider.onDragStart = [&p] { p.undoManager.beginNewTransaction(); };
@@ -110,26 +30,21 @@ LabelledKnob::LabelledKnob (DrumLevelProcessor& p, const juce::String& paramId, 
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, paramId, slider);
 }
 
-void LabelledKnob::resized()
-{
-    auto r = getLocalBounds();
-    r.removeFromTop (20);
-    slider.setBounds (r);
-}
+void LabelledKnob::resized() { slider.setBounds (getLocalBounds().withTrimmedTop (18)); }
 
 void LabelledKnob::paint (juce::Graphics& g)
 {
-    g.setColour (accent);
-    g.setFont (bold (13.0f, 0.12f));
-    g.drawText (title, getLocalBounds().removeFromTop (18), juce::Justification::centred, false);
+    g.setColour (textDim);
+    g.setFont (wide (10.5f, 0.3f));
+    g.drawText (title, getLocalBounds().removeFromTop (16), juce::Justification::centred, false);
 }
 
 //==============================================================================
 HitScreen::HitScreen (DrumLevelProcessor& p) : proc (p)
 {
     setTooltip (juce::String::fromUTF8 (
-        "Línea gris: la batería como entra. Rojo: como sale, con cada golpe al mismo nivel. "
-        "Línea verde = NIVEL (adonde llegan los golpes). Línea naranja = UMBRAL (los golpes más suaves, "
+        "Línea blanca: la batería como entra. Amarillo: como sale, con cada golpe al mismo nivel. "
+        "Línea verde = NIVEL (adonde llegan los golpes). Línea rosada = UMBRAL (los golpes más suaves, "
         "como ghost notes, se dejan igual). Arrastra las líneas hacia arriba o abajo."));
 }
 
@@ -215,10 +130,6 @@ bool HitScreen::update()
 void HitScreen::paint (juce::Graphics& g)
 {
     auto full = getLocalBounds().toFloat();
-    g.setColour (juce::Colours::black);
-    g.fillRoundedRectangle (full, 8.0f);
-    g.setColour (dl::chrome.withAlpha (0.25f));
-    g.drawRoundedRectangle (full.reduced (0.5f), 8.0f, 1.0f);
 
     const auto a = area();
     auto& d = proc.getEngine().getDisplay();
@@ -235,17 +146,17 @@ void HitScreen::paint (juce::Graphics& g)
         for (bool top : { true, false })
         {
             const float y = yOfDb ((float) db, top);
-            g.setColour (dl::chrome.withAlpha (0.07f));
+            g.setColour (Gold::ice.withAlpha (0.07f));
             g.drawHorizontalLine ((int) y, a.getX(), a.getRight());
             if (top)
             {
-                g.setColour (dl::textDim);
+                g.setColour (Gold::textDim);
                 g.drawText (juce::String (db), juce::Rectangle<float> (a.getRight() + 4.0f, y - 6.0f, 30.0f, 12.0f),
                             juce::Justification::centredLeft, false);
             }
         }
     }
-    g.setColour (dl::chrome.withAlpha (0.15f));
+    g.setColour (Gold::ice.withAlpha (0.15f));
     g.drawHorizontalLine ((int) a.getCentreY(), a.getX(), a.getRight());
 
     // Waveforms.
@@ -295,21 +206,21 @@ void HitScreen::paint (juce::Graphics& g)
         if (! gainStarted) { gainLine.startNewSubPath (x, gy); gainStarted = true; }
         else gainLine.lineTo (x, gy);
     }
-    g.setColour (dl::red.withAlpha (0.75f));
+    g.setColour (Gold::cyan.withAlpha (0.55f));
     g.fillRectList (outBars);
-    g.setColour (dl::chrome.withAlpha (0.6f));
+    g.setColour (Gold::ice.withAlpha (0.75f));
     g.strokePath (inTop, juce::PathStrokeType (1.0f));
     g.strokePath (inBottom, juce::PathStrokeType (1.0f));
 
     // Volume lane.
     {
         const auto lane = gainLane();
-        g.setColour (juce::Colours::white.withAlpha (0.04f));
+        g.setColour (Gold::cyan.withAlpha (0.04f));
         g.fillRect (lane);
-        g.setColour (dl::chrome.withAlpha (0.18f));
+        g.setColour (Gold::ice.withAlpha (0.18f));
         g.drawHorizontalLine ((int) lane.getCentreY(), lane.getX(), lane.getRight());
         g.setFont (plain (9.5f));
-        g.setColour (dl::textDim);
+        g.setColour (Gold::textDim);
         g.drawText ("+12", juce::Rectangle<float> (lane.getRight() + 4.0f, lane.getY() - 5.0f, 30.0f, 10.0f), juce::Justification::centredLeft, false);
         g.drawText ("0", juce::Rectangle<float> (lane.getRight() + 4.0f, lane.getCentreY() - 5.0f, 30.0f, 10.0f), juce::Justification::centredLeft, false);
         g.drawText ("-12", juce::Rectangle<float> (lane.getRight() + 4.0f, lane.getBottom() - 5.0f, 30.0f, 10.0f), juce::Justification::centredLeft, false);
@@ -318,7 +229,7 @@ void HitScreen::paint (juce::Graphics& g)
                     juce::Justification::centredLeft, false);
         if (gainStarted)
         {
-            g.setColour (dl::text.withAlpha (0.85f));
+            g.setColour (Gold::text.withAlpha (0.85f));
             g.strokePath (gainLine, juce::PathStrokeType (1.5f));
         }
     }
@@ -344,10 +255,10 @@ void HitScreen::paint (juce::Graphics& g)
         g.drawText (label + " " + juce::String (db, 1) + " dB",
                     juce::Rectangle<float> (a.getX() + 6.0f, y - 16.0f, 200.0f, 14.0f), juce::Justification::centredLeft, false);
     };
-    line ("umbral", dl::orange, "UMBRAL", true);
-    line ("nivel", dl::green, "NIVEL", false);
+    line ("umbral", Gold::pink, "UMBRAL", true);
+    line ("nivel", Gold::green, "NIVEL", false);
 
-    // A mark on every hit: red triangle + the volume it got; grey = left alone.
+    // A mark on every hit: yellow triangle + the volume it got; grey = left alone.
     g.setFont (bold (10.0f));
     float lastTextX = -1000.0f;
     for (auto& m : marks)
@@ -356,11 +267,11 @@ void HitScreen::paint (juce::Graphics& g)
         juce::Path tri;
         const float ty = full.getY() + 6.0f;
         tri.addTriangle (m.x - 5.0f, ty, m.x + 5.0f, ty, m.x, ty + 8.0f);
-        g.setColour (leveled ? dl::red : dl::textDim);
+        g.setColour (leveled ? Gold::cyan : Gold::textDim);
         g.fillPath (tri);
         if (leveled && m.x - lastTextX > 34.0f)
         {
-            g.setColour (dl::text);
+            g.setColour (Gold::text);
             g.drawText ((m.gainDb >= 0 ? "+" : "") + juce::String (m.gainDb, 1),
                         juce::Rectangle<float> (m.x + 5.0f, ty - 2.0f, 40.0f, 12.0f), juce::Justification::centredLeft, false);
             lastTextX = m.x;
@@ -369,114 +280,138 @@ void HitScreen::paint (juce::Graphics& g)
 
     if (written == 0)
     {
-        g.setColour (dl::textDim);
+        g.setColour (Gold::textDim);
         g.setFont (bold (16.0f, 0.1f));
         g.drawText (juce::String::fromUTF8 ("DALE PLAY: CADA GOLPE QUEDA AL MISMO NIVEL"), a, juce::Justification::centred, false);
     }
 }
 
 //==============================================================================
-OutputMeter::OutputMeter (DrumLevelProcessor& p) : proc (p)
+DragTile::DragTile (DrumLevelProcessor& p) : proc (p)
 {
-    setTooltip (juce::String::fromUTF8 ("Salida del plugin. Verde: bien. Amarillo: cerca del tope. Rojo: se pasa de 0 dB. "
-                                        "La luz CLIP queda encendida si se pasó; haz clic para apagarla."));
+    setTooltip (juce::String::fromUTF8 ("Arrastra esto a una pista de audio de Ableton y suéltalo en el compás 1: "
+                                        "es la batería nivelada ya grabada en un WAV. Clic: la muestra en Finder."));
+    setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
-bool OutputMeter::update()
+void DragTile::update()
 {
-    bool changed = false;
-    for (int c = 0; c < 2; ++c)
-    {
-        const float v = std::round (peakHeight (proc.getOutputLevel (c)) * 200.0f) / 200.0f;
-        if (v >= hold[c]) { hold[c] = v; holdTicks[c] = 45; }
-        else if (--holdTicks[c] <= 0) hold[c] = juce::jmax (v, hold[c] - 0.02f);
-        if (! juce::approximatelyEqual (v, shown[c]) || holdTicks[c] <= 0) { shown[c] = v; changed = true; }
-    }
-    if (proc.hasClipped() != shownClip) { shownClip = proc.hasClipped(); changed = true; }
-    return changed;
+    const bool r = proc.getStage() == DrumLevelProcessor::Stage::ready && proc.getExportFile().existsAsFile();
+    if (r != ready) { ready = r; repaint(); }
 }
 
-void OutputMeter::mouseDown (const juce::MouseEvent&)
+void DragTile::paint (juce::Graphics& g)
 {
-    proc.resetClip();
-    update();
-    repaint();
+    auto r = getLocalBounds().toFloat().reduced (1.5f);
+    auto shape = chamfered (r, 10.0f);
+    const auto c = ready ? cyan : textDim.withAlpha (0.45f);
+    g.setColour (c.withAlpha (ready ? 0.10f : 0.03f));
+    g.fillPath (shape);
+    if (ready) drawGlowPath (g, shape, cyan, 1.0f);
+    else
+    {
+        juce::Path dashed;
+        const float dashes[] = { 4.0f, 4.0f };
+        juce::PathStrokeType (1.0f).createDashedStroke (dashed, shape, dashes, 2);
+        g.setColour (c);
+        g.fillPath (dashed);
+    }
+
+    auto icon = r.removeFromLeft (46.0f).withSizeKeepingCentre (22.0f, 22.0f);
+    juce::Path arrow;
+    arrow.startNewSubPath (icon.getCentreX(), icon.getY());
+    arrow.lineTo (icon.getCentreX(), icon.getBottom() - 6.0f);
+    arrow.startNewSubPath (icon.getCentreX() - 6.0f, icon.getBottom() - 12.0f);
+    arrow.lineTo (icon.getCentreX(), icon.getBottom() - 6.0f);
+    arrow.lineTo (icon.getCentreX() + 6.0f, icon.getBottom() - 12.0f);
+    arrow.startNewSubPath (icon.getX(), icon.getBottom());
+    arrow.lineTo (icon.getRight(), icon.getBottom());
+    g.setColour (c);
+    g.strokePath (arrow, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    g.setFont (wide (11.0f, 0.2f));
+    g.drawText (ready ? juce::String::fromUTF8 ("ARRASTRA LA BATERÍA") : juce::String::fromUTF8 ("BATERÍA NIVELADA"),
+                r.removeFromTop (r.getHeight() * 0.55f), juce::Justification::bottomLeft, false);
+    g.setFont (font (10.5f));
+    g.setColour (c.withAlpha (0.75f));
+    g.drawText (ready ? "a tu proyecto (WAV)" : "aparece al capturar", r, juce::Justification::topLeft, false);
 }
 
-void OutputMeter::paint (juce::Graphics& g)
+void DragTile::mouseDown (const juce::MouseEvent&) { dragged = false; }
+
+void DragTile::mouseDrag (const juce::MouseEvent& e)
 {
-    auto r = getLocalBounds().toFloat();
-    auto clip = r.removeFromRight (40.0f).reduced (4.0f, 6.0f);
-    r.removeFromRight (6.0f);
-    auto label = r.removeFromLeft (14.0f);
-    auto scale = r.removeFromBottom (12.0f);
-    const float barH = (r.getHeight() - 4.0f) / 2.0f;
+    if (! ready || dragged || e.getDistanceFromDragStart() < 6) return;
+    dragged = true;
+    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ proc.getExportFile().getFullPathName() }, false, this);
+}
 
-    auto xOf = [&] (float db) { return r.getX() + r.getWidth() * juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f); };
-    const float yellowAt = xOf (-6.0f), redAt = xOf (0.0f);
-    const juce::Colour hot { 0xffff3b30 };
-    for (int c = 0; c < 2; ++c)
-    {
-        auto bar = juce::Rectangle<float> (r.getX(), r.getY() + c * (barH + 4.0f), r.getWidth(), barH);
-        g.setColour (juce::Colours::black.withAlpha (0.7f));
-        g.fillRoundedRectangle (bar, 2.0f);
-        const float x = r.getX() + r.getWidth() * juce::jmax (0.0f, shown[c]);
-        auto lit = bar.withRight (x);
-        auto seg = [&] (float from, float to, juce::Colour col)
-        {
-            auto part = lit.withLeft (juce::jmax (lit.getX(), from)).withRight (juce::jmin (lit.getRight(), to));
-            if (part.getWidth() > 0.0f) { g.setColour (col); g.fillRect (part); }
-        };
-        seg (bar.getX(), yellowAt, dl::green);
-        seg (yellowAt, redAt, juce::Colour (0xffffd23f));
-        seg (redAt, bar.getRight(), hot);
-        const float hx = r.getX() + r.getWidth() * hold[c];
-        if (hold[c] > 0.01f)
-        {
-            g.setColour (hx >= redAt ? hot : dl::text.withAlpha (0.85f));
-            g.fillRect (juce::jmin (hx, bar.getRight() - 2.0f), bar.getY(), 2.0f, bar.getHeight());
-        }
-        g.setFont (plain (9.0f));
-        g.setColour (dl::textDim);
-        g.drawText (c == 0 ? "L" : "R", label.withY (bar.getY()).withHeight (bar.getHeight()), juce::Justification::centredLeft, false);
-    }
-    g.setFont (plain (8.5f));
-    for (int db : { -48, -24, -12, -6, 0 })
-    {
-        const float x = xOf ((float) db);
-        g.setColour (dl::textDim.withAlpha (0.8f));
-        g.fillRect (x - 0.5f, scale.getY(), 1.0f, 3.0f);
-        g.drawText (juce::String (db), juce::Rectangle<float> (x - 14.0f, scale.getY() + 2.0f, 28.0f, 10.0f), juce::Justification::centred, false);
-    }
+void DragTile::mouseUp (const juce::MouseEvent&)
+{
+    if (ready && ! dragged) proc.getExportFile().revealToUser();
+}
 
-    g.setColour (shownClip ? hot : juce::Colours::black.withAlpha (0.7f));
-    g.fillRoundedRectangle (clip, 4.0f);
-    g.setColour (shownClip ? juce::Colours::white : dl::textDim);
-    g.setFont (bold (10.0f, 0.1f));
-    g.drawText ("CLIP", clip, juce::Justification::centred, false);
+//==============================================================================
+void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    const auto b = getLocalBounds().toFloat().reduced (1.0f);
+    const bool on = isEnabled();
+    g.setColour (glass.withAlpha (down ? 0.95f : 0.7f));
+    g.fillPath (chamfered (b, 6.0f));
+    g.setColour ((on ? (highlighted ? cyan : line.brighter (0.4f)) : line).withAlpha (on ? 1.0f : 0.5f));
+    g.strokePath (chamfered (b, 6.0f), juce::PathStrokeType (1.0f));
+
+    const auto c = b.getCentre().translated (0.0f, 2.0f);
+    const float r = 7.0f;
+    juce::Path arc;
+    const float a0 = redo ? -2.4f : 2.4f, a1 = redo ? 0.9f : -0.9f;
+    arc.addCentredArc (c.x, c.y, r, r, 0.0f, a0, a1, true);
+    const auto tip = arc.getCurrentPosition();
+    const auto col = on ? cyan.interpolatedWith (ice, highlighted ? 0.5f : 0.2f) : textDim.withAlpha (0.4f);
+    g.setColour (col);
+    g.strokePath (arc, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    juce::Path head;
+    const float dir = redo ? 1.0f : -1.0f;
+    head.addTriangle (tip.x + dir * 4.5f, tip.y + 1.5f, tip.x - dir * 2.0f, tip.y - 3.5f, tip.x - dir * 1.0f, tip.y + 4.5f);
+    g.fillPath (head);
 }
 
 //==============================================================================
 DrumLevelPanel::DrumLevelPanel (DrumLevelProcessor& p)
-    : proc (p), screen (p), meter (p),
-      level (p, "nivel", "NIVEL", juce::String::fromUTF8 ("Adónde llega cada golpe (pico). Todos los golpes quedan aquí."), dl::green),
-      threshold (p, "umbral", "UMBRAL", juce::String::fromUTF8 ("Golpes más suaves que esto (ghost notes, sangrado) se dejan igual."), dl::orange),
-      amount (p, "cuanto", juce::String::fromUTF8 ("CUÁNTO"), juce::String::fromUTF8 ("100 %: todos los golpes exactamente iguales. Menos: se emparejan solo un poco y queda algo de la dinámica."), dl::red),
-      range (p, "rango", "RANGO", juce::String::fromUTF8 ("Lo máximo que se le sube o se le baja a un golpe."), dl::chrome)
+    : proc (p), screen (p), dragTile (p),
+      level (p, "nivel", "NIVEL", juce::String::fromUTF8 ("Adónde llega cada golpe (pico). Todos los golpes quedan aquí."), green),
+      threshold (p, "umbral", "UMBRAL", juce::String::fromUTF8 ("Golpes más suaves que esto (ghost notes, sangrado) se dejan igual."), pink),
+      amount (p, "cuanto", juce::String::fromUTF8 ("CUÁNTO"), juce::String::fromUTF8 ("100 %: todos los golpes exactamente iguales. Menos: se emparejan solo un poco y queda algo de la dinámica."), cyan),
+      range (p, "rango", "RANGO", juce::String::fromUTF8 ("Lo máximo que se le sube o se le baja a un golpe."), blue)
 {
     brandLogo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
 
-    undoButton.setTooltip (juce::String::fromUTF8 ("Deshace el último cambio. Cmd+Z"));
-    redoButton.setTooltip (juce::String::fromUTF8 ("Rehace lo que deshiciste. Cmd+Shift+Z"));
+    undoButton.setTooltip (juce::String::fromUTF8 ("Deshacer el último cambio (Cmd+Z)"));
+    redoButton.setTooltip (juce::String::fromUTF8 ("Rehacer (Cmd+Shift+Z)"));
     undoButton.onClick = [this] { proc.undoManager.undo(); timerCallback(); };
     redoButton.onClick = [this] { proc.undoManager.redo(); timerCallback(); };
+
+    captureButton.setColour (juce::TextButton::buttonOnColourId, cyan);
+    clearButton.setColour (juce::TextButton::buttonOnColourId, blue);
+    captureButton.setTooltip (juce::String::fromUTF8 ("Pulsa CAPTURAR y dale PLAY: graba la batería nivelada. "
+                                                      "Al dar STOP queda lista para arrastrarla a tu proyecto. También funciona con Freeze."));
+    clearButton.setTooltip (juce::String::fromUTF8 ("Borra la captura para empezar de nuevo."));
+    captureButton.onClick = [this]
+    {
+        const auto st = proc.getStage();
+        if (st == DrumLevelProcessor::Stage::armed || st == DrumLevelProcessor::Stage::capturing) proc.stopCapture();
+        else proc.startCapture();
+        timerCallback();
+    };
+    clearButton.onClick = [this] { proc.clearCapture(); timerCallback(); };
 
     compare.setTooltip (juce::String::fromUTF8 ("Escucha la batería sin nivelar (mismo retardo) para comparar."));
     compare.onClick = [this] { proc.undoManager.beginNewTransaction(); };
     compareAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "comparar", compare);
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &screen, &meter, &undoButton, &redoButton, &compare, &level, &threshold, &amount, &range })
+             &screen, &dragTile, &undoButton, &redoButton, &captureButton, &clearButton, &compare,
+             &level, &threshold, &amount, &range })
         addAndMakeVisible (c);
 
     setWantsKeyboardFocus (true);
@@ -487,48 +422,168 @@ DrumLevelPanel::DrumLevelPanel (DrumLevelProcessor& p)
 
 void DrumLevelPanel::resized()
 {
-    undoButton.setBounds (410, 22, 104, 30);
-    redoButton.setBounds (522, 22, 104, 30);
-    meter.setBounds (680, 12, 300, 46);
-    screen.setBounds (20, 74, 960, 340);
-    level.setBounds (40, 448, 120, 122);
-    threshold.setBounds (190, 448, 120, 122);
-    amount.setBounds (340, 448, 120, 122);
-    range.setBounds (490, 448, 120, 122);
-    compare.setBounds (700, 500, 260, 40);
+    undoButton.setBounds (604, 30, 42, 34);
+    redoButton.setBounds (652, 30, 42, 34);
+    screen.setBounds (36, 128, 928, 304);
+
+    captureButton.setBounds (44, 498, 128, 40);
+    clearButton.setBounds (180, 498, 128, 40);
+
+    level.setBounds (350, 486, 94, 140);
+    threshold.setBounds (446, 486, 94, 140);
+    amount.setBounds (542, 486, 94, 140);
+    range.setBounds (638, 486, 94, 140);
+
+    compare.setBounds (766, 494, 196, 30);
+    dragTile.setBounds (764, 548, 196, 70);
+}
+
+juce::String DrumLevelPanel::statusText() const
+{
+    using S = DrumLevelProcessor::Stage;
+    if (proc.getLastError().isNotEmpty()) return proc.getLastError();
+    switch (proc.getStage())
+    {
+        case S::idle:      return juce::String::fromUTF8 ("PULSA CAPTURAR Y DALE PLAY");
+        case S::armed:     return juce::String::fromUTF8 ("LISTO: DALE PLAY EN ABLETON");
+        case S::capturing: return juce::String::fromUTF8 ("GRABANDO… ") + juce::String (proc.getCapturedSeconds(), 1) + " s  (STOP para terminar)";
+        case S::finishing: return juce::String::fromUTF8 ("GUARDANDO EL WAV…");
+        case S::ready:     return juce::String::fromUTF8 ("LISTO: ARRASTRA LA BATERÍA →");
+    }
+    return {};
 }
 
 void DrumLevelPanel::paint (juce::Graphics& g)
 {
-    auto r = getLocalBounds().toFloat();
-    juce::ColourGradient bgGrad (dl::panel, 0.0f, 0.0f, dl::bg, 0.0f, r.getHeight(), false);
-    g.setGradientFill (bgGrad);
+    const auto b = getLocalBounds().toFloat();
+
+    // Dark mustard background with a soft yellow glow and a fine grid (LACH Background's look, in yellow).
+    g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bgBottom, 0, b.getBottom(), false));
     g.fillAll();
+    g.setGradientFill (juce::ColourGradient (cyan.withAlpha (0.13f), b.getCentreX(), 260.0f,
+                                             cyan.withAlpha (0.0f), b.getCentreX() + 540.0f, 260.0f, true));
+    g.fillRect (b);
+    drawGrid (g, b, 20.0f, 0.025f);
 
-    // Red sparkle strip, like a drum wrap, under the header.
-    auto strip = juce::Rectangle<float> (0.0f, 64.0f, r.getWidth(), 3.0f);
-    g.setGradientFill (juce::ColourGradient (dl::redDark, 0.0f, 0.0f, dl::red, r.getWidth() * 0.5f, 0.0f, false));
-    g.fillRect (strip);
-
-    // Logo (small, top left) + name.
+    // Header: LACH logo top-left, then the plugin's name.
+    g.setOpacity (1.0f);
     if (brandLogo.isValid())
-        g.drawImageWithin (brandLogo, 20, 14, 84, 38, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
-    g.setColour (dl::text);
-    g.setFont (bold (24.0f, 0.18f));
-    g.drawText ("DRUM LEVEL", juce::Rectangle<float> (114.0f, 12.0f, 260.0f, 30.0f), juce::Justification::centredLeft, false);
-    g.setColour (dl::textDim);
-    g.setFont (plain (11.0f));
-    g.drawText (juce::String::fromUTF8 ("solo volumen, golpe por golpe"), juce::Rectangle<float> (115.0f, 40.0f, 260.0f, 16.0f),
+        g.drawImage (brandLogo, juce::Rectangle<float> (24, 15, 136, 48),
+                     juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid | juce::RectanglePlacement::onlyReduceInSize);
+    g.setColour (line);
+    g.fillRect (174.0f, 20.0f, 1.0f, 44.0f);
+    g.setColour (text);
+    g.setFont (wide (28.0f, 0.16f));
+    g.drawText ("DRUM LEVEL", juce::Rectangle<float> (190, 18, 380, 36), juce::Justification::centredLeft, false);
+    g.setColour (cyan);
+    g.setFont (wide (10.5f, 0.35f));
+    g.drawText (juce::String::fromUTF8 ("NIVELADOR DE BATERÍA GOLPE A GOLPE"), juce::Rectangle<float> (192, 54, 400, 16),
                 juce::Justification::centredLeft, false);
 
-    // Readout of the last hit.
-    g.setColour (dl::text);
-    g.setFont (plain (13.0f));
-    g.drawText (readout, juce::Rectangle<float> (24.0f, 418.0f, 950.0f, 22.0f), juce::Justification::centredLeft, false);
+    // HUD line under the header.
+    {
+        juce::Path hud;
+        hud.startNewSubPath (24.0f, 88.0f);
+        hud.lineTo (380.0f, 88.0f);
+        hud.lineTo (392.0f, 82.0f);
+        hud.lineTo (b.getRight() - 300.0f, 82.0f);
+        hud.lineTo (b.getRight() - 288.0f, 88.0f);
+        hud.lineTo (b.getRight() - 24.0f, 88.0f);
+        g.setColour (line);
+        g.strokePath (hud, juce::PathStrokeType (1.0f));
+        for (int i = 0; i < 12; ++i)
+        {
+            g.setColour (cyan.withAlpha (i % 4 == 0 ? 0.8f : 0.3f));
+            g.fillRect (404.0f + (float) i * 8.0f, 78.0f, 4.0f, 2.0f);
+        }
+    }
 
-    // Section line for the knobs.
-    g.setColour (dl::chrome.withAlpha (0.1f));
-    g.fillRect (20.0f, 442.0f, 960.0f, 1.0f);
+    drawOutputMeter (g);
+
+    // Panels.
+    const auto st = proc.getStage();
+    drawPanel (g, { 24, 100, 952, 346 }, "GOLPES", cyan);
+    g.setColour (text);
+    g.setFont (font (12.5f));
+    g.drawText (readout, juce::Rectangle<float> (300, 108, 660, 20), juce::Justification::centredRight, false);
+
+    const bool rec = st == DrumLevelProcessor::Stage::capturing || st == DrumLevelProcessor::Stage::armed;
+    drawPanel (g, { 24, 458, 300, 184 }, "CAPTURA", rec ? alert : cyan);
+    drawPanel (g, { 336, 458, 404, 184 }, "NIVELADO", cyan);
+    drawPanel (g, { 752, 458, 224, 184 }, "SALIDA", blue);
+
+    // Status box.
+    const juce::Rectangle<float> box (44, 552, 264, 66);
+    g.setColour (bgBottom.withAlpha (0.8f));
+    g.fillPath (chamfered (box, 8.0f));
+    g.setColour (line);
+    g.strokePath (chamfered (box, 8.0f), juce::PathStrokeType (1.0f));
+    g.setColour (textDim);
+    g.setFont (wide (8.5f, 0.35f));
+    g.drawText ("ESTADO", box.getX() + 14, box.getY() + 8, 100, 12, juce::Justification::centredLeft, false);
+    g.setColour (rec ? alert.interpolatedWith (ice, 0.2f) : cyan);
+    g.setFont (mono (12.0f));
+    g.drawFittedText (status, juce::Rectangle<int> ((int) box.getX() + 14, (int) box.getY() + 24, (int) box.getWidth() - 24, 36),
+                      juce::Justification::centredLeft, 2);
+}
+
+void DrumLevelPanel::drawOutputMeter (juce::Graphics& g)
+{
+    const auto box = meterArea.toFloat();
+    g.setColour (glass.withAlpha (0.75f));
+    g.fillPath (chamfered (box, 7.0f));
+    g.setColour ((shownClip ? alert : line).withAlpha (0.9f));
+    g.strokePath (chamfered (box, 7.0f), juce::PathStrokeType (1.0f));
+
+    g.setColour (textDim);
+    g.setFont (wide (8.5f, 0.3f));
+    g.drawText ("NIVEL DE SALIDA", box.getX() + 12, box.getY() + 7, 110, 12, juce::Justification::centredLeft, false);
+    const float peakDb = juce::Decibels::gainToDecibels (juce::jmax (meterL, meterR), -60.0f);
+    g.setColour (meterColour (peakDb));
+    g.setFont (mono (11.0f));
+    g.drawText (peakDb <= -59.9f ? juce::String ("-inf") : (peakDb > 0.0f ? "+" : "") + juce::String (peakDb, 1),
+                box.getRight() - 104, box.getY() + 6, 52, 14, juce::Justification::centredRight, false);
+
+    constexpr int segments = 24;
+    const float barX = box.getX() + 26, barW = box.getWidth() - 26 - 50;
+    const float segW = barW / (float) segments;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const float y = box.getY() + 26 + (float) ch * 13;
+        g.setColour (textDim);
+        g.setFont (mono (9.5f));
+        g.drawText (ch == 0 ? "L" : "R", box.getX() + 10, y - 1.5f, 12, 11, juce::Justification::centred, false);
+        const float db = juce::Decibels::gainToDecibels (ch == 0 ? meterL : meterR, -60.0f);
+        for (int i = 0; i < segments; ++i)
+        {
+            const float segDb = -48.0f + 48.0f * (float) (i + 1) / (float) segments;
+            const bool lit = db >= segDb - 48.0f / (float) segments;
+            g.setColour (meterColour (segDb).withAlpha (lit ? 1.0f : 0.13f));
+            g.fillRect (barX + (float) i * segW, y, segW - 1.5f, 9.0f);
+        }
+    }
+
+    // CLIP light: stays on after the output goes over 0 dB, until you click it.
+    const auto led = juce::Rectangle<float> (box.getRight() - 42, box.getY() + 25, 32, 22);
+    g.setColour (shownClip ? alert : alert.withAlpha (0.12f));
+    g.fillRoundedRectangle (led, 3.0f);
+    if (shownClip)
+    {
+        g.setColour (alert.withAlpha (0.35f));
+        g.drawRoundedRectangle (led.expanded (2.0f), 4.0f, 2.0f);
+    }
+    g.setColour (shownClip ? juce::Colours::white : alert.withAlpha (0.6f));
+    g.setFont (wide (8.5f, 0.15f));
+    g.drawText ("CLIP", led, juce::Justification::centred, false);
+}
+
+void DrumLevelPanel::mouseDown (const juce::MouseEvent& e)
+{
+    if (meterArea.contains (e.getPosition()))
+    {
+        proc.resetClip();
+        timerCallback();
+    }
 }
 
 bool DrumLevelPanel::keyPressed (const juce::KeyPress& k)
@@ -545,9 +600,26 @@ bool DrumLevelPanel::keyPressed (const juce::KeyPress& k)
 void DrumLevelPanel::timerCallback()
 {
     if (screen.update()) screen.repaint();
-    if (meter.update()) meter.repaint();
+    dragTile.update();
     undoButton.setEnabled (proc.undoManager.canUndo());
     redoButton.setEnabled (proc.undoManager.canRedo());
+
+    // Meter: instant rise, smooth fall.
+    const float l = proc.getOutputLevel (0), r = proc.getOutputLevel (1);
+    const float nl = l >= meterL ? l : meterL * 0.82f, nr = r >= meterR ? r : meterR * 0.82f;
+    if (std::abs (nl - meterL) > 1.0e-4f || std::abs (nr - meterR) > 1.0e-4f || proc.hasClipped() != shownClip)
+    {
+        meterL = nl; meterR = nr; shownClip = proc.hasClipped();
+        repaint (meterArea);
+    }
+
+    using S = DrumLevelProcessor::Stage;
+    const auto st = proc.getStage();
+    captureButton.setButtonText (st == S::armed || st == S::capturing ? "PARAR" : "CAPTURAR");
+    captureButton.setEnabled (st != S::finishing);
+    clearButton.setEnabled (st == S::ready || st == S::idle);
+    const auto s = statusText();
+    if (s != status || st != shownStage) { status = s; shownStage = st; repaint (24, 458, 300, 184); }
 
     auto& e = proc.getEngine();
     juce::String t;
@@ -557,13 +629,13 @@ void DrumLevelPanel::timerCallback()
     else
     {
         const float g = e.lastGainDb.load();
-        t << juce::String::fromUTF8 ("Último golpe: ") << juce::String (e.lastHitDb.load(), 1) << " dB"
-          << juce::String::fromUTF8 ("   →   volumen ") << (g >= 0 ? "+" : "") << juce::String (g, 1) << " dB"
-          << "      Nivelados: " << leveled << "   Dejados igual: " << ignored;
+        t << juce::String::fromUTF8 ("Último golpe ") << juce::String (e.lastHitDb.load(), 1) << " dB"
+          << juce::String::fromUTF8 ("  →  ") << (g >= 0 ? "+" : "") << juce::String (g, 1) << " dB"
+          << "     Nivelados " << leveled << "   Dejados igual " << ignored;
     }
     if (proc.apvts.getRawParameterValue ("comparar")->load() > 0.5f)
-        t << juce::String::fromUTF8 ("      (escuchando el ORIGINAL)");
-    if (t != readout) { readout = t; repaint (20, 414, 960, 28); }
+        t << juce::String::fromUTF8 ("     (ORIGINAL)");
+    if (t != readout) { readout = t; repaint (300, 104, 670, 26); }
 }
 
 //==============================================================================

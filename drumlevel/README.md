@@ -25,7 +25,11 @@ no toca el transiente ni el release: dentro de cada golpe el volumen no se mueve
 
 ## Grabar el resultado en Ableton
 
-Funciona en vivo, así que cualquiera de estas sirve:
+**CAPTURAR** (lo más fácil): pulsa CAPTURAR, dale PLAY (desde donde quieras) y al final STOP.
+La batería nivelada queda en un WAV de 32 bits (en Música/LACH Drum Level/Capturas). Arrastra el
+recuadro "ARRASTRA LA BATERÍA" a una pista de audio y suéltalo en el compás 1: queda alineado.
+
+También funciona en vivo, así que cualquiera de estas sirve:
 - Clic derecho en la pista → **Freeze Track** y luego **Flatten**.
 - O crea una pista de audio con entrada "Resampling" / la pista de la batería y graba.
 - O exporta la pista (Export Audio/Video) con el plugin puesto.
