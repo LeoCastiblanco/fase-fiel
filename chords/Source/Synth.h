@@ -50,7 +50,7 @@ namespace Sound
     {
     public:
         void prepare (double sampleRate);
-        void start (int note, float velocity, const Params&, juce::Random&);
+        void start (int note, float velocity, const Params&, juce::Random&, float attackCap = -1.0f, float gain = 1.0f);
         void release();
         void kill() { active = false; }
         /** Quick (~8 ms) fade to silence, used when this voice is stolen or retriggered. */
@@ -60,6 +60,7 @@ namespace Sound
 
         bool active = false, held = false;
         float fadeGain = 1.0f, fadeStep = 0.0f;
+        float attackCap = -1.0f, noteGain = 1.0f;   // arpeggio notes: attack that fits the note, level boost
         int note = -1;
         juce::uint32 age = 0;
 
@@ -90,7 +91,7 @@ namespace Sound
     private:
         double sr = 44100.0, ph = 0;
         int note = -1, type = 0;
-        float vel = 1.0f, pitchEnv = 0.0f, decayEnv = 1.0f, lp = 0.0f, filtEnv = 0.0f;
+        float vel = 1.0f, pitchEnv = 0.0f, decayEnv = 1.0f, lp = 0.0f, filtEnv = 0.0f, levelSm = -1.0f;
         juce::ADSR env;
     };
 
@@ -102,7 +103,9 @@ namespace Sound
 
         void prepare (double sampleRate);
         void setParams (const Params& p) { params = p; }
-        void noteOn (int note, float velocity);
+        /** attackCap (seconds, < 0 = none) keeps short arpeggio notes from ending inside a slow attack;
+            gain lifts single arpeggio notes to the level of a full chord. */
+        void noteOn (int note, float velocity, float attackCap = -1.0f, float gain = 1.0f);
         void noteOff (int note);
         void bassOn (int note, float velocity);
         void bassOff (int note);

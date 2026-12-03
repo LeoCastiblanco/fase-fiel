@@ -291,6 +291,54 @@ static void processorTests (const juce::File& pics)
         proc.undoManager.clearUndoHistory();
     }
 
+    // Balance: arpeggio vs. held chord vs. bass, for every factory preset
+    {
+        auto setP = [&] (const char* id, float v) { auto* p = proc.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+        auto measure = [&] (int preset, bool arpOn, bool bassOn, bool average = false) -> double
+        {
+            proc.loadPreset (preset);
+            setP ("arpOn", arpOn ? 1.0f : 0.0f); setP ("arpRate", 3.0f); setP ("arpMode", 0.0f); setP ("arpGate", 0.6f);
+            setP ("bassMode", bassOn ? 1.0f : 0.0f);
+            proc.prepareToPlay (sr, block);
+            FakeHead head; proc.setPlayHead (&head);
+            // Loudest 250 ms window (a decaying pluck is judged at its attack, like the ear does).
+            double sum = 0.0, best = 0.0, all = 0.0; long cnt = 0, allCnt = 0;
+            const int blocks = (int) (3.0 * sr / block), win = (int) (0.25 * sr / block);
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::MidiBuffer m;
+                if (b == 0) m.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+                proc.processBlock (buf, m);
+                head.ppq += block * 2.0 / sr;
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < block; ++i) { const double x = buf.getSample (c, i); sum += x * x; ++cnt; if (b * block > sr / 2) { all += x * x; ++allCnt; } }
+                if ((b + 1) % win == 0) { best = juce::jmax (best, sum / juce::jmax (1L, cnt)); sum = 0.0; cnt = 0; }
+            }
+            if (average) { sum = all; cnt = allCnt; } else { sum = best; cnt = 1; }
+            juce::MidiBuffer off; off.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+            proc.processBlock (buf, off);
+            proc.setPlayHead (nullptr);
+            return sum / juce::jmax (1L, cnt);
+        };
+        double worstArp = 0.0, worstArpLoud = -100.0, worstBass = -100.0; juce::String worstArpName, worstBassName;
+        const auto& fac = Presets::factory();
+        juce::String report;
+        for (int i = 0; i < (int) fac.size(); ++i)
+        {
+            const double chord = measure (i, false, false), arp = measure (i, true, false);
+            const double arpAvg = measure (i, true, false, true), arpBass = measure (i, true, true, true);
+            const double arpDb = 10.0 * std::log10 (arp / chord);                    // arpeggio vs. held chord
+            const double bassDb = 10.0 * std::log10 (juce::jmax (1e-12, arpBass - arpAvg) / arpAvg);   // bass vs. arpeggio
+            report << fac[(size_t) i].name << ": arpegio " << juce::String (arpDb, 1) << " dB vs acorde, bajo " << juce::String (bassDb, 1) << " dB vs arpegio\n";
+            if (arpDb < worstArp) { worstArp = arpDb; worstArpName = fac[(size_t) i].name; }
+            worstArpLoud = juce::jmax (worstArpLoud, arpDb);
+            if (bassDb > worstBass) { worstBass = bassDb; worstBassName = fac[(size_t) i].name; }
+        }
+        if (pics != juce::File()) pics.getChildFile ("balance-arpegio.txt").replaceWithText (report);
+        CHECK (worstArp > -4.0 && worstArpLoud < 6.0, "arpegio al nivel del acorde (entre " + juce::String (worstArp, 1) + " dB en " + worstArpName + " y +" + juce::String (worstArpLoud, 1) + " dB)");
+        CHECK (worstBass < 2.0, "con arpegio el bajo no tapa las notas (peor: " + worstBassName + " +" + juce::String (worstBass, 1) + " dB)");
+        setP ("arpOn", 0.0f); setP ("bassMode", 1.0f);
+    }
+
     // Hits genre: borrowed V (major) in the Andalusian cadence
     {
         const auto hits = Theory::progressionsForGenre (6);

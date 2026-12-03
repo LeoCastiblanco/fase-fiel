@@ -208,6 +208,8 @@ void ChordsProcessor::readParams()
     sp.tremolo = raw (s, "tremolo"); sp.analogDrift = raw (s, "analog"); sp.velSens = raw (s, "velSens");
     sp.width = raw (s, "width");
     sp.bassType = rawi (s, "bassType"); sp.bassLevelDb = raw (s, "bassLevel");
+    // With the arpeggiator (single short notes) a long held bass sounds too heavy: sit it 4 dB lower.
+    if (raw (s, "arpOn") > 0.5f && raw (s, "rhyOn") < 0.5f) sp.bassLevelDb -= 4.0f;
 
     fp.chorusMix = raw (s, "chorusMix"); fp.chorusRate = raw (s, "chorusRate"); fp.chorusDepth = raw (s, "chorusDepth");
     fp.tapeDrive = raw (s, "tapeDrive"); fp.tapeWow = raw (s, "tapeWow"); fp.tone = raw (s, "tone");
@@ -420,11 +422,16 @@ void ChordsProcessor::arpStep (int offset, double stepSamples, juce::MidiBuffer&
     const float human = raw (apvts, "humanize");
     const juce::int64 offTime = clock + offset + (juce::int64) juce::jmax (8.0, raw (apvts, "arpGate") * stepSamples * 0.98);
 
+    // Arpeggio notes are short: their attack must fit inside the note (slow pads would never open),
+    // and a single note is lifted to sit at the level of the full chord.
+    const float noteSecs = (float) ((double) (offTime - clock - offset) / sr);
+    const float attackCap = juce::jmax (0.003f, 0.3f * noteSecs);
+    const float gain = mode == 5 ? 1.0f : 1.3f;
     auto play = [&] (int note)
     {
         note = juce::jlimit (0, 127, note);
         const float v = juce::jlimit (0.05f, 1.0f, vel * (1.0f - human * 0.3f * rng.nextFloat()));
-        synth.noteOn (note, v);
+        synth.noteOn (note, v, attackCap, gain);
         if (chordCount[(size_t) note]++ == 0) out.addEvent (juce::MidiMessage::noteOn (1, note, v), offset);
         if (numArpOffs < (int) arpOffs.size()) arpOffs[(size_t) numArpOffs++] = { offTime, note };
     };

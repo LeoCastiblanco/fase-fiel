@@ -56,9 +56,10 @@ void Voice::prepare (double sampleRate)
     fenv.setSampleRate (sr);
 }
 
-void Voice::start (int n, float velocity, const Params& p, juce::Random& r)
+void Voice::start (int n, float velocity, const Params& p, juce::Random& r, float cap, float gain)
 {
     note = n;
+    attackCap = cap; noteGain = gain;
     fadeGain = 1.0f; fadeStep = 0.0f;
     vel = velocity;
     active = held = true;
@@ -80,8 +81,10 @@ void Voice::start (int n, float velocity, const Params& p, juce::Random& r)
     ic1eq = ic2eq = ic1eqB = ic2eqB = 0.0f;
     coefCounter = 0;
 
-    amp.setParameters ({ juce::jmax (0.003f, p.ampA), p.ampD, p.ampS, juce::jmax (0.012f, p.ampR) });
-    fenv.setParameters ({ p.filA, p.filD, p.filS, p.filR });
+    const float a = attackCap > 0.0f ? juce::jmin (p.ampA, attackCap) : p.ampA;
+    const float fa = attackCap > 0.0f ? juce::jmin (p.filA, attackCap) : p.filA;
+    amp.setParameters ({ juce::jmax (0.003f, a), p.ampD, p.ampS, juce::jmax (0.012f, p.ampR) });
+    fenv.setParameters ({ fa, p.filD, p.filS, p.filR });
     amp.reset(); fenv.reset();
     amp.noteOn();
     fenv.noteOn();
@@ -99,8 +102,9 @@ void Voice::render (float* left, float* right, int num, const Params& p)
     if (! active) return;
 
     // Minimum attack/release so a note never starts or stops with a step (click).
-    amp.setParameters ({ juce::jmax (0.003f, p.ampA), p.ampD, p.ampS, juce::jmax (0.012f, p.ampR) });
-    fenv.setParameters ({ p.filA, p.filD, p.filS, p.filR });
+    const float atk = attackCap > 0.0f ? juce::jmin (p.ampA, attackCap) : p.ampA;
+    amp.setParameters ({ juce::jmax (0.003f, atk), p.ampD, p.ampS, juce::jmax (0.012f, p.ampR) });
+    fenv.setParameters ({ attackCap > 0.0f ? juce::jmin (p.filA, attackCap) : p.filA, p.filD, p.filS, p.filR });
 
     const double baseHz = 440.0 * std::pow (2.0, (note - 69) / 12.0);
     const double osc2Mul = std::pow (2.0, (double) (p.osc2Oct - 1)) * std::pow (2.0, p.detune / 1200.0);
@@ -183,7 +187,7 @@ void Voice::render (float* left, float* right, int num, const Params& p)
 
         const float trem = 1.0f - p.tremolo * (0.5f + 0.5f * lfo);
         const float a = amp.getNextSample();
-        y *= a * velGain * trem * 0.16f * fadeGain;
+        y *= a * velGain * trem * 0.16f * fadeGain * noteGain;
         left[i]  += y * gl;
         right[i] += y * gr;
 
@@ -216,7 +220,10 @@ void BassVoice::render (float* left, float* right, int num, const Params& p)
 {
     if (! env.isActive()) return;
     const double base = 440.0 * std::pow (2.0, (note - 69) / 12.0);
-    const float gain = juce::Decibels::decibelsToGain (p.bassLevelDb) * 0.5f * (0.6f + 0.4f * vel);
+    const float level = juce::Decibels::decibelsToGain (p.bassLevelDb);
+    if (levelSm < 0.0f) levelSm = level;
+    const float levelCoef = 1.0f - std::exp (-1.0f / (0.03f * (float) sr));   // level changes glide over ~30 ms
+    const float velGain = 0.5f * (0.6f + 0.4f * vel);
     const float pitchCoef = (float) std::exp (-1.0 / (0.035 * sr));
     const float decayCoef = (float) std::exp (-1.0 / (1.6 * sr));
     const float filtCoef  = (float) std::exp (-1.0 / (0.15 * sr));
@@ -244,7 +251,8 @@ void BassVoice::render (float* left, float* right, int num, const Params& p)
         }
         advance (ph, dt);
         pitchEnv *= pitchCoef; decayEnv *= decayCoef; filtEnv *= filtCoef;
-        const float y = s * env.getNextSample() * gain * fadeGain;
+        levelSm += levelCoef * (level - levelSm);
+        const float y = s * env.getNextSample() * levelSm * velGain * fadeGain;
         left[i] += y; right[i] += y;
         if (fadeStep > 0.0f && (fadeGain -= fadeStep) <= 0.0f) { env.reset(); note = -1; fadeStep = 0.0f; fadeGain = 1.0f; break; }
         if (! env.isActive()) { note = -1; break; }
@@ -281,7 +289,7 @@ void Synth::ghost (const Voice& v)
     slot->beginFade();
 }
 
-void Synth::noteOn (int n, float velocity)
+void Synth::noteOn (int n, float velocity, float attackCap, float gain)
 {
     Voice* target = nullptr;
     for (auto& v : voices) if (v.active && v.note == n) { target = &v; break; }
@@ -294,7 +302,7 @@ void Synth::noteOn (int n, float velocity)
     }
     if (target->active) ghost (*target);
     target->age = ++counter;
-    target->start (n, velocity, params, rnd);
+    target->start (n, velocity, params, rnd, attackCap, gain);
 }
 
 void Synth::noteOff (int n)
