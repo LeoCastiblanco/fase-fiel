@@ -369,6 +369,7 @@ int main (int argc, char** argv)
             savePicture (ed->getPanel(), pic ("-frecuencia"));
             ed->getPanel().showTab (GraphView::Mode::phase);
             savePicture (ed->getPanel(), pic ("-fase"));
+            check (ExplainBox::aboutThisPlugin (GraphView::Mode::phase, r).contains ("fase"), "phase explanation talks about this plugin");
         }
         Saturator sat;
         proc.setResultForTests (measure (sat, -6.0f), "Saturador de prueba");

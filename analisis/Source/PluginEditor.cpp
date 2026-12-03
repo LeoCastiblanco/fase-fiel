@@ -373,6 +373,89 @@ void BandStrip::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+juce::String ExplainBox::title (GraphView::Mode m)
+{
+    switch (m)
+    {
+        case GraphView::Mode::frequency:  return u ("¿QUÉ ES LA FRECUENCIA?");
+        case GraphView::Mode::phase:      return u ("¿QUÉ ES LA FASE?");
+        case GraphView::Mode::distortion: return u ("¿QUÉ ES LA DISTORSIÓN?");
+    }
+    return {};
+}
+
+juce::String ExplainBox::body (GraphView::Mode m)
+{
+    switch (m)
+    {
+        case GraphView::Mode::frequency:
+            return u ("Cuánto sube o baja el plugin cada frecuencia: graves a la izquierda, agudos a la derecha.\n"
+                      "•  Arriba de 0 = la sube. Abajo de 0 = la baja.\n"
+                      "•  Línea plana en 0 = no cambia el tono.\n"
+                      "Es como la curva de un EQ, pero medida de verdad.");
+        case GraphView::Mode::phase:
+            return u ("Si el plugin retrasa un poquito unas frecuencias respecto a otras (como mover el micrófono unos milímetros solo para esos tonos).\n"
+                      "•  Línea plana en 0° = no mueve nada.\n"
+                      "•  Un EQ siempre mueve la fase donde ecualiza: es normal.\n"
+                      "•  Importa al mezclar con la pista original (paralelo, varios micros, bombo con bajo): mucha fase = sonido hueco o débil.\n"
+                      "•  Si salta de +180° a -180° es la curva dando la vuelta, no un error.");
+        case GraphView::Mode::distortion:
+            return u ("Le mandamos una nota pura (1 kHz) y vemos qué notas extra agrega: los armónicos. Barras más altas = más color.\n"
+                      "•  PARES (azul: 2º, 4º...): cálidos y musicales, como válvulas o cinta.\n"
+                      "•  IMPARES (verde: 3º, 5º...): más filo, como transistores o saturación dura.\n"
+                      "•  Sin barras = limpio. THD es el total: menos de 0.1 % casi no se oye; más de 1 % ya colorea.");
+    }
+    return {};
+}
+
+juce::String ExplainBox::aboutThisPlugin (GraphView::Mode m, const AnalysisResult& r)
+{
+    if (! r.ok || r.kind == AnalysisResult::Kind::silent) return {};
+    switch (m)
+    {
+        case GraphView::Mode::frequency: return Analyzer::verdict (r);
+        case GraphView::Mode::phase:
+            if (r.maxPhaseDeg < 1.0f)  return u ("No mueve la fase: puedes mezclarlo en paralelo sin problema.");
+            if (r.maxPhaseDeg < 45.0f) return u ("Mueve poco la fase (hasta ") + juce::String (juce::roundToInt (r.maxPhaseDeg)) + u ("°): seguro para mezclar en paralelo.");
+            return u ("Mueve bastante la fase (hasta ") + juce::String (juce::roundToInt (r.maxPhaseDeg))
+                   + u ("°): normal en un EQ, pero cuidado si lo mezclas en paralelo con la pista original.");
+        case GraphView::Mode::distortion: return Analyzer::distortionText (r);
+    }
+    return {};
+}
+
+void ExplainBox::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.25f));
+    g.fillRoundedRectangle (r.translated (0.0f, 3.0f), 8.0f);
+    g.setColour (lab::frame.withAlpha (0.94f));
+    g.fillRoundedRectangle (r, 8.0f);
+    g.setColour (lab::accent.withAlpha (0.8f));
+    g.drawRoundedRectangle (r, 8.0f, 1.2f);
+
+    auto in = r.reduced (14.0f, 10.0f);
+    g.setColour (lab::accent);
+    g.setFont (lab::font (11.5f, true));
+    g.drawText (title (mode), in.removeFromTop (16.0f), juce::Justification::centredLeft, false);
+    in.removeFromTop (4.0f);
+
+    const auto about = plugin ? aboutThisPlugin (mode, res) : juce::String();
+    auto aboutArea = about.isNotEmpty() ? in.removeFromBottom (36.0f) : juce::Rectangle<float>();
+    g.setColour (lab::text);
+    g.setFont (lab::font (12.5f));
+    g.drawFittedText (body (mode), in.toNearestInt(), juce::Justification::topLeft, 14, 1.0f);
+    if (about.isNotEmpty())
+    {
+        g.setColour (lab::edge.brighter (0.3f));
+        g.fillRect (aboutArea.getX(), aboutArea.getY(), aboutArea.getWidth(), 1.0f);
+        g.setColour (lab::accent);
+        g.setFont (lab::font (12.0f, true));
+        g.drawFittedText (u ("En este plugin: ") + about, aboutArea.withTrimmedTop (5.0f).toNearestInt(), juce::Justification::topLeft, 2, 1.0f);
+    }
+}
+
+//==============================================================================
 void UndoButton::paintButton (juce::Graphics& g, bool over, bool down)
 {
     auto r = getLocalBounds().toFloat().reduced (0.5f);
@@ -515,6 +598,12 @@ PiPanel::PiPanel (PiProcessor& p) : proc (p), meter (p)
     loadButton.onClick = [this] { showLoadMenu(); };
     openButton.onClick = [this] { openPluginWindow(); };
     removeButton.onClick = [this] { proc.removePluginUndoable(); refreshNow(); };
+    explainButton.setClickingTogglesState (true);
+    explainButton.setToggleState ((bool) proc.apvts.state.getProperty ("explicar", true), juce::dontSendNotification);
+    explainButton.setTooltip (u ("Muestra u oculta la explicación del gráfico."));
+    explainButton.onClick = [this] { proc.apvts.state.setProperty ("explicar", explainButton.getToggleState(), nullptr); updateExplain(); };
+    addChildComponent (explain);
+    explain.setInterceptsMouseClicks (false, false);
     undoButton.setTooltip (u ("Deshacer (Cmd+Z)"));
     redoButton.setTooltip (u ("Rehacer (Cmd+Shift+Z)"));
     undoButton.onClick = [this] { doUndo (false); };
@@ -545,7 +634,7 @@ PiPanel::PiPanel (PiProcessor& p) : proc (p), meter (p)
     levelAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "nivel", level);
     level.onDragEnd = [this] { proc.requestAnalysis(); };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &undoButton, &redoButton, &graph, &bands, &meter, &loadButton, &openButton, &removeButton,
+    for (auto* c : std::initializer_list<juce::Component*> { &explainButton, &undoButton, &redoButton, &graph, &bands, &meter, &loadButton, &openButton, &removeButton,
                                                              &analyseButton, &listen, &autoButton, &level })
         addAndMakeVisible (c);
 
@@ -566,9 +655,24 @@ PiPanel::~PiPanel()
     closePluginWindow();
 }
 
+void PiPanel::updateExplain()
+{
+    // Bottom-left of the graph for frequency/phase (curves usually sit around the middle line),
+    // top-right for distortion (the bars grow from the bottom).
+    const bool dist = graph.getMode() == GraphView::Mode::distortion;
+    const int w = 350, h = dist ? 218 : (graph.getMode() == GraphView::Mode::phase ? 236 : 166);
+    explain.setBounds (dist ? graph.getRight() - w - 14 : graph.getX() + 60,
+                       dist ? graph.getY() + 34 : graph.getBottom() - h - 40, w, h);
+    explain.set (graph.getMode(), shown, proc.hasPlugin());
+    explain.setVisible (explainButton.getToggleState());
+    explain.toFront (false);
+    if (browser.isVisible()) browser.toFront (false);
+}
+
 void PiPanel::showTab (GraphView::Mode m)
 {
     graph.setMode (m);
+    updateExplain();
     tabFreq.setToggleState (m == GraphView::Mode::frequency, juce::dontSendNotification);
     tabPhase.setToggleState (m == GraphView::Mode::phase, juce::dontSendNotification);
     tabDist.setToggleState (m == GraphView::Mode::distortion, juce::dontSendNotification);
@@ -588,6 +692,8 @@ void PiPanel::resized()
     tabPhase.setBounds (156, 130, 100, 28);
     tabDist.setBounds (260, 130, 128, 28);
     graph.setBounds (24, 164, 652, 318);
+    explainButton.setBounds (548, 130, 128, 28);
+    updateExplain();
 
     listen.setBounds (706, 390, 254, 24);
     autoButton.setBounds (706, 418, 254, 24);
@@ -640,6 +746,7 @@ void PiPanel::timerCallback()
         shownBusy = busy;
         shown = proc.getResult();
         graph.setResult (shown, proc.hasPlugin());
+        updateExplain();
         bands.setResult (shown);
         analyseButton.setButtonText (busy && ! shown.ok ? u ("MIDIENDO...") : u ("ANALIZAR"));
         repaint();

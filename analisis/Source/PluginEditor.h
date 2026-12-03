@@ -122,6 +122,24 @@ private:
 };
 
 //==============================================================================
+/** Box over the graph that explains, in musician words, what the current graph means and
+    what it says about the loaded plugin. Toggled with the EXPLICAR button. */
+class ExplainBox : public juce::Component
+{
+public:
+    void set (GraphView::Mode m, const AnalysisResult& r, bool hasPlugin) { mode = m; res = r; plugin = hasPlugin; repaint(); }
+    void paint (juce::Graphics&) override;
+    static juce::String title (GraphView::Mode);
+    static juce::String body (GraphView::Mode);
+    static juce::String aboutThisPlugin (GraphView::Mode, const AnalysisResult&);
+
+private:
+    GraphView::Mode mode = GraphView::Mode::frequency;
+    AnalysisResult res;
+    bool plugin = false;
+};
+
+//==============================================================================
 class PiPanel : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
@@ -166,6 +184,9 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     PluginBrowser browser;
     UndoButton undoButton { false }, redoButton { true };
+    ExplainBox explain;
+    juce::TextButton explainButton { juce::String::fromUTF8 ("?  EXPLICAR") };
+    void updateExplain();
     bool keyPressed (const juce::KeyPress&) override;
     void doUndo (bool redo);
     std::unique_ptr<HostedWindow> window;
