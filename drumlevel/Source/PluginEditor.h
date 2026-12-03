@@ -19,7 +19,7 @@ struct LabelledKnob : public juce::Component
 };
 
 //==============================================================================
-/** The screen: the drums as they come in (white line), as they leave (yellow), a mark on every
+/** The screen: the drums as they come in (white line), as they leave (blue), a mark on every
     hit with the volume it got, the NIVEL line (green, where hits land) and the UMBRAL line (pink,
     softer hits are left alone). Both lines can be dragged up and down. */
 class HitScreen : public juce::Component, public juce::SettableTooltipClient

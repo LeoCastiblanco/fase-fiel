@@ -43,7 +43,7 @@ void LabelledKnob::paint (juce::Graphics& g)
 HitScreen::HitScreen (DrumLevelProcessor& p) : proc (p)
 {
     setTooltip (juce::String::fromUTF8 (
-        "Línea blanca: la batería como entra. Amarillo: como sale, con cada golpe al mismo nivel. "
+        "Línea blanca: la batería como entra. Azul: como sale, con cada golpe al mismo nivel. "
         "Línea verde = NIVEL (adonde llegan los golpes). Línea rosada = UMBRAL (los golpes más suaves, "
         "como ghost notes, se dejan igual). Arrastra las líneas hacia arriba o abajo."));
 }
@@ -206,7 +206,7 @@ void HitScreen::paint (juce::Graphics& g)
         if (! gainStarted) { gainLine.startNewSubPath (x, gy); gainStarted = true; }
         else gainLine.lineTo (x, gy);
     }
-    g.setColour (Gold::cyan.withAlpha (0.55f));
+    g.setColour (Gold::wave.withAlpha (0.7f));
     g.fillRectList (outBars);
     g.setColour (Gold::ice.withAlpha (0.75f));
     g.strokePath (inTop, juce::PathStrokeType (1.0f));
