@@ -38,6 +38,7 @@ public:
 private:
     DrumLevelProcessor& proc;
     std::int64_t shownWritten = -1;
+    float shownTarget = 0.0f;
     juce::RangedAudioParameter* dragging = nullptr;
 
     juce::Rectangle<float> area() const;
@@ -96,14 +97,16 @@ private:
     DragTile dragTile;
     IconButton undoButton { false }, redoButton { true };
     juce::TextButton captureButton { "CAPTURAR" }, clearButton { "BORRAR" };
-    juce::ToggleButton compare { "ESCUCHAR ORIGINAL" };
+    juce::ToggleButton compare { "ESCUCHAR ORIGINAL" }, autoToggle { "NIVEL AUTO" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> compareAtt;
     LabelledKnob level, threshold, amount, range;
 
     const juce::Rectangle<int> meterArea { 710, 16, 266, 58 };
     float meterL = 0.0f, meterR = 0.0f;
     bool shownClip = false;
-    juce::String readout, status;
+    juce::String readout, status, barText;
+    bool shownPlaying = false;
     DrumLevelProcessor::Stage shownStage = DrumLevelProcessor::Stage::idle;
 };
 

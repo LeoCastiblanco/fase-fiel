@@ -56,6 +56,19 @@ public:
     static juce::File dataFolder();
     void updateTrackProperties (const TrackProperties& p) override { trackName = p.name; }
 
+    /** Song position for the screen: bar and beat (from 1), or false if the host gives none. */
+    bool getBarBeat (int& bar, int& beat) const noexcept
+    {
+        if (! hasHostPosition.load()) return false;
+        const double beatLen = 4.0 / juce::jmax (1, sigDen.load());
+        const double barLen = beatLen * juce::jmax (1, sigNum.load());
+        const double ppq = juce::jmax (0.0, hostPpq.load());
+        bar = (int) std::floor (ppq / barLen) + 1;
+        beat = (int) std::floor (std::fmod (ppq, barLen) / beatLen) + 1;
+        return true;
+    }
+    bool isHostPlaying() const noexcept { return hostPlaying.load(); }
+
     juce::UndoManager undoManager;
     juce::AudioProcessorValueTreeState apvts;
 
@@ -68,8 +81,12 @@ private:
     std::atomic<float>* pAmount = nullptr;
     std::atomic<float>* pRange = nullptr;
     std::atomic<float>* pCompare = nullptr;
+    std::atomic<float>* pAuto = nullptr;
     std::atomic<float> outMeter[2] { { 0.0f }, { 0.0f } };
     std::atomic<bool> clipped { false };
+    std::atomic<double> hostPpq { 0.0 };
+    std::atomic<int> sigNum { 4 }, sigDen { 4 };
+    std::atomic<bool> hostPlaying { false }, hasHostPosition { false };
 
     void timerCallback() override;
     void finishCapture();

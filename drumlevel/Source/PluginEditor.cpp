@@ -77,8 +77,10 @@ juce::RangedAudioParameter* HitScreen::lineAt (float y) const
 {
     juce::RangedAudioParameter* best = nullptr;
     float bestDist = 7.0f;
+    const bool isAuto = proc.apvts.getRawParameterValue ("auto")->load() > 0.5f;
     for (auto id : { "nivel", "umbral" })
     {
+        if (isAuto && juce::String (id) == "nivel") continue;   // in AUTO the green line moves by itself
         auto* prm = proc.apvts.getParameter (id);
         const float db = prm->convertFrom0to1 (prm->getValue());
         for (bool top : { true, false })
@@ -122,8 +124,10 @@ void HitScreen::mouseUp (const juce::MouseEvent&)
 bool HitScreen::update()
 {
     const auto w = proc.getEngine().getDisplay().written.load (std::memory_order_acquire);
-    if (w == shownWritten) return false;
+    const float t = proc.getEngine().targetNowDb.load();
+    if (w == shownWritten && t == shownTarget) return false;
     shownWritten = w;
+    shownTarget = t;
     return true;
 }
 
@@ -206,9 +210,9 @@ void HitScreen::paint (juce::Graphics& g)
         }
         if (hit != 0) marks.push_back ({ x, hit, gDb });
 
-        // Volume curve in its own lane under the screen: up = louder, down = softer (±12 dB).
+        // Volume curve in its own lane under the screen: up = louder, down = softer (±24 dB).
         const auto lane = gainLane();
-        const float gy = lane.getCentreY() - juce::jlimit (-12.0f, 12.0f, gDb) / 12.0f * lane.getHeight() * 0.5f;
+        const float gy = lane.getCentreY() - juce::jlimit (-24.0f, 24.0f, gDb) / 24.0f * lane.getHeight() * 0.5f;
         if (! gainStarted) { gainLine.startNewSubPath (x, gy); gainStarted = true; }
         else gainLine.lineTo (x, gy);
     }
@@ -235,9 +239,9 @@ void HitScreen::paint (juce::Graphics& g)
         g.drawHorizontalLine ((int) lane.getCentreY(), lane.getX(), lane.getRight());
         g.setFont (plain (9.5f));
         g.setColour (Gold::textDim);
-        g.drawText ("+12", juce::Rectangle<float> (lane.getRight() + 4.0f, lane.getY() - 5.0f, 30.0f, 10.0f), juce::Justification::centredLeft, false);
+        g.drawText ("+24", juce::Rectangle<float> (lane.getRight() + 4.0f, lane.getY() - 5.0f, 30.0f, 10.0f), juce::Justification::centredLeft, false);
         g.drawText ("0", juce::Rectangle<float> (lane.getRight() + 4.0f, lane.getCentreY() - 5.0f, 30.0f, 10.0f), juce::Justification::centredLeft, false);
-        g.drawText ("-12", juce::Rectangle<float> (lane.getRight() + 4.0f, lane.getBottom() - 5.0f, 30.0f, 10.0f), juce::Justification::centredLeft, false);
+        g.drawText ("-24", juce::Rectangle<float> (lane.getRight() + 4.0f, lane.getBottom() - 5.0f, 30.0f, 10.0f), juce::Justification::centredLeft, false);
         g.setFont (bold (10.0f, 0.12f));
         g.drawText ("VOLUMEN QUE RECIBE CADA GOLPE", juce::Rectangle<float> (lane.getX(), lane.getY() - 13.0f, 300.0f, 12.0f),
                     juce::Justification::centredLeft, false);
@@ -249,10 +253,12 @@ void HitScreen::paint (juce::Graphics& g)
     }
 
     // Lines.
+    const bool isAuto = proc.apvts.getRawParameterValue ("auto")->load() > 0.5f;
     auto line = [&] (const char* id, juce::Colour col, const juce::String& label, bool dashed)
     {
         auto* prm = proc.apvts.getParameter (id);
-        const float db = prm->convertFrom0to1 (prm->getValue());
+        float db = prm->convertFrom0to1 (prm->getValue());
+        if (isAuto && juce::String (id) == "nivel") db = proc.getEngine().targetNowDb.load();
         for (bool top : { true, false })
         {
             const float y = yOfDb (db, top);
@@ -270,7 +276,7 @@ void HitScreen::paint (juce::Graphics& g)
                     juce::Rectangle<float> (a.getX() + 6.0f, y - 16.0f, 200.0f, 14.0f), juce::Justification::centredLeft, false);
     };
     line ("umbral", Gold::pink, "UMBRAL", true);
-    line ("nivel", Gold::green, "NIVEL", false);
+    line ("nivel", Gold::green, isAuto ? "NIVEL AUTO" : "NIVEL", false);
 
     // A mark on every hit: yellow triangle + the volume it got; grey = left alone.
     g.setFont (bold (10.0f));
@@ -393,8 +399,8 @@ void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
 //==============================================================================
 DrumLevelPanel::DrumLevelPanel (DrumLevelProcessor& p)
     : proc (p), screen (p), dragTile (p),
-      level (p, "nivel", "NIVEL", juce::String::fromUTF8 ("Adónde llega cada golpe (pico). Todos los golpes quedan aquí."), green),
-      threshold (p, "umbral", "UMBRAL", juce::String::fromUTF8 ("Golpes más suaves que esto (ghost notes, sangrado) se dejan igual."), pink),
+      level (p, "nivel", "NIVEL", juce::String::fromUTF8 ("Solo con NIVEL AUTO apagado: adónde llega cada golpe (pico)."), green),
+      threshold (p, "umbral", "UMBRAL", juce::String::fromUTF8 ("Los golpes más suaves que esta línea (ghost notes, sangrado de otros tambores) no se tocan. Súbelo si quieres que las ghost notes se queden suaves."), pink),
       amount (p, "cuanto", juce::String::fromUTF8 ("CUÁNTO"), juce::String::fromUTF8 ("100 %: todos los golpes exactamente iguales. Menos: se emparejan solo un poco y queda algo de la dinámica."), cyan),
       range (p, "rango", "RANGO", juce::String::fromUTF8 ("Lo máximo que se le sube o se le baja a un golpe."), blue)
 {
@@ -419,12 +425,16 @@ DrumLevelPanel::DrumLevelPanel (DrumLevelProcessor& p)
     };
     clearButton.onClick = [this] { proc.clearCapture(); timerCallback(); };
 
+    autoToggle.setTooltip (juce::String::fromUTF8 ("Encendido: los golpes suaves suben hasta el nivel de los golpes fuertes, "
+                                                   "y los fuertes casi no se tocan. Apagado: todos los golpes van a la perilla NIVEL."));
+    autoToggle.onClick = [this] { proc.undoManager.beginNewTransaction(); };
+    autoAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "auto", autoToggle);
     compare.setTooltip (juce::String::fromUTF8 ("Escucha la batería sin nivelar (mismo retardo) para comparar."));
     compare.onClick = [this] { proc.undoManager.beginNewTransaction(); };
     compareAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "comparar", compare);
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &screen, &dragTile, &undoButton, &redoButton, &captureButton, &clearButton, &compare,
+             &screen, &dragTile, &undoButton, &redoButton, &captureButton, &clearButton, &compare, &autoToggle,
              &level, &threshold, &amount, &range })
         addAndMakeVisible (c);
 
@@ -448,8 +458,9 @@ void DrumLevelPanel::resized()
     amount.setBounds (542, 486, 94, 140);
     range.setBounds (638, 486, 94, 140);
 
-    compare.setBounds (766, 494, 196, 30);
-    dragTile.setBounds (764, 548, 196, 70);
+    autoToggle.setBounds (766, 488, 196, 26);
+    compare.setBounds (766, 520, 196, 26);
+    dragTile.setBounds (764, 560, 196, 62);
 }
 
 juce::String DrumLevelPanel::statusText() const
@@ -519,7 +530,22 @@ void DrumLevelPanel::paint (juce::Graphics& g)
     drawPanel (g, { 24, 100, 952, 346 }, "GOLPES", cyan);
     g.setColour (text);
     g.setFont (font (12.5f));
-    g.drawText (readout, juce::Rectangle<float> (300, 108, 660, 20), juce::Justification::centredRight, false);
+    g.drawText (readout, juce::Rectangle<float> (250, 108, 540, 20), juce::Justification::centredRight, false);
+
+    // Song position (bar · beat), like LACH Background.
+    {
+        const juce::Rectangle<float> box (806, 104, 156, 26);
+        g.setColour (bgBottom.withAlpha (0.8f));
+        g.fillPath (chamfered (box, 6.0f));
+        g.setColour (proc.isHostPlaying() ? cyan.withAlpha (0.8f) : line);
+        g.strokePath (chamfered (box, 6.0f), juce::PathStrokeType (1.0f));
+        g.setColour (textDim);
+        g.setFont (wide (8.5f, 0.3f));
+        g.drawText (juce::String::fromUTF8 ("COMPÁS"), box.withTrimmedLeft (10.0f), juce::Justification::centredLeft, false);
+        g.setColour (text);
+        g.setFont (mono (14.0f));
+        g.drawText (barText, box.withTrimmedRight (10.0f), juce::Justification::centredRight, false);
+    }
 
     const bool rec = st == DrumLevelProcessor::Stage::capturing || st == DrumLevelProcessor::Stage::armed;
     drawPanel (g, { 24, 458, 300, 184 }, "CAPTURA", rec ? alert : cyan);
@@ -649,7 +675,20 @@ void DrumLevelPanel::timerCallback()
     }
     if (proc.apvts.getRawParameterValue ("comparar")->load() > 0.5f)
         t << juce::String::fromUTF8 ("     (ORIGINAL)");
-    if (t != readout) { readout = t; repaint (300, 104, 670, 26); }
+    if (t != readout) { readout = t; repaint (240, 104, 560, 26); }
+
+    int bar = 0, beat = 0;
+    juce::String bt = proc.getBarBeat (bar, beat) ? juce::String (bar) + juce::String::fromUTF8 (" · ") + juce::String (beat)
+                                                   : juce::String ("--");
+    if (bt != barText || proc.isHostPlaying() != shownPlaying)
+    {
+        barText = bt; shownPlaying = proc.isHostPlaying();
+        repaint (800, 100, 170, 34);
+    }
+
+    const bool isAuto = proc.apvts.getRawParameterValue ("auto")->load() > 0.5f;
+    level.setEnabled (! isAuto);
+    level.setAlpha (isAuto ? 0.35f : 1.0f);
 }
 
 //==============================================================================

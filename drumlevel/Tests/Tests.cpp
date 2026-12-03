@@ -98,7 +98,7 @@ static void testLeveling (double sr, int onlyKind, const char* name)
     DrumLevelEngine e;
     e.prepare (sr, 2);
     DrumLevelEngine::Settings s;
-    s.targetDb = -8.0f; s.thresholdDb = -32.0f; s.amount = 1.0f; s.rangeDb = 24.0f;
+    s.targetDb = -8.0f; s.thresholdDb = -32.0f; s.amount = 1.0f; s.rangeDb = 24.0f; s.autoTarget = false;
     std::vector<float> oL, oR;
     runEngine (e, k, oL, oR, s, 99);
 
@@ -146,7 +146,7 @@ static void testGhostsKeepRatio()
     const double sr = 44100.0;
     auto k = makeKit (sr, 15.0, 3, 1);
     DrumLevelEngine e; e.prepare (sr, 2);
-    DrumLevelEngine::Settings s; s.targetDb = -6.0f; s.thresholdDb = -32.0f; s.rangeDb = 24.0f;
+    DrumLevelEngine::Settings s; s.targetDb = -6.0f; s.thresholdDb = -32.0f; s.rangeDb = 24.0f; s.autoTarget = false;
     std::vector<float> oL, oR;
     runEngine (e, k, oL, oR, s, 5);
     const int L = e.getLatencySamples();
@@ -163,6 +163,50 @@ static void testGhostsKeepRatio()
     }
     std::printf ("ghost notes dejadas igual: %d, ignoradas por el plugin: %d\n", ghosts, e.hitsIgnored.load());
     CHECK (ghosts > 0 && e.hitsIgnored.load() > 0, "no se reconocieron las ghost notes");
+}
+
+static void testAutoLoudSoftHats()
+{
+    // LEO's case: hi-hat with a loud hit and a soft hit, over and over. In AUTO the soft hits must
+    // come up to the loud ones, and the loud ones must stay (almost) where they were.
+    const double sr = 48000.0;
+    Kit k; k.sr = sr;
+    const int n = (int) (sr * 12.0);
+    k.L.assign ((size_t) n, 0.0f); k.R.assign ((size_t) n, 0.0f);
+    std::mt19937 rng (5); std::normal_distribution<float> noise (0.0f, 1.0f); std::uniform_real_distribution<float> uni (-1.0f, 1.0f);
+    int idx = 0;
+    for (int t = (int) (0.3 * sr); t < n - (int) (0.4 * sr); t += (int) (0.3 * sr), ++idx)
+    {
+        const float db = (idx % 2 == 0 ? -10.0f : -21.0f) + uni (rng);
+        const float amp = std::pow (10.0f, db / 20.0f);
+        float lp = 0.0f, pk = 0.0f;
+        std::vector<float> h ((size_t) (0.15 * sr));
+        for (size_t j = 0; j < h.size(); ++j)
+        {
+            const float w = noise (rng); const float v = w - lp; lp = 0.6f * lp + 0.4f * w;
+            h[j] = v * (float) (std::exp (-(double) j / sr / 0.03) * std::min (1.0, j / sr / 0.001));
+            pk = std::max (pk, std::abs (h[j]));
+        }
+        for (size_t j = 0; j < h.size(); ++j) { k.L[(size_t) t + j] += h[j] / pk * amp; k.R[(size_t) t + j] += h[j] / pk * amp; }
+        k.hits.push_back ({ t, false, 2 });
+    }
+    DrumLevelEngine e; e.prepare (sr, 2);
+    DrumLevelEngine::Settings s;   // defaults: AUTO on
+    std::vector<float> oL, oR;
+    runEngine (e, k, oL, oR, s, 3);
+    const int L = e.getLatencySamples(), win = (int) (0.03 * sr);
+    double worstSoft = 0, worstLoud = 0;
+    for (size_t h = 4; h < k.hits.size(); ++h)
+    {
+        const int on = k.hits[h].onset;
+        const float in = peakDb (k.L, on, on + win), out = peakDb (oL, on + L, on + L + win);
+        const float loudRef = -10.0f;
+        if (h % 2 == 0) worstLoud = std::max (worstLoud, (double) std::abs (out - in));
+        else worstSoft = std::max (worstSoft, (double) std::abs (out - loudRef));
+    }
+    std::printf ("AUTO hi-hat fuerte/suave: los suaves quedan a %.1f dB de los fuertes como máximo, los fuertes se mueven %.1f dB como máximo\n", worstSoft, worstLoud);
+    CHECK (worstSoft < 2.0, "AUTO: los golpes suaves no subieron (%.1f dB)", worstSoft);
+    CHECK (worstLoud < 2.0, "AUTO: los golpes fuertes se movieron mucho (%.1f dB)", worstLoud);
 }
 
 static void testAmountZeroIsTransparent()
@@ -282,6 +326,7 @@ int main (int argc, char** argv)
     testLeveling (44100.0, 1, "redoblante");
     testLeveling (96000.0, 2, "hi-hat");
     testGhostsKeepRatio();
+    testAutoLoudSoftHats();
     testAmountZeroIsTransparent();
     testCapture();
     testProcessorAndUi (argc > 1 ? argv[1] : nullptr);

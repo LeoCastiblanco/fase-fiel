@@ -51,6 +51,22 @@ void DrumLevelEngine::reset()
     dispIn = dispOut = 0.0f; dispCount = 0; dispHit = 0;
     lastAppliedGain = 1.0f;
     currentGainDb = 0.0f;
+    recentCount = recentPos = 0;
+}
+
+float DrumLevelEngine::autoTargetFor (float peakDb)
+{
+    recentPeaks[recentPos] = peakDb;
+    recentPos = (recentPos + 1) % autoHistory;
+    recentCount = std::min (recentCount + 1, autoHistory);
+
+    float sorted[autoHistory];
+    std::copy (recentPeaks, recentPeaks + recentCount, sorted);
+    std::sort (sorted, sorted + recentCount, [] (float a, float b) { return a > b; });
+    const int top = std::max (1, recentCount / 4);
+    float sum = 0.0f;
+    for (int i = 0; i < top; ++i) sum += sorted[i];
+    return sum / (float) top;
 }
 
 //==============================================================================
@@ -67,7 +83,12 @@ void DrumLevelEngine::finalizePending (const Settings& s)
     }
     else
     {
-        float g = (s.targetDb - e.peakDb) * std::clamp (s.amount, 0.0f, 1.0f);
+        // AUTO: send every hit to the level of the loud ones, so the soft hits come up and the
+        // loud ones barely move. NIVEL then only trims the whole thing up or down (0 dB = as is).
+        float target = s.targetDb;
+        if (s.autoTarget) target = autoTargetFor (e.peakDb) + s.autoTrimDb;
+        targetNowDb.store (target, std::memory_order_relaxed);
+        float g = (target - e.peakDb) * std::clamp (s.amount, 0.0f, 1.0f);
         g = std::clamp (g, -s.rangeDb, s.rangeDb);
         e.gainDb = g;
         e.gain = dbToGain (g);
@@ -238,7 +259,11 @@ void DrumLevelEngine::process (float* const* ch, int numChannels, int numSamples
 
         dispIn = std::max (dispIn, inPk);
         dispOut = std::max (dispOut, outPk);
-        if (++dispCount >= blockLen) writeDisplayBlock();
+        if (++dispCount >= blockLen)
+        {
+            if (s.showDisplay) writeDisplayBlock();
+            else { dispIn = dispOut = 0.0f; dispCount = 0; dispHit = 0; }
+        }
     }
     currentGainDb.store (s.bypassGain ? 0.0f : gainToDb (gain), std::memory_order_relaxed);
 }

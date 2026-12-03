@@ -12,6 +12,7 @@ DrumLevelProcessor::DrumLevelProcessor()
     pAmount    = apvts.getRawParameterValue ("cuanto");
     pRange     = apvts.getRawParameterValue ("rango");
     pCompare   = apvts.getRawParameterValue ("comparar");
+    pAuto      = apvts.getRawParameterValue ("auto");
     engine.prepare (44100.0, 2);
     setLatencySamples (engine.getLatencySamples());
     writerThread.startThread();
@@ -203,9 +204,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout DrumLevelProcessor::createLa
         NormalisableRange<float> (0.0f, 100.0f, 1.0f), 100.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String ((int) v) + " %"; })));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "rango", 1 }, String::fromUTF8 ("Rango máximo"),
-        NormalisableRange<float> (1.0f, 24.0f, 0.5f), 12.0f,
+        NormalisableRange<float> (1.0f, 30.0f, 0.5f), 24.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String::fromUTF8 ("±") + String (v, 1) + " dB"; })));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "comparar", 1 }, "Escuchar original", false));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "auto", 1 }, "Nivel auto", true));
     return layout;
 }
 
@@ -235,6 +237,19 @@ void DrumLevelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     s.amount      = pAmount->load() / 100.0f;
     s.rangeDb     = pRange->load();
     s.bypassGain  = pCompare->load() > 0.5f;
+    s.autoTarget  = pAuto->load() > 0.5f;
+
+    // Song position from Ableton: the screen stands still when the song is stopped, and the
+    // bar / beat is shown on screen.
+    if (auto* ph = getPlayHead())
+        if (auto info = ph->getPosition())
+        {
+            s.showDisplay = info->getIsPlaying();
+            hostPlaying = info->getIsPlaying();
+            if (auto ppq = info->getPpqPosition()) hostPpq = *ppq;
+            if (auto sig = info->getTimeSignature()) { sigNum = sig->numerator; sigDen = sig->denominator; }
+            hasHostPosition = info->getPpqPosition().hasValue();
+        }
 
     const int nc = juce::jmin (numOut, buffer.getNumChannels());
     engine.process (buffer.getArrayOfWritePointers(), nc, buffer.getNumSamples(), s);

@@ -26,6 +26,9 @@ public:
         float amount      = 1.0f;    // 0 = untouched, 1 = every hit exactly on target
         float rangeDb     = 12.0f;   // never change a hit by more than this
         bool  bypassGain  = false;   // "compare": same latency, no volume change
+        bool  autoTarget  = true;
+        float autoTrimDb  = 0.0f;    // AUTO: move the whole result up/down    // AUTO: the target follows the loud hits (soft ones come up to them)
+        bool  showDisplay = true;    // false while the song is stopped: the screen stands still
     };
 
     enum class HitKind : std::uint8_t { none = 0, leveled = 1, ignored = 2 };
@@ -55,6 +58,8 @@ public:
     std::atomic<float> lastHitDb { -100.0f }, lastGainDb { 0.0f };
     std::atomic<int> hitsLeveled { 0 }, hitsIgnored { 0 };
     std::atomic<float> currentGainDb { 0.0f };
+    /** Where hits are being sent right now (dB): NIVEL, or in AUTO the level of the loud hits. */
+    std::atomic<float> targetNowDb { -6.0f };
 
 private:
     struct Event
@@ -106,6 +111,12 @@ private:
     int dispCount = 0;
     std::uint8_t dispHit = 0;
     float lastAppliedGain = 1.0f; // target of the last leveled hit, kept for ignored hits
+
+    // AUTO target: the last hits' peaks; target = average of the loudest quarter.
+    static constexpr int autoHistory = 16;
+    float recentPeaks[autoHistory] {};
+    int recentCount = 0, recentPos = 0;
+    float autoTargetFor (float peakDb);
 
     DisplayRing display;
 };
