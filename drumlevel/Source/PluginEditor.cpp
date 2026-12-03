@@ -154,20 +154,14 @@ void HitScreen::paint (juce::Graphics& g)
             }
         }
     }
-    // Square grid over the drums (like a screen): one column every 250 ms, scrolling with the sound.
+
+    // Dark screen with the same fine grid as LACH Background, part of the background.
     {
-        const float cell = a.getWidth() / (float) (secondsShown * 4);
-        const double colsPerEntry = cols / (double) entries;
-        const float shift = (float) (std::fmod ((double) written, 250.0) * colsPerEntry);
-        g.setColour (Gold::cyan.withAlpha (0.10f));
-        for (float x = a.getRight() - shift; x >= a.getX(); x -= cell)
-            g.drawVerticalLine ((int) x, a.getY(), a.getBottom());
-        for (float dy = 0.0f; dy <= a.getHeight() * 0.5f; dy += cell * 0.5f)
-        {
-            g.drawHorizontalLine ((int) (a.getCentreY() - dy), a.getX(), a.getRight());
-            if (dy > 0.0f) g.drawHorizontalLine ((int) (a.getCentreY() + dy), a.getX(), a.getRight());
-        }
-        g.setColour (Gold::cyan.withAlpha (0.18f));
+        const auto screenArea = full.reduced (2.0f, 0.0f).withTrimmedTop (18.0f);
+        g.setColour (Gold::bgBottom.withAlpha (0.55f));
+        g.fillRect (screenArea);
+        Gold::drawGrid (g, screenArea, 20.0f, 0.06f);
+        g.setColour (Gold::cyan.withAlpha (0.12f));
         g.drawHorizontalLine ((int) a.getCentreY(), a.getX(), a.getRight());
     }
 
@@ -227,22 +221,6 @@ void HitScreen::paint (juce::Graphics& g)
     }
     g.setColour (Gold::wave.withAlpha (0.85f));
     g.fillRectList (outBars);
-    // Square grid over the drums (like a screen): one column every 250 ms, scrolling with the sound.
-    {
-        const float cell = a.getWidth() / (float) (secondsShown * 4);
-        const double colsPerEntry = cols / (double) entries;
-        const float shift = (float) (std::fmod ((double) written, 250.0) * colsPerEntry);
-        g.setColour (juce::Colours::black.withAlpha (0.28f));
-        for (float x = a.getRight() - shift; x >= a.getX(); x -= cell)
-            g.drawVerticalLine ((int) x, a.getY(), a.getBottom());
-        for (float dy = 0.0f; dy <= a.getHeight() * 0.5f; dy += cell * 0.5f)
-        {
-            g.drawHorizontalLine ((int) (a.getCentreY() - dy), a.getX(), a.getRight());
-            if (dy > 0.0f) g.drawHorizontalLine ((int) (a.getCentreY() + dy), a.getX(), a.getRight());
-        }
-        g.setColour (juce::Colours::black.withAlpha (0.4f));
-        g.drawHorizontalLine ((int) a.getCentreY(), a.getX(), a.getRight());
-    }
 
     g.setColour (Gold::ice.withAlpha (0.75f));
     g.strokePath (inTop, juce::PathStrokeType (1.0f));
