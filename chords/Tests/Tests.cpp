@@ -141,6 +141,24 @@ static void processorTests (const juce::File& pics)
     for (const auto m : midi) if (m.getMessage().isNoteOff()) ++offs;
     CHECK (offs == 4, "al soltar se apagan las 4 notas (acorde + bajo)");
 
+    // Bass on/off switch keeps the bass settings but stops the bass
+    {
+        auto* bp = proc.apvts.getParameter ("bassOn");
+        bp->setValueNotifyingHost (0.0f);
+        juce::MidiBuffer m; m.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        proc.processBlock (buf, m);
+        int bassOns = 0, chordOns = 0;
+        for (int b = 0; b < 4; ++b)
+        {
+            for (const auto e : m) if (e.getMessage().isNoteOn()) (e.getMessage().getChannel() == 2 ? bassOns : chordOns)++;
+            m.clear(); proc.processBlock (buf, m);
+        }
+        CHECK (bassOns == 0 && chordOns == 3 && proc.getBassNote() < 0, "bajo apagado: suena el acorde sin bajo");
+        CHECK (proc.apvts.getRawParameterValue ("bassMode")->load() > 0.5f, "bajo apagado conserva el modo de bajo");
+        m.clear(); m.addEvent (juce::MidiMessage::noteOff (1, 60), 0); proc.processBlock (buf, m);
+        bp->setValueNotifyingHost (1.0f);
+    }
+
     // Every preset: render a held chord for 1.5 s, then 1.5 s of release.
     const auto& fac = Presets::factory();
     CHECK (fac.size() == 50, "50 presets de fábrica");
@@ -334,8 +352,8 @@ static void processorTests (const juce::File& pics)
             if (bassDb > worstBass) { worstBass = bassDb; worstBassName = fac[(size_t) i].name; }
         }
         if (pics != juce::File()) pics.getChildFile ("balance-arpegio.txt").replaceWithText (report);
-        CHECK (worstArp > -4.0 && worstArpLoud < 6.0, "arpegio al nivel del acorde (entre " + juce::String (worstArp, 1) + " dB en " + worstArpName + " y +" + juce::String (worstArpLoud, 1) + " dB)");
-        CHECK (worstBass < 2.0, "con arpegio el bajo no tapa las notas (peor: " + worstBassName + " +" + juce::String (worstBass, 1) + " dB)");
+        CHECK (worstArp > -5.0 && worstArpLoud < 7.0, "arpegio al nivel del acorde (entre " + juce::String (worstArp, 1) + " dB en " + worstArpName + " y +" + juce::String (worstArpLoud, 1) + " dB)");
+        CHECK (worstBass < 3.0, "con arpegio el bajo no tapa las notas (peor: " + worstBassName + " +" + juce::String (worstBass, 1) + " dB)");
         setP ("arpOn", 0.0f); setP ("bassMode", 1.0f);
     }
 

@@ -444,7 +444,7 @@ void OutputMeter::paint (juce::Graphics& g)
         g.drawText (c == 0 ? "L" : "R", label.withY (bar.getY()).withHeight (bar.getHeight()), juce::Justification::centredLeft, false);
     }
     g.setFont (mono (8.0f));
-    for (int db : { -48, -24, -12, -6, 0 })
+    for (int db : { -48, -24, -12, 0 })
     {
         const float x = xOf ((float) db);
         g.setColour (textDim.withAlpha (0.8f));
@@ -547,6 +547,9 @@ ChordsPage::ChordsPage (ChordsProcessor& p)
     voiceLead.setTooltip (u8 ("Conducción de voces: cada acorde elige la inversión más cercana al anterior, como un pianista."));
     addAndMakeVisible (voiceLead);
     for (auto* c : { &bassMode, &bassOct }) addAndMakeVisible (c);
+    bassOnAtt = std::make_unique<ButtonAttachment> (s, "bassOn", bassOnButton);
+    bassOnButton.setTooltip (u8 ("Prende o apaga el bajo sin perder cómo lo tienes configurado."));
+    addAndMakeVisible (bassOnButton);
     addAndMakeVisible (bassLevel);
     addAndMakeVisible (dragChords);
     addAndMakeVisible (dragBass);
@@ -651,6 +654,7 @@ void ChordsPage::resized()
     spread.setBounds (314, 560 + y, 150, 44);
     voiceLead.setBounds (476, 574 + y, 140, 30);
 
+    bassOnButton.setBounds (738, 428 + y, 50, 22);
     bassMode.setBounds (654, 456 + y, 128, 44);
     bassOct.setBounds (654, 506 + y, 128, 44);
     bassLevel.setBounds (676, 552 + y, 84, 88);
@@ -795,8 +799,13 @@ void ArrowButton::paintButton (juce::Graphics& g, bool over, bool down)
     g.fillPath (head);
 }
 
-MainPanel::MainPanel (ChordsProcessor& p) : proc (p), meter (p), chordsPage (p), soundPage (p)
+MainPanel::MainPanel (ChordsProcessor& p)
+    : proc (p), masterVolume (p.apvts, "volume", "Volumen", u8 ("Volumen general del plugin (se guarda con cada sonido). Doble clic: 0 dB.")),
+      meter (p), chordsPage (p), soundPage (p)
 {
+    masterVolume.slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    masterVolume.slider.setPopupDisplayEnabled (true, true, this);
+    addAndMakeVisible (masterVolume);
     logo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
     for (auto* b : { &tabChords, &tabSound })
     {
@@ -918,7 +927,8 @@ void MainPanel::resized()
     presetBox.setBounds (570, 22, 132, 28);
     nextPreset.setBounds (704, 22, 22, 28);
     savePresetButton.setBounds (730, 22, 60, 28);
-    meter.setBounds (796, 16, 180, 42);
+    masterVolume.setBounds (794, 4, 58, 60);
+    meter.setBounds (856, 16, 120, 42);
     chordsPage.setBounds (0, 66, getWidth(), getHeight() - 66);
     soundPage.setBounds (0, 66, getWidth(), getHeight() - 66);
 }

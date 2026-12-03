@@ -41,6 +41,7 @@ APVTS::ParameterLayout ChordsProcessor::createLayout()
     boolean ("voiceLead", u ("Conducción de voces"), true);
     lin ("strum", "Rasgueo", 0.0f, 120.0f, 0.0f, "ms");
     lin ("humanize", "Humano", 0.0f, 1.0f, 0.2f);
+    boolean ("bassOn", "Bajo encendido", true);
     choice ("bassMode", "Bajo", { "Apagado", u ("Raíz"), u ("Raíz + 8va"), u ("Raíz + 5ta") }, 1);
     choice ("bassOct", "Octava del bajo", { "Grave", "Medio", "Agudo" }, 1);
     choice ("genre", u ("Género"), Theory::genreNames(), 1);
@@ -276,7 +277,7 @@ void ChordsProcessor::triggerOn (int sourceId, const Theory::Chord& chord, float
     t.arp = arp;
     t.vel = velocity;
     t.chord = Theory::voice (chord, rawi (apvts, "register"), rawi (apvts, "spread"), lastVoicing, raw (apvts, "voiceLead") > 0.5f);
-    t.bassV = Theory::bass (chord, rawi (apvts, "bassMode"), rawi (apvts, "bassOct"));
+    t.bassV = Theory::bass (chord, raw (apvts, "bassOn") > 0.5f ? rawi (apvts, "bassMode") : 0, rawi (apvts, "bassOct"));
     lastVoicing = t.chord;
 
     const double strum = raw (apvts, "strum") * 0.001 * sr;

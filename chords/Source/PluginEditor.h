@@ -139,6 +139,8 @@ private:
     std::unique_ptr<ButtonAttachment> voiceAtt;
     Choice bassMode, bassOct;
     Knob bassLevel;
+    juce::ToggleButton bassOnButton;
+    std::unique_ptr<ButtonAttachment> bassOnAtt;
     DragTile dragChords, dragBass;
     Choice kbMode;
     juce::ToggleButton arpOn { "ACTIVAR" };
@@ -203,6 +205,7 @@ private:
     juce::TextButton tabChords { "ACORDES" }, tabSound { "SONIDO" };
     juce::TextButton prevPreset { "<" }, nextPreset { ">" }, savePresetButton { "GUARDAR" };
     ArrowButton undoButton { false }, redoButton { true };
+    Knob masterVolume;                       // the sound's Volumen, always visible next to the meter
     juce::ComboBox presetBox;
     OutputMeter meter;
     ChordsPage chordsPage;
