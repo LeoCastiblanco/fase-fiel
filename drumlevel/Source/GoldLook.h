@@ -19,7 +19,7 @@ namespace Gold
     const juce::Colour alert     { 0xffff4d6d };
     const juce::Colour green     { 0xff3ddc6a };
     const juce::Colour pink      { 0xffff6b9a };
-    const juce::Colour wave      { 0xff3fa9ff };   // the drums (blue, LEO's choice)
+    const juce::Colour wave      { 0xff19d8ff };   // the drums (blue, LEO's choice)
 
     juce::Font font (float height, bool bold = false);
     juce::Font mono (float height);

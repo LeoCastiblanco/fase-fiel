@@ -146,8 +146,6 @@ void HitScreen::paint (juce::Graphics& g)
         for (bool top : { true, false })
         {
             const float y = yOfDb ((float) db, top);
-            g.setColour (Gold::ice.withAlpha (0.07f));
-            g.drawHorizontalLine ((int) y, a.getX(), a.getRight());
             if (top)
             {
                 g.setColour (Gold::textDim);
@@ -156,8 +154,22 @@ void HitScreen::paint (juce::Graphics& g)
             }
         }
     }
-    g.setColour (Gold::ice.withAlpha (0.15f));
-    g.drawHorizontalLine ((int) a.getCentreY(), a.getX(), a.getRight());
+    // Square grid over the drums (like a screen): one column every 250 ms, scrolling with the sound.
+    {
+        const float cell = a.getWidth() / (float) (secondsShown * 4);
+        const double colsPerEntry = cols / (double) entries;
+        const float shift = (float) (std::fmod ((double) written, 250.0) * colsPerEntry);
+        g.setColour (Gold::cyan.withAlpha (0.10f));
+        for (float x = a.getRight() - shift; x >= a.getX(); x -= cell)
+            g.drawVerticalLine ((int) x, a.getY(), a.getBottom());
+        for (float dy = 0.0f; dy <= a.getHeight() * 0.5f; dy += cell * 0.5f)
+        {
+            g.drawHorizontalLine ((int) (a.getCentreY() - dy), a.getX(), a.getRight());
+            if (dy > 0.0f) g.drawHorizontalLine ((int) (a.getCentreY() + dy), a.getX(), a.getRight());
+        }
+        g.setColour (Gold::cyan.withAlpha (0.18f));
+        g.drawHorizontalLine ((int) a.getCentreY(), a.getX(), a.getRight());
+    }
 
     // Waveforms.
     juce::RectangleList<float> outBars;
@@ -206,8 +218,32 @@ void HitScreen::paint (juce::Graphics& g)
         if (! gainStarted) { gainLine.startNewSubPath (x, gy); gainStarted = true; }
         else gainLine.lineTo (x, gy);
     }
-    g.setColour (Gold::wave.withAlpha (0.7f));
+    // Neon blue drums with a soft glow.
+    {
+        juce::RectangleList<float> glow;
+        for (auto& r : outBars) glow.addWithoutMerging (r.expanded (0.0f, 2.5f));
+        g.setColour (Gold::wave.withAlpha (0.18f));
+        g.fillRectList (glow);
+    }
+    g.setColour (Gold::wave.withAlpha (0.85f));
     g.fillRectList (outBars);
+    // Square grid over the drums (like a screen): one column every 250 ms, scrolling with the sound.
+    {
+        const float cell = a.getWidth() / (float) (secondsShown * 4);
+        const double colsPerEntry = cols / (double) entries;
+        const float shift = (float) (std::fmod ((double) written, 250.0) * colsPerEntry);
+        g.setColour (juce::Colours::black.withAlpha (0.28f));
+        for (float x = a.getRight() - shift; x >= a.getX(); x -= cell)
+            g.drawVerticalLine ((int) x, a.getY(), a.getBottom());
+        for (float dy = 0.0f; dy <= a.getHeight() * 0.5f; dy += cell * 0.5f)
+        {
+            g.drawHorizontalLine ((int) (a.getCentreY() - dy), a.getX(), a.getRight());
+            if (dy > 0.0f) g.drawHorizontalLine ((int) (a.getCentreY() + dy), a.getX(), a.getRight());
+        }
+        g.setColour (juce::Colours::black.withAlpha (0.4f));
+        g.drawHorizontalLine ((int) a.getCentreY(), a.getX(), a.getRight());
+    }
+
     g.setColour (Gold::ice.withAlpha (0.75f));
     g.strokePath (inTop, juce::PathStrokeType (1.0f));
     g.strokePath (inBottom, juce::PathStrokeType (1.0f));
