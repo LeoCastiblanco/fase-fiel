@@ -680,6 +680,28 @@ PiPanel::PiPanel (PiProcessor& p) : proc (p), meter (p)
     levelAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "nivel", level);
     level.onDragEnd = [this] { proc.requestAnalysis(); };
 
+    // Test signal: BARRIDO (a tone through all frequencies, like sustained music) or CLIC (one hit).
+    sweepButton.setTooltip (u ("Mide con un tono que recorre todas las frecuencias: el plugin reacciona como con música sostenida."));
+    clickButton.setTooltip (u ("Mide con un solo golpe: compresores y saturadores casi no alcanzan a reaccionar. Es como miden otros analizadores."));
+    for (auto* b : { &sweepButton, &clickButton })
+    {
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (2);
+        addAndMakeVisible (b);
+    }
+    auto setSignal = [this] (bool click)
+    {
+        auto* p = proc.apvts.getParameter ("clic");
+        if ((p->getValue() > 0.5f) == click) return;
+        proc.undoManager.beginNewTransaction (u ("Señal de prueba"));
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (click ? 1.0f : 0.0f);
+        p->endChangeGesture();
+        proc.requestAnalysis();
+    };
+    sweepButton.onClick = [setSignal] { setSignal (false); };
+    clickButton.onClick = [setSignal] { setSignal (true); };
+
     for (auto* c : std::initializer_list<juce::Component*> { &explainButton, &undoButton, &redoButton, &graph, &bands, &meter, &loadButton, &openButton, &removeButton,
                                                              &analyseButton, &listen, &autoButton, &level })
         addAndMakeVisible (c);
@@ -741,9 +763,11 @@ void PiPanel::resized()
     explainButton.setBounds (548, 130, 128, 28);
     updateExplain();
 
-    listen.setBounds (706, 390, 254, 24);
-    autoButton.setBounds (706, 418, 254, 24);
-    level.setBounds (818, 450, 148, 24);
+    listen.setBounds (706, 368, 254, 24);
+    autoButton.setBounds (706, 394, 254, 24);
+    sweepButton.setBounds (818, 424, 72, 22);
+    clickButton.setBounds (894, 424, 72, 22);
+    level.setBounds (818, 452, 148, 24);
     level.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 22);
 
     bands.setBounds (24, 520, 952, 126);
@@ -782,6 +806,12 @@ void PiPanel::updatePluginButtons()
 
 void PiPanel::timerCallback()
 {
+    const bool click = proc.apvts.getRawParameterValue ("clic")->load() > 0.5f;
+    if (clickButton.getToggleState() != click || sweepButton.getToggleState() == click)
+    {
+        clickButton.setToggleState (click, juce::dontSendNotification);
+        sweepButton.setToggleState (! click, juce::dontSendNotification);
+    }
     if (meter.update()) meter.repaint();
     updatePluginButtons();
 
@@ -974,7 +1004,8 @@ void PiPanel::paint (juce::Graphics& g)
 
     g.setColour (lab::dim);
     g.setFont (lab::font (11.5f, true));
-    g.drawText (u ("NIVEL DE PRUEBA"), juce::Rectangle<float> (706.0f, 450.0f, 110.0f, 24.0f), juce::Justification::centredLeft, false);
+    g.drawText (u ("SEÑAL DE PRUEBA"), juce::Rectangle<float> (706.0f, 423.0f, 110.0f, 24.0f), juce::Justification::centredLeft, false);
+    g.drawText (u ("NIVEL DE PRUEBA"), juce::Rectangle<float> (706.0f, 452.0f, 110.0f, 24.0f), juce::Justification::centredLeft, false);
 
     // Bands title.
     g.setColour (lab::accent);

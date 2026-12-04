@@ -183,6 +183,7 @@ private:
     OutputMeter meter;
     juce::TextButton loadButton { juce::String::fromUTF8 ("CARGAR PLUGIN  ▾") }, openButton { "VER PLUGIN" },
                      removeButton { "QUITAR" }, analyseButton { "ANALIZAR" };
+    juce::TextButton sweepButton { "BARRIDO" }, clickButton { "CLIC" };
     juce::TextButton tabFreq { "FRECUENCIA" }, tabPhase { "FASE" }, tabDist { juce::String::fromUTF8 ("DISTORSIÓN") };
     juce::ToggleButton listen { "ESCUCHAR PLUGIN" }, autoButton { juce::String::fromUTF8 ("AUTO (al mover perillas)") };
     juce::Slider level { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };

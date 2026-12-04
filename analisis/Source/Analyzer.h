@@ -65,6 +65,7 @@ public:
         int blockSize = 512;
         float testLevelDb = -12.0f;
         bool quick = false; // only frequency/phase/latency (used while you turn a knob)
+        bool click = false; // measure frequency/phase with one hit instead of the sweep
     };
 
     static AnalysisResult run (juce::AudioProcessor&, const Settings&, const std::atomic<bool>* cancel = nullptr);

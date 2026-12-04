@@ -11,6 +11,7 @@ PiProcessor::PiProcessor()
     listenParam = apvts.getRawParameterValue ("escuchar");
     autoParam = apvts.getRawParameterValue ("auto");
     levelParam = apvts.getRawParameterValue ("nivel");
+    clickParam = apvts.getRawParameterValue ("clic");
     worker.startThread (juce::Thread::Priority::low);
     startTimerHz (60);
 }
@@ -35,6 +36,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PiProcessor::createLayout()
     l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "nivel", 1 }, "Nivel de prueba",
                                                          juce::NormalisableRange<float> (-36.0f, 0.0f, 1.0f), -12.0f,
                                                          juce::AudioParameterFloatAttributes().withLabel ("dB")));
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "clic", 1 }, juce::String::fromUTF8 ("Medir con clic"), false));
     return l;
 }
 
@@ -320,6 +322,7 @@ void PiProcessor::requestAnalysis (bool quick)
     jobSettings.blockSize = currentBlock;
     jobSettings.testLevelDb = levelParam->load();
     jobSettings.quick = quick;
+    jobSettings.click = clickParam->load() > 0.5f;
     busy = true;
     worker.go.signal();
 }

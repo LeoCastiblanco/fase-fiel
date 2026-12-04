@@ -126,12 +126,13 @@ namespace
         void process (juce::AudioBuffer<float>& b) override { b.applyGain (0, 0, b.getNumSamples(), g); }
     };
 
-    AnalysisResult measure (juce::AudioProcessor& p, float level = -12.0f)
+    AnalysisResult measure (juce::AudioProcessor& p, float level = -12.0f, bool click = false)
     {
         Analyzer::Settings s;
         s.sampleRate = 48000.0;
         s.blockSize = 512;
         s.testLevelDb = level;
+        s.click = click;
         return Analyzer::run (p, s);
     }
 
@@ -291,6 +292,20 @@ int main (int argc, char** argv)
                "measured with music-like level: shows the gain reduction (" + juce::String (r.overallDb, 1) + " dB)");
         auto rq = measure (comp, -36.0f);
         check (std::abs (rq.overallDb) < 0.5f, "under the threshold it does nothing (" + juce::String (rq.overallDb, 1) + " dB)");
+    }
+
+    std::cout << "CLIC signal (one hit instead of the sweep)" << std::endl;
+    {
+        Bell p (3000.0f, 6.0f);
+        auto r = measure (p, -12.0f, true);
+        check (std::abs (magAt (r, 3000.0f) - 6.0f) < 0.3f, "CLIC: +6 dB at 3 kHz (" + juce::String (magAt (r, 3000.0f), 2) + ")");
+        check (std::abs (magAt (r, 50.0f)) < 0.2f && r.strongestBand == 3, "CLIC: nothing at 50 Hz, MEDIOS ALTOS");
+        Bell lo (250.0f, -8.0f);
+        auto rl = measure (lo, -12.0f, true);
+        check (std::abs (magAt (rl, 250.0f) + 8.0f) < 0.4f, "CLIC: -8 dB at 250 Hz (" + juce::String (magAt (rl, 250.0f), 2) + ")");
+        Delay d (64, true);
+        auto rd = measure (d, -12.0f, true);
+        check (rd.measuredLatency == 64 && rd.maxPhaseDeg < 1.0f, "CLIC: latency 64, phase flat");
     }
 
     std::cout << "Left channel only -6 dB" << std::endl;

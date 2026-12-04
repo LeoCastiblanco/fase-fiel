@@ -105,8 +105,11 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
     {
         // Quick pass (while you turn a knob): a short sweep, so a new curve is ready many times
         // a second. Full pass (when you stop): a long sweep for the most exact low end.
+        // CLIC: a single full sample instead of the sweep (a hit, like a drum transient): the
+        // plugin barely has time to react, so dynamic plugins show their "quiet" answer.
+        const bool click = s.click;
         const int sweepOrder = (sr > 100000.0 ? 17 : 16) - (s.quick ? 3 : 0);
-        const int L = 1 << sweepOrder;                     // sweep length
+        const int L = click ? 1 : 1 << sweepOrder;         // sweep length
         int order = sweepOrder + 1;                        // room for latency and tails
         while ((1 << order) / 2 < lat + L / 2 + 2048 && order < 21) ++order;
         const int n = 1 << order;
@@ -116,7 +119,8 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
 
         std::vector<float> sweep ((size_t) L);
         const int fadeIn = L / 200, fadeOut = L / 100;
-        for (int i = 0; i < L; ++i)
+        if (click) sweep[0] = amp;
+        else for (int i = 0; i < L; ++i)
         {
             const double ph = 2.0 * juce::MathConstants<double>::pi * f1 * ((double) L / sr) / R
                               * (std::exp ((double) i / L * R) - 1.0);
@@ -194,7 +198,7 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
         // Keep the clean answer: from a little before 0 (pre-ringing of linear-phase plugins) up to
         // half the buffer. The distortion products sit before 0 (at the end of the buffer).
         const int harm2 = (int) (L * std::log (2.0) / std::log (f2 / f1));
-        const int lead = juce::jlimit (16, 2048, harm2 / 2);
+        const int lead = click ? juce::jmin (2048, n / 8) : juce::jlimit (16, 2048, harm2 / 2);
         const double binHz = sr / n;
         for (int c = 0; c < 2; ++c)
         {
