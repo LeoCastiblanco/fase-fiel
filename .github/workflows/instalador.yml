@@ -82,11 +82,11 @@ jobs:
           pkgbuild --analyze --root payload comp.plist
           i=0
           while /usr/libexec/PlistBuddy -c "Print :$i" comp.plist >/dev/null 2>&1; do
-            /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" comp.plist
-            /usr/libexec/PlistBuddy -c "Set :$i:BundleOverwriteAction upgrade" comp.plist || true
+            /usr/libexec/PlistBuddy -c "Delete :$i:BundleIsRelocatable" comp.plist 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :$i:BundleIsRelocatable bool false" comp.plist
             i=$((i+1))
           done
-          echo "bundles in plist: $i"
+          echo "bundles in plist: $i"; plutil -p comp.plist
           pkgbuild --root payload --component-plist comp.plist --scripts instalador/scripts \
                    --identifier com.lachmusic.plugins --version 1.0 --install-location / plugins.pkg
           mkdir -p final
