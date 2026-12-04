@@ -387,6 +387,73 @@ extension View {
     }
 }
 
+/// Líneas finas horizontales (efecto de metal cepillado).
+struct BrushLines: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        var y = r.minY + 1
+        var i = 0
+        while y < r.maxY {
+            let inset = CGFloat((i * 37) % 23)
+            p.move(to: CGPoint(x: r.minX + inset, y: y))
+            p.addLine(to: CGPoint(x: r.maxX - CGFloat((i * 53) % 31), y: y))
+            y += 2; i += 1
+        }
+        return p
+    }
+}
+
+/// Tornillo plateado de cabeza plana con ranura.
+struct Screw: View {
+    var angle: Double
+    var body: some View {
+        ZStack {
+            Circle().fill(Color.black.opacity(0.55)).frame(width: 11, height: 11).offset(y: 0.6)
+            Circle().fill(RadialGradient(colors: [Color(white: 0.97), Color(white: 0.68), Color(white: 0.38)],
+                                         center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 7))
+                .frame(width: 10, height: 10)
+            Circle().stroke(Color.black.opacity(0.35), lineWidth: 0.5).frame(width: 10, height: 10)
+            Rectangle().fill(Color(white: 0.25)).frame(width: 7, height: 1.4).rotationEffect(.degrees(angle))
+        }
+    }
+}
+
+/// Placa de metal negro brillante, atornillada en las cuatro esquinas.
+struct MetalPlate: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        ZStack {
+            shape.fill(LinearGradient(colors: [Color(white: 0.22), Color(white: 0.07), Color(white: 0.02), Color(white: 0.10)],
+                                      startPoint: .top, endPoint: .bottom))
+            BrushLines().stroke(Color.white.opacity(0.035), lineWidth: 0.6).clipShape(shape)
+            // Brillo diagonal
+            shape.fill(LinearGradient(stops: [
+                .init(color: Color.white.opacity(0.0), location: 0.0),
+                .init(color: Color.white.opacity(0.16), location: 0.42),
+                .init(color: Color.white.opacity(0.03), location: 0.55),
+                .init(color: Color.white.opacity(0.0), location: 1.0)],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
+            // Reflejo superior
+            VStack(spacing: 0) {
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.0)], startPoint: .top, endPoint: .bottom))
+                    .frame(height: 22)
+                Spacer(minLength: 0)
+            }
+            .clipShape(shape)
+            // Bisel: borde claro arriba, oscuro abajo
+            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.45), Color.white.opacity(0.06), Color.black.opacity(0.6)],
+                                        startPoint: .top, endPoint: .bottom), lineWidth: 1.2)
+            shape.inset(by: 3).stroke(Color.black.opacity(0.5), lineWidth: 0.6)
+            VStack {
+                HStack { Screw(angle: 35); Spacer(); Screw(angle: -20) }
+                Spacer()
+                HStack { Screw(angle: 110); Spacer(); Screw(angle: 60) }
+            }
+            .padding(8)
+        }
+    }
+}
+
 struct RoundCheck: View {
     let on: Bool
     let action: () -> Void
@@ -500,13 +567,9 @@ struct ContentView: View {
                 Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 26)
                 Text("Uninstall").font(.system(size: 22, weight: .semibold)).foregroundColor(.white)
             }
-            .padding(.horizontal, 20).padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(white: 0.16), Color(white: 0.03)], startPoint: .top, endPoint: .bottom))
-            )
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
-            .softShadow(10, y: 4, opacity: 0.18)
+            .padding(.horizontal, 34).padding(.vertical, 14)
+            .background(MetalPlate())
+            .softShadow(8, y: 4, opacity: 0.30)
             Spacer()
             HeaderButton(symbol: "arrow.uturn.backward", label: "Deshacer", enabled: !m.undoStack.isEmpty && !m.busy) { m.undo() }
             HeaderButton(symbol: "arrow.uturn.forward", label: "Rehacer", enabled: !m.redoStack.isEmpty && !m.busy) { m.redo() }
