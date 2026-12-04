@@ -181,11 +181,8 @@ void HitScreen::paint (juce::Graphics& g)
     // Dark screen with the same fine grid as LACH Background, part of the background.
     {
         const auto screenArea = full.reduced (2.0f, 0.0f).withTrimmedTop (18.0f);
-        g.setColour (Gold::bgBottom.withAlpha (0.55f));
+        g.setColour (juce::Colours::black);   // plain black screen (LEO)
         g.fillRect (screenArea);
-        Gold::drawGrid (g, screenArea, 20.0f, 0.06f);
-        g.setColour (Gold::cyan.withAlpha (0.12f));
-        g.drawHorizontalLine ((int) a.getCentreY(), a.getX(), a.getRight());
     }
 
     // Bars and beats of the song (like LACH Drums): bar lines brighter, every bar numbered below.
@@ -202,8 +199,11 @@ void HitScreen::paint (juce::Graphics& g)
             const float x = xOfBlock ((double) proc.timeAtPpq (q) / blockLen);
             if (x < a.getX() || x > a.getRight()) continue;
             const bool isBar = std::abs (std::remainder (q, barQ)) < 1.0e-4;
-            g.setColour (Gold::cyan.withAlpha (isBar ? 0.38f : 0.13f));
-            g.drawVerticalLine ((int) x, a.getY(), lane.getBottom());
+            if (isBar)   // only a faint line at each bar, so you can see where it starts
+            {
+                g.setColour (Gold::cyan.withAlpha (0.22f));
+                g.drawVerticalLine ((int) x, a.getY(), lane.getBottom());
+            }
             const int barNo = (int) std::floor (q / barQ + 1.0e-6) + 1;
             const int beatNo = (int) std::floor (std::fmod (q + 1.0e-6, barQ) / beatQ) + 1;
             const auto label = isBar ? juce::String (barNo) : juce::String (barNo) + "." + juce::String (beatNo);
@@ -298,9 +298,7 @@ void HitScreen::paint (juce::Graphics& g)
     // Volume lane.
     {
         const auto lane = gainLane();
-        g.setColour (Gold::cyan.withAlpha (0.04f));
-        g.fillRect (lane);
-        g.setColour (Gold::ice.withAlpha (0.18f));
+        g.setColour (Gold::ice.withAlpha (0.12f));
         g.drawHorizontalLine ((int) lane.getCentreY(), lane.getX(), lane.getRight());
         g.setFont (plain (9.5f));
         g.setColour (Gold::textDim);
