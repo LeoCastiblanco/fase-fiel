@@ -103,9 +103,12 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
     // them). Dividing what comes out by what went in gives the plugin's answer at every
     // frequency; the distortion it adds lands in a separate place and is cut away.
     {
-        const int sweepOrder = (sr > 100000.0 ? 17 : 16) - (s.quick ? 1 : 0);
+        // Quick pass (while you turn a knob): a short sweep, so a new curve is ready many times
+        // a second. Full pass (when you stop): a long sweep for the most exact low end.
+        const int sweepOrder = (sr > 100000.0 ? 17 : 16) - (s.quick ? 3 : 0);
         const int L = 1 << sweepOrder;                     // sweep length
-        const int order = sweepOrder + 1;                  // room for latency and tails
+        int order = sweepOrder + 1;                        // room for latency and tails
+        while ((1 << order) / 2 < lat + L / 2 + 2048 && order < 21) ++order;
         const int n = 1 << order;
         const double f1 = 10.0, f2 = std::min (22000.0, 0.47 * sr);
         const double R = std::log (f2 / f1);

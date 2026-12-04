@@ -234,6 +234,52 @@ void GraphView::paintDistortion (juce::Graphics& g, juce::Rectangle<float> a)
     g.drawText (u ("Tono de ") + hzText (res.toneHz) + u (" Hz  ·  verde = armónicos impares  ·  azul = pares"), legend, juce::Justification::centredRight, false);
 }
 
+void GraphView::setResult (const AnalysisResult& r, bool hasPlugin)
+{
+    const bool glide = res.ok && r.ok && res.freqs.size() == r.freqs.size() && plugin == hasPlugin
+                       && drawnMag[0].size() == r.magDb[0].size() && drawnMag[1].size() == r.magDb[1].size()
+                       && drawnPhase[0].size() == r.phaseDeg[0].size() && drawnPhase[1].size() == r.phaseDeg[1].size();
+    res = r;
+    plugin = hasPlugin;
+    if (! glide)
+        for (int c = 0; c < 2; ++c) { drawnMag[c] = res.magDb[c]; drawnPhase[c] = res.phaseDeg[c]; }
+    animating = glide;
+    repaint();
+}
+
+void GraphView::animate()
+{
+    if (! animating) return;
+    // Each frame covers about a third of the way left: smooth, but it still arrives in ~150 ms.
+    constexpr float k = 0.35f;
+    float moved = 0.0f;
+    for (int c = 0; c < 2; ++c)
+    {
+        for (size_t i = 0; i < drawnMag[c].size(); ++i)
+        {
+            auto& d = drawnMag[c][i];
+            const float t = res.magDb[c][i];
+            const float diff = t - d;
+            if (std::abs (diff) < 0.01f) d = t; else { d += k * diff; moved = std::max (moved, std::abs (diff)); }
+        }
+        for (size_t i = 0; i < drawnPhase[c].size(); ++i)
+        {
+            auto& d = drawnPhase[c][i];
+            const float t = res.phaseDeg[c][i];
+            if (std::isnan (t) || std::isnan (d)) { d = t; continue; }
+            // Shortest way round the circle, so +179° to -179° is a small step, not a full turn.
+            float diff = std::remainder (t - d, 360.0f);
+            if (std::abs (diff) < 0.05f) { d = t; continue; }
+            d += k * diff;
+            if (d > 180.0f) d -= 360.0f;
+            if (d < -180.0f) d += 360.0f;
+            moved = std::max (moved, std::abs (diff) * 0.05f);
+        }
+    }
+    if (mode != Mode::distortion) repaint();
+    if (moved == 0.0f) animating = false;
+}
+
 void GraphView::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
@@ -260,8 +306,8 @@ void GraphView::paint (juce::Graphics& g)
         }
         if (res.ok && res.kind != AnalysisResult::Kind::silent)
         {
-            const auto& L = mode == Mode::phase ? res.phaseDeg[0] : res.magDb[0];
-            const auto& R = mode == Mode::phase ? res.phaseDeg[1] : res.magDb[1];
+            const auto& L = mode == Mode::phase ? drawnPhase[0] : drawnMag[0];
+            const auto& R = mode == Mode::phase ? drawnPhase[1] : drawnMag[1];
             const auto col = mode == Mode::phase ? lab::blue : lab::red;
             {
                 juce::Graphics::ScopedSaveState s (g);

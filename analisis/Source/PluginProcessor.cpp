@@ -12,7 +12,7 @@ PiProcessor::PiProcessor()
     autoParam = apvts.getRawParameterValue ("auto");
     levelParam = apvts.getRawParameterValue ("nivel");
     worker.startThread (juce::Thread::Priority::low);
-    startTimerHz (30);
+    startTimerHz (60);
 }
 
 PiProcessor::~PiProcessor()

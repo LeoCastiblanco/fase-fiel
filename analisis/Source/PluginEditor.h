@@ -45,7 +45,7 @@ public:
     enum class Mode { frequency, phase, distortion };
     void setMode (Mode m) { mode = m; repaint(); }
     Mode getMode() const { return mode; }
-    void setResult (const AnalysisResult& r, bool hasPlugin) { res = r; plugin = hasPlugin; repaint(); }
+    void setResult (const AnalysisResult& r, bool hasPlugin);
     void setBusy (bool b) { if (busy != b) { busy = b; repaint(); } }
 
     void paint (juce::Graphics&) override;
@@ -61,10 +61,17 @@ private:
     void paintDistortion (juce::Graphics&, juce::Rectangle<float>);
     float freqRange() const;
 
+    void animate();
+
     Mode mode = Mode::frequency;
     AnalysisResult res;
     bool plugin = false, busy = false;
     float hoverX = -1.0f;
+    // What is drawn glides towards the newest measurement at screen speed, so the curve moves
+    // smoothly while you turn a knob instead of jumping from one measurement to the next.
+    std::vector<float> drawnMag[2], drawnPhase[2];
+    bool animating = false;
+    juce::VBlankAttachment vblank { this, [this] { animate(); } };
 };
 
 //==============================================================================
