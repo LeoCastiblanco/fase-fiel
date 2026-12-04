@@ -416,9 +416,30 @@ extension View {
             .overlay(Group {
                 if glow {
                     CornerGlow(cut: cut).stroke(Color.hudGreen, lineWidth: 2)
-                        .shadow(color: .hudGreen.opacity(0.8), radius: 4)
+                        .glow(.hudGreen.opacity(0.8), 4)
                 }
             })
+    }
+}
+
+/// Efectos de brillo (sombras). Se apagan con LACH_NO_FX=1 (Macs sin tarjeta gráfica, como el de prueba).
+let hudFX = ProcessInfo.processInfo.environment["LACH_NO_FX"] == nil
+
+extension View {
+    @ViewBuilder func glow(_ c: Color, _ r: CGFloat) -> some View {
+        if hudFX { self.shadow(color: c, radius: r) } else { self }
+    }
+}
+
+struct GridLines: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let step: CGFloat = 28
+        var x = r.minX
+        while x < r.maxX { p.move(to: CGPoint(x: x, y: r.minY)); p.addLine(to: CGPoint(x: x, y: r.maxY)); x += step }
+        var y = r.minY
+        while y < r.maxY { p.move(to: CGPoint(x: r.minX, y: y)); p.addLine(to: CGPoint(x: r.maxX, y: y)); y += step }
+        return p
     }
 }
 
@@ -426,15 +447,7 @@ struct HUDBackground: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [.hudBG2, .hudBG1], startPoint: .top, endPoint: .bottom)
-            Canvas { ctx, size in
-                var p = Path()
-                let step: CGFloat = 28
-                var x: CGFloat = 0
-                while x < size.width { p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: size.height)); x += step }
-                var y: CGFloat = 0
-                while y < size.height { p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: size.width, y: y)); y += step }
-                ctx.stroke(p, with: .color(Color.hudGreen.opacity(0.035)), lineWidth: 1)
-            }
+            GridLines().stroke(Color.hudGreen.opacity(0.035), lineWidth: 1)
         }
         .ignoresSafeArea()
     }
@@ -449,7 +462,7 @@ struct HUDCheck: View {
                 RoundedRectangle(cornerRadius: 2).stroke(on ? Color.hudGreen : Color.hudLine, lineWidth: 1.5)
                 if on {
                     RoundedRectangle(cornerRadius: 1).fill(Color.hudGreen).padding(3)
-                        .shadow(color: .hudGreen, radius: 3)
+                        .glow(.hudGreen, 3)
                 }
             }
             .frame(width: 15, height: 15)
@@ -493,7 +506,7 @@ struct FormatChip: View {
             .foregroundColor(on ? .black : .hudGreen)
             .background(Chamfer(cut: 4).fill(on ? Color.hudGreen : Color.hudBG1))
             .overlay(Chamfer(cut: 4).stroke(Color.hudGreen.opacity(on ? 1 : 0.45), lineWidth: 1))
-            .shadow(color: on ? .hudGreen.opacity(0.7) : .clear, radius: 4)
+            .glow(on ? .hudGreen.opacity(0.7) : .clear, 4)
         }
         .buttonStyle(.plain)
         .help(file.url.path + (file.userOnly ? "\n(solo tu usuario)" : ""))
@@ -661,7 +674,7 @@ struct ContentView: View {
                     .foregroundColor(active ? .hudRed : .hudLine)
                     .background(Chamfer(cut: 10).fill(active ? Color.hudRed.opacity(0.12) : Color.hudBG1))
                     .overlay(Chamfer(cut: 10).stroke(active ? Color.hudRed : Color.hudLine, lineWidth: 1.5))
-                    .shadow(color: active ? .hudRed.opacity(0.6) : .clear, radius: 6)
+                    .glow(active ? .hudRed.opacity(0.6) : .clear, 6)
             }
             .buttonStyle(.plain)
             .disabled(!active)

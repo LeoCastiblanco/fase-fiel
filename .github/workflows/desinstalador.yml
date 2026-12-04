@@ -69,7 +69,7 @@ jobs:
           for n in "Serum" ; do mk "$V" vst3 "$n" Xfer com.xferrecords.serum 1.36; mk "$C" component "$n" Xfer com.xferrecords.serum 1.36; done
           for n in "Ozone 11" "Neutron 4"; do mk "$C" component "$n" iZotope com.izotope.x 11.0; done
           for n in "Valhalla VintageVerb" "Valhalla Delay"; do mk "$V" vst3 "$n" "Valhalla DSP, LLC" com.valhalladsp.x 4.0; done
-          "desinstalador/out/LACH Uninstall.app/Contents/MacOS/LACH Uninstall" > app.log 2>&1 &
+          LACH_NO_FX=1 "desinstalador/out/LACH Uninstall.app/Contents/MacOS/LACH Uninstall" > app.log 2>&1 &
           for i in $(seq 1 20); do
             sleep 2
             n=$(osascript -e 'tell application "System Events" to count windows of process "LACH Uninstall"' 2>/dev/null || echo 0)
