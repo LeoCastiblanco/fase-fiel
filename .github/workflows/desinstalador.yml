@@ -1,0 +1,67 @@
+name: LACH Desinstalador
+
+on:
+  push:
+    branches: [ claude/project-thread-pjxuvi ]
+    paths: [ 'desinstalador/**', '.github/workflows/desinstalador.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build app (universal)
+        run: |
+          set -e
+          cd desinstalador
+          swiftc -parse-as-library -O -target x86_64-apple-macos12.0 main.swift -o bin-x86
+          swiftc -parse-as-library -O -target arm64-apple-macos12.0 main.swift -o bin-arm
+          APP="LACH Desinstalador.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          lipo -create bin-x86 bin-arm -output "$APP/Contents/MacOS/LACH Desinstalador"
+          cp Info.plist "$APP/Contents/Info.plist"
+          cp ../Resources/lach_logo.png "$APP/Contents/Resources/lach_logo.png"
+          # App icon: LACH logo centered on a dark square
+          sips -Z 900 ../Resources/lach_logo.png --out logo900.png
+          sips --padToHeightWidth 1024 1024 --padColor 121214 logo900.png --out icon1024.png
+          mkdir AppIcon.iconset
+          for s in 16 32 128 256 512; do
+            sips -z $s $s icon1024.png --out AppIcon.iconset/icon_${s}x${s}.png
+            sips -z $((s*2)) $((s*2)) icon1024.png --out AppIcon.iconset/icon_${s}x${s}@2x.png
+          done
+          iconutil -c icns AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict -v "$APP"
+          lipo -info "$APP/Contents/MacOS/LACH Desinstalador"
+          "$APP/Contents/MacOS/LACH Desinstalador" --listar
+          cat > "LEEME - como abrir.txt" <<'TXT'
+          LACH Desinstalador - LACH Music
+
+          1. Arrastra "LACH Desinstalador" a la carpeta Aplicaciones.
+          2. Abrelo con doble clic. Si el Mac dice que no puede verificarlo:
+             Ajustes del Sistema > Privacidad y seguridad > baja hasta abajo > "Abrir igualmente".
+          3. Cierra tu DAW (Ableton, Logic...) antes de desinstalar.
+          Todo lo que quites va a la Papelera: se puede recuperar.
+          TXT
+          mkdir out && mv "$APP" "LEEME - como abrir.txt" out/
+          cd out && ditto -c -k --sequesterRsrc . ../../LACH-Desinstalador-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LACH-Desinstalador-macOS
+          path: LACH-Desinstalador-macOS.zip
+
+      - name: Publish release download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desinstalador-descarga
+          target_commitish: ${{ github.sha }}
+          name: LACH Desinstalador (ultima version)
+          body: Descarga LACH-Desinstalador-macOS.zip, descomprime y arrastra la app a Aplicaciones.
+          make_latest: false
+          files: LACH-Desinstalador-macOS.zip
