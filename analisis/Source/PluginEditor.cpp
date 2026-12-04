@@ -645,9 +645,9 @@ PiPanel::PiPanel (PiProcessor& p) : proc (p), meter (p)
     openButton.onClick = [this] { openPluginWindow(); };
     removeButton.onClick = [this] { proc.removePluginUndoable(); refreshNow(); };
     explainButton.setClickingTogglesState (true);
-    explainButton.setToggleState ((bool) proc.apvts.state.getProperty ("explicar", true), juce::dontSendNotification);
+    explainButton.setToggleState (false, juce::dontSendNotification); // always starts hidden; shown only on click
     explainButton.setTooltip (u ("Muestra u oculta la explicación del gráfico."));
-    explainButton.onClick = [this] { proc.apvts.state.setProperty ("explicar", explainButton.getToggleState(), nullptr); updateExplain(); };
+    explainButton.onClick = [this] { updateExplain(); };
     addChildComponent (explain);
     explain.setInterceptsMouseClicks (false, false);
     undoButton.setTooltip (u ("Deshacer (Cmd+Z)"));
