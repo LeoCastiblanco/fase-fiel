@@ -50,6 +50,24 @@ jobs:
           TXT
           mkdir out && mv "$APP" "LEEME - como abrir.txt" out/
           cd out && ditto -c -k --sequesterRsrc . ../../LACH-Uninstall-macOS.zip
+          # Instalador .pkg (doble clic -> Aplicaciones)
+          cd ..
+          mkdir -p pkgroot && cp -R "out/LACH Uninstall.app" pkgroot/
+          pkgbuild --analyze --root pkgroot comp.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO comp.plist
+          pkgbuild --root pkgroot --component-plist comp.plist --install-location /Applications \
+            --identifier com.lachmusic.uninstall.pkg --version "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist)" \
+            "Instalar LACH Uninstall.pkg"
+          mkdir inst && mv "Instalar LACH Uninstall.pkg" inst/
+          cat > "inst/LEEME.txt" <<'TXT'
+          LACH Uninstall - LACH Music
+
+          1. Doble clic en "Instalar LACH Uninstall.pkg" y sigue los pasos (te pide tu contrasena).
+          2. Si el Mac dice que no puede verificarlo: Ajustes del Sistema > Privacidad y seguridad >
+             baja hasta abajo > "Abrir igualmente". Luego vuelve a abrir el instalador.
+          3. La app queda en Aplicaciones como "LACH Uninstall".
+          TXT
+          cd inst && ditto -c -k --sequesterRsrc . ../../LACH-Uninstall-Instalador-macOS.zip
 
       - name: Screenshot with sample plugins
         continue-on-error: true
@@ -109,4 +127,5 @@ jobs:
           make_latest: false
           files: |
             LACH-Uninstall-macOS.zip
+            LACH-Uninstall-Instalador-macOS.zip
             full.png
