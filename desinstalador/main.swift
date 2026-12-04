@@ -358,115 +358,49 @@ final class Model: ObservableObject {
 }
 
 
-// MARK: - Interfaz (estética HUD de LACH Background, en verde)
+// MARK: - Interfaz (limpia y clara, estilo Apple, acento verde)
 
 extension Color {
-    static let hudBG1 = Color(red: 0.012, green: 0.055, blue: 0.040)
-    static let hudBG2 = Color(red: 0.020, green: 0.090, blue: 0.060)
-    static let hudPanel = Color(red: 0.020, green: 0.075, blue: 0.050).opacity(0.85)
-    static let hudRow = Color(red: 0.030, green: 0.110, blue: 0.075).opacity(0.75)
-    static let hudLine = Color(red: 0.10, green: 0.42, blue: 0.27)
-    static let hudGreen = Color(red: 0.20, green: 1.00, blue: 0.55)
-    static let hudDim = Color(red: 0.45, green: 0.66, blue: 0.56)
-    static let hudRed = Color(red: 1.00, green: 0.30, blue: 0.38)
+    static let uBG = Color(red: 0.961, green: 0.961, blue: 0.969)      // #F5F5F7
+    static let uCard = Color.white
+    static let uText = Color(red: 0.114, green: 0.114, blue: 0.122)    // #1D1D1F
+    static let uSub = Color(red: 0.431, green: 0.431, blue: 0.451)     // #6E6E73
+    static let uLine = Color(red: 0.898, green: 0.898, blue: 0.918)
+    static let uGreen = Color(red: 0.14, green: 0.70, blue: 0.36)
+    static let uGreenSoft = Color(red: 0.14, green: 0.70, blue: 0.36).opacity(0.12)
+    static let uRed = Color(red: 1.0, green: 0.23, blue: 0.19)         // #FF3B30
+    static let uPill = Color(red: 0.925, green: 0.925, blue: 0.937)
 }
 
-/// Rectángulo con dos esquinas cortadas (arriba-izquierda y abajo-derecha), como en LACH Background.
-struct Chamfer: Shape {
-    var cut: CGFloat = 12
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        let c = min(cut, r.width / 3, r.height / 3)
-        p.move(to: CGPoint(x: r.minX + c, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - c))
-        p.addLine(to: CGPoint(x: r.maxX - c, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.minX, y: r.minY + c))
-        p.closeSubpath()
-        return p
-    }
-}
-
-/// Trazos brillantes en las esquinas cortadas.
-struct CornerGlow: Shape {
-    var cut: CGFloat = 12
-    var len: CGFloat = 70
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        let c = min(cut, r.width / 3, r.height / 3)
-        let l = min(len, r.width / 3, r.height / 2)
-        p.move(to: CGPoint(x: r.minX, y: r.minY + c + l * 0.5))
-        p.addLine(to: CGPoint(x: r.minX, y: r.minY + c))
-        p.addLine(to: CGPoint(x: r.minX + c, y: r.minY))
-        p.addLine(to: CGPoint(x: r.minX + c + l, y: r.minY))
-        p.move(to: CGPoint(x: r.maxX, y: r.maxY - c - l * 0.5))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - c))
-        p.addLine(to: CGPoint(x: r.maxX - c, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.maxX - c - l, y: r.maxY))
-        return p
-    }
-}
-
-extension View {
-    func hudPanel(cut: CGFloat = 14, fill: Color = .hudPanel, glow: Bool = true) -> some View {
-        self
-            .background(Chamfer(cut: cut).fill(fill))
-            .overlay(Chamfer(cut: cut).stroke(Color.hudLine.opacity(0.8), lineWidth: 1))
-            .overlay(Group {
-                if glow {
-                    CornerGlow(cut: cut).stroke(Color.hudGreen, lineWidth: 2)
-                        .glow(.hudGreen.opacity(0.8), 4)
-                }
-            })
-    }
-}
-
-/// Efectos de brillo (sombras). Se apagan con LACH_NO_FX=1 (Macs sin tarjeta gráfica, como el de prueba).
+/// Sombras suaves. Se apagan con LACH_NO_FX=1 (Macs sin tarjeta gráfica, como el de prueba).
 let hudFX = ProcessInfo.processInfo.environment["LACH_NO_FX"] == nil
 
 extension View {
-    @ViewBuilder func glow(_ c: Color, _ r: CGFloat) -> some View {
-        if hudFX { self.shadow(color: c, radius: r) } else { self }
+    @ViewBuilder func softShadow(_ r: CGFloat = 12, y: CGFloat = 4, opacity: Double = 0.06) -> some View {
+        if hudFX { self.shadow(color: Color.black.opacity(opacity), radius: r, x: 0, y: y) } else { self }
+    }
+    func card(_ radius: CGFloat = 18) -> some View {
+        self
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.uCard))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Color.uLine, lineWidth: hudFX ? 0 : 1))
+            .softShadow()
     }
 }
 
-struct GridLines: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        let step: CGFloat = 28
-        var x = r.minX
-        while x < r.maxX { p.move(to: CGPoint(x: x, y: r.minY)); p.addLine(to: CGPoint(x: x, y: r.maxY)); x += step }
-        var y = r.minY
-        while y < r.maxY { p.move(to: CGPoint(x: r.minX, y: y)); p.addLine(to: CGPoint(x: r.maxX, y: y)); y += step }
-        return p
-    }
-}
-
-struct HUDBackground: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [.hudBG2, .hudBG1], startPoint: .top, endPoint: .bottom)
-            GridLines().stroke(Color.hudGreen.opacity(0.035), lineWidth: 1)
-        }
-        .ignoresSafeArea()
-    }
-}
-
-struct HUDCheck: View {
+struct RoundCheck: View {
     let on: Bool
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             ZStack {
-                RoundedRectangle(cornerRadius: 2).stroke(on ? Color.hudGreen : Color.hudLine, lineWidth: 1.5)
+                Circle().fill(on ? Color.uGreen : Color.white)
+                Circle().stroke(on ? Color.uGreen : Color(white: 0.78), lineWidth: 1.5)
                 if on {
-                    RoundedRectangle(cornerRadius: 1).fill(Color.hudGreen).padding(3)
-                        .glow(.hudGreen, 3)
+                    Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundColor(.white)
                 }
             }
-            .frame(width: 15, height: 15)
-            .contentShape(Rectangle())
+            .frame(width: 18, height: 18)
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
     }
@@ -479,12 +413,11 @@ struct HeaderButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) { Image(systemName: symbol); Text(label.uppercased()).tracking(2) }
-                .font(.system(size: 11, weight: .bold))
-                .padding(.horizontal, 12).padding(.vertical, 7)
-                .foregroundColor(enabled ? .hudGreen : .hudLine)
-                .background(Chamfer(cut: 7).fill(Color.hudBG1))
-                .overlay(Chamfer(cut: 7).stroke(enabled ? Color.hudGreen.opacity(0.7) : Color.hudLine.opacity(0.6), lineWidth: 1))
+            HStack(spacing: 5) { Image(systemName: symbol); Text(label) }
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 13).padding(.vertical, 6)
+                .foregroundColor(enabled ? .uText : Color(white: 0.7))
+                .background(Capsule().fill(Color.uPill))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -501,27 +434,15 @@ struct FormatChip: View {
                 if file.userOnly { Image(systemName: "person.fill").font(.system(size: 8)) }
                 Text(file.format)
             }
-            .font(.system(size: 10, weight: .bold, design: .monospaced))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .foregroundColor(on ? .black : .hudGreen)
-            .background(Chamfer(cut: 4).fill(on ? Color.hudGreen : Color.hudBG1))
-            .overlay(Chamfer(cut: 4).stroke(Color.hudGreen.opacity(on ? 1 : 0.45), lineWidth: 1))
-            .glow(on ? .hudGreen.opacity(0.7) : .clear, 4)
+            .font(.system(size: 10, weight: .semibold))
+            .padding(.horizontal, 9).padding(.vertical, 4)
+            .foregroundColor(on ? .white : .uSub)
+            .background(Capsule().fill(on ? Color.uGreen : Color.uPill))
         }
         .buttonStyle(.plain)
         .help(file.url.path + (file.userOnly ? "\n(solo tu usuario)" : ""))
         .contextMenu {
             Button("Mostrar en Finder") { NSWorkspace.shared.activateFileViewerSelecting([file.url]) }
-        }
-    }
-}
-
-struct SectionTitle: View {
-    let text: String
-    var body: some View {
-        HStack(spacing: 8) {
-            Rectangle().fill(Color.hudGreen).frame(width: 7, height: 2)
-            Text(text.uppercased()).font(.system(size: 12, weight: .heavy)).tracking(3.5).foregroundColor(.white)
         }
     }
 }
@@ -534,24 +455,24 @@ struct ContentView: View {
         VStack(spacing: 0) {
             header
             if !m.runningDAWs.isEmpty {
-                HStack {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                    Text("CIERRA \(m.runningDAWs.joined(separator: ", ").uppercased()) ANTES DE DESINSTALAR").tracking(1.5)
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundColor(.orange)
+                    Text("Cierra \(m.runningDAWs.joined(separator: ", ")) antes de desinstalar.")
+                        .foregroundColor(.uText)
                     Spacer()
-                    Button("YA LO CERRÉ") { m.checkDAWs() }.buttonStyle(.plain)
+                    Button("Ya lo cerré") { m.checkDAWs() }.buttonStyle(.plain).foregroundColor(.uGreen)
                 }
-                .font(.system(size: 11, weight: .bold))
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .foregroundColor(.hudRed)
-                .overlay(Chamfer(cut: 8).stroke(Color.hudRed, lineWidth: 1))
-                .padding(.horizontal, 18).padding(.top, 10)
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .card(12)
+                .padding(.horizontal, 24).padding(.bottom, 8)
             }
             searchBar
             list
             footer
         }
-        .background(HUDBackground())
-        .preferredColorScheme(.dark)
+        .background(Color.uBG)
+        .preferredColorScheme(.light)
         .alert("¿Borrar \(m.selectedPlugins.count) plugin(s) para siempre?", isPresented: $confirm) {
             Button("Borrar para siempre", role: .destructive) { m.deleteSelected() }
             Button("Cancelar", role: .cancel) {}
@@ -569,134 +490,127 @@ struct ContentView: View {
     }
 
     var header: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 16) {
-                if let img = NSImage(named: "lach_logo") {
-                    Image(nsImage: img).resizable().scaledToFit().frame(height: 34)
-                } else {
-                    Text("LACH").font(.system(size: 24, weight: .black)).foregroundColor(.white)
-                }
-                Rectangle().fill(Color.hudLine).frame(width: 1, height: 38)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("UNINSTALL").font(.system(size: 24, weight: .bold)).tracking(6).foregroundColor(.white)
-                    Text("DESINSTALADOR DE PLUGINS").font(.system(size: 10, weight: .bold)).tracking(4).foregroundColor(.hudGreen)
-                }
-                Spacer()
-                HeaderButton(symbol: "arrow.uturn.backward", label: "Deshacer", enabled: !m.undoStack.isEmpty && !m.busy) { m.undo() }
-                HeaderButton(symbol: "arrow.uturn.forward", label: "Rehacer", enabled: !m.redoStack.isEmpty && !m.busy) { m.redo() }
-                HeaderButton(symbol: "arrow.clockwise", label: "Actualizar", enabled: !m.busy) { m.refresh() }
+        HStack(alignment: .center, spacing: 14) {
+            if let img = NSImage(named: "lach_logo") {
+                Image(nsImage: img).renderingMode(.template).resizable().scaledToFit()
+                    .foregroundColor(.uText).frame(height: 26)
+            } else {
+                Text("LACH").font(.system(size: 22, weight: .black)).foregroundColor(.uText)
             }
-            .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 12)
-            Rectangle().fill(Color.hudLine.opacity(0.8)).frame(height: 1).padding(.horizontal, 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Uninstall").font(.system(size: 26, weight: .bold)).foregroundColor(.uText)
+                Text("Quita los plugins que ya no usas. Fácil y rápido.")
+                    .font(.system(size: 12)).foregroundColor(.uSub)
+            }
+            Spacer()
+            HeaderButton(symbol: "arrow.uturn.backward", label: "Deshacer", enabled: !m.undoStack.isEmpty && !m.busy) { m.undo() }
+            HeaderButton(symbol: "arrow.uturn.forward", label: "Rehacer", enabled: !m.redoStack.isEmpty && !m.busy) { m.redo() }
+            HeaderButton(symbol: "arrow.clockwise", label: "Actualizar", enabled: !m.busy) { m.refresh() }
         }
+        .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 16)
     }
 
     var searchBar: some View {
-        HStack {
-            Image(systemName: "magnifyingglass").foregroundColor(.hudGreen)
-            TextField("Buscar plugin o compañía…", text: $m.search).textFieldStyle(.plain)
-                .font(.system(size: 13)).foregroundColor(.white)
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundColor(.uSub)
+            TextField("Buscar plugin o compañía", text: $m.search).textFieldStyle(.plain)
+                .font(.system(size: 13)).foregroundColor(.uText)
             if !m.search.isEmpty {
                 Button { m.search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).foregroundColor(.hudDim)
+                    .buttonStyle(.plain).foregroundColor(Color(white: 0.7))
             }
-            Text("\(m.totalPlugins) PLUGINS · \(m.groups.count) COMPAÑÍAS")
-                .font(.system(size: 10, weight: .bold)).tracking(2).foregroundColor(.hudDim)
+            Text("\(m.totalPlugins) plugins · \(m.groups.count) compañías")
+                .font(.system(size: 11)).foregroundColor(.uSub)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .hudPanel(cut: 10, fill: Color.hudBG1.opacity(0.9), glow: false)
-        .padding(.horizontal, 18).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.uPill))
+        .padding(.horizontal, 24).padding(.bottom, 14)
     }
 
     var list: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 16) {
                 if m.groups.isEmpty {
-                    Text("NO ENCONTRÉ PLUGINS INSTALADOS").tracking(2).foregroundColor(.hudDim).padding(30)
+                    Text("No encontré plugins instalados.").foregroundColor(.uSub).padding(30)
                 }
                 ForEach(m.filtered) { g in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 10) {
-                            HUDCheck(on: m.isOn(g)) { m.set(g, !m.isOn(g)) }
-                            SectionTitle(text: g.name)
-                            Text("\(g.plugins.count)").font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(.hudGreen)
-                            Rectangle().fill(Color.hudLine.opacity(0.6)).frame(height: 1)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 12) {
+                            RoundCheck(on: m.isOn(g)) { m.set(g, !m.isOn(g)) }
+                            Text(g.name).font(.system(size: 15, weight: .semibold)).foregroundColor(.uText)
+                            Text("\(g.plugins.count)")
+                                .font(.system(size: 11, weight: .semibold)).foregroundColor(.uGreen)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Capsule().fill(Color.uGreenSoft))
+                            Spacer()
                         }
-                        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6)
-                        ForEach(g.plugins) { p in
-                            HStack(spacing: 10) {
-                                HUDCheck(on: m.isOn(p)) { m.set(p, !m.isOn(p)) }
-                                Text(p.name).font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                        .padding(.horizontal, 18).padding(.vertical, 14)
+                        ForEach(Array(g.plugins.enumerated()), id: \.element.id) { _, p in
+                            Rectangle().fill(Color.uLine).frame(height: 1).padding(.leading, 48)
+                            HStack(spacing: 12) {
+                                RoundCheck(on: m.isOn(p)) { m.set(p, !m.isOn(p)) }
+                                Text(p.name).font(.system(size: 13)).foregroundColor(.uText)
                                 if !p.version.isEmpty {
-                                    Text("v\(p.version)").font(.system(size: 10, design: .monospaced)).foregroundColor(.hudDim)
+                                    Text(p.version).font(.system(size: 11)).foregroundColor(.uSub)
                                 }
                                 Spacer()
                                 ForEach(p.files) { f in
                                     FormatChip(file: f, on: m.selected.contains(f.id)) { m.toggle(f) }
                                 }
                             }
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(Rectangle().fill(Color.hudRow))
-                            .overlay(Rectangle().stroke(Color.hudLine.opacity(m.isOn(p) ? 0.9 : 0.25), lineWidth: 1))
-                            .padding(.leading, 26).padding(.trailing, 10)
+                            .padding(.leading, 48).padding(.trailing, 18).padding(.vertical, 10)
+                            .background(m.isOn(p) ? Color.uGreenSoft.opacity(0.5) : Color.clear)
                         }
-                        Spacer().frame(height: 6)
+                        Spacer().frame(height: 4)
                     }
-                    .hudPanel()
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .card()
                 }
             }
-            .padding(.horizontal, 18).padding(.top, 2).padding(.bottom, 12)
+            .padding(.horizontal, 24).padding(.top, 2).padding(.bottom, 16)
         }
     }
 
     var footer: some View {
         let active = !m.selected.isEmpty && !m.busy
         return HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("ESTADO").font(.system(size: 9, weight: .bold)).tracking(3).foregroundColor(.hudDim)
-                HStack(spacing: 8) {
-                    if m.busy { ProgressView().scaleEffect(0.5).frame(width: 14, height: 14) }
-                    Text((m.notice ?? "Marca los plugins que quieres borrar. Toca VST3, AU… para elegir solo ese formato.").uppercased())
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.hudGreen).lineLimit(2)
-                }
-            }
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .hudPanel(cut: 10, fill: Color.hudBG1.opacity(0.9), glow: false)
+            if m.busy { ProgressView().scaleEffect(0.6).frame(width: 16, height: 16) }
+            Text(m.notice ?? "Marca los plugins que quieres borrar. Toca VST3, AU… para elegir solo ese formato.")
+                .font(.system(size: 12)).foregroundColor(.uSub).lineLimit(2)
+            Spacer()
             Button {
                 m.checkDAWs()
                 confirm = true
             } label: {
-                HStack(spacing: 8) { Image(systemName: "trash.fill"); Text("DESINSTALAR (\(m.selectedPlugins.count))").tracking(3) }
-                    .font(.system(size: 13, weight: .heavy))
-                    .padding(.horizontal, 20).padding(.vertical, 14)
-                    .foregroundColor(active ? .hudRed : .hudLine)
-                    .background(Chamfer(cut: 10).fill(active ? Color.hudRed.opacity(0.12) : Color.hudBG1))
-                    .overlay(Chamfer(cut: 10).stroke(active ? Color.hudRed : Color.hudLine, lineWidth: 1.5))
-                    .glow(active ? .hudRed.opacity(0.6) : .clear, 6)
+                Text(m.selectedPlugins.isEmpty ? "Desinstalar" : "Desinstalar \(m.selectedPlugins.count)")
+                    .font(.system(size: 14, weight: .semibold))
+                    .padding(.horizontal, 26).padding(.vertical, 10)
+                    .foregroundColor(active ? .white : Color(white: 0.65))
+                    .background(Capsule().fill(active ? Color.uRed : Color.uPill))
             }
             .buttonStyle(.plain)
             .disabled(!active)
         }
-        .padding(.horizontal, 18).padding(.vertical, 14)
+        .padding(.horizontal, 24).padding(.vertical, 14)
+        .background(Color.white.opacity(0.85))
+        .overlay(Rectangle().fill(Color.uLine).frame(height: 1), alignment: .top)
     }
 
     var leftoverSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(text: "Restos que dejaron estos plugins")
+            Text("Restos que dejaron estos plugins").font(.system(size: 17, weight: .semibold)).foregroundColor(.uText)
             Text("Presets, ajustes o carpetas de soporte. Solo se borran los que marques, y se borran para siempre. Si no estás seguro, déjalos.")
-                .font(.system(size: 12)).foregroundColor(.hudDim).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundColor(.uSub).fixedSize(horizontal: false, vertical: true)
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     ForEach(m.leftovers) { lo in
                         HStack(alignment: .top, spacing: 10) {
-                            HUDCheck(on: m.leftoverSelected.contains(lo.id)) {
+                            RoundCheck(on: m.leftoverSelected.contains(lo.id)) {
                                 if m.leftoverSelected.contains(lo.id) { m.leftoverSelected.remove(lo.id) } else { m.leftoverSelected.insert(lo.id) }
                             }
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(lo.reason).font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
-                                Text(lo.url.path).font(.system(size: 10, design: .monospaced)).foregroundColor(.hudDim)
+                                Text(lo.reason).font(.system(size: 12, weight: .medium)).foregroundColor(.uText)
+                                Text(lo.url.path).font(.system(size: 10)).foregroundColor(.uSub)
                             }
                         }
                     }
@@ -706,13 +620,19 @@ struct ContentView: View {
             HStack {
                 Spacer()
                 HeaderButton(symbol: "xmark", label: "Dejarlos", enabled: true) { m.showLeftovers = false }
-                HeaderButton(symbol: "trash", label: "Borrar marcados", enabled: !m.leftoverSelected.isEmpty) { m.deleteLeftovers() }
+                Button { m.deleteLeftovers() } label: {
+                    Text("Borrar marcados").font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .foregroundColor(.white)
+                        .background(Capsule().fill(m.leftoverSelected.isEmpty ? Color(white: 0.8) : Color.uRed))
+                }
+                .buttonStyle(.plain).disabled(m.leftoverSelected.isEmpty)
             }
         }
-        .padding(22)
+        .padding(24)
         .frame(width: 580)
-        .background(HUDBackground())
-        .preferredColorScheme(.dark)
+        .background(Color.uBG)
+        .preferredColorScheme(.light)
     }
 }
 
