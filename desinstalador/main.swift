@@ -491,17 +491,22 @@ struct ContentView: View {
 
     var header: some View {
         HStack(alignment: .center, spacing: 14) {
-            if let img = NSImage(named: "lach_logo") {
-                Image(nsImage: img).renderingMode(.template).resizable().scaledToFit()
-                    .foregroundColor(.uText).frame(height: 26)
-            } else {
-                Text("LACH").font(.system(size: 22, weight: .black)).foregroundColor(.uText)
+            HStack(spacing: 14) {
+                if let img = NSImage(named: "lach_logo") {
+                    Image(nsImage: img).resizable().interpolation(.high).scaledToFit().frame(height: 30)
+                } else {
+                    Text("LACH").font(.system(size: 22, weight: .black)).foregroundColor(.white)
+                }
+                Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 26)
+                Text("Uninstall").font(.system(size: 22, weight: .semibold)).foregroundColor(.white)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Uninstall").font(.system(size: 26, weight: .bold)).foregroundColor(.uText)
-                Text("Quita los plugins que ya no usas. Fácil y rápido.")
-                    .font(.system(size: 12)).foregroundColor(.uSub)
-            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(white: 0.16), Color(white: 0.03)], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            .softShadow(10, y: 4, opacity: 0.18)
             Spacer()
             HeaderButton(symbol: "arrow.uturn.backward", label: "Deshacer", enabled: !m.undoStack.isEmpty && !m.busy) { m.undo() }
             HeaderButton(symbol: "arrow.uturn.forward", label: "Rehacer", enabled: !m.redoStack.isEmpty && !m.busy) { m.redo() }
