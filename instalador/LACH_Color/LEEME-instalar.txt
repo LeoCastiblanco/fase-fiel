@@ -1,0 +1,27 @@
+LACH Color - como instalar (Ableton Live 11 o 12)
+==================================================
+
+1. Copia la carpeta "LACH_Color" (la que viene en este zip) a:
+
+   MAC:      Musica > Ableton > User Library > Remote Scripts
+   WINDOWS:  Documentos > Ableton > User Library > Remote Scripts
+
+   Si la carpeta "Remote Scripts" no existe, creala con ese nombre exacto.
+   (Si tu User Library esta en otro lugar: en Ableton ve a
+   Preferencias > Library y mira donde dice "Location of User Library".)
+
+2. Cierra y vuelve a abrir Ableton.
+
+3. Ve a Preferencias > Link, Tempo & MIDI.
+   En "Control Surface", en una fila libre, elige "LACH_Color".
+   Input y Output dejalos en "None".
+
+Listo. Las pistas se pintan solas segun su nombre (y sus clips).
+Para cambiar colores o palabras, abre "colores.txt" dentro de la carpeta.
+
+NUMERO DE CANAL: es automatico. Al abrir una sesion, y cada vez que
+renombras o creas una pista, si le falta el "#" al inicio, LACH Color
+se lo pone (Ableton muestra el numero de canal). Las pistas que ya
+traen un numero al inicio (ej. "01 Kick") no se tocan. Para apagarlo, en
+colores.txt cambia "Numerar siempre = si" por "no". Con la opcion
+apagada, crear una pista llamada NUMERAR numera todo una sola vez.

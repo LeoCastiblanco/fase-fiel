@@ -1,0 +1,21 @@
+#!/bin/bash
+VST3="/Library/Audio/Plug-Ins/VST3"
+for b in "$VST3"/LACH*.vst3; do
+  [ -e "$b" ] && xattr -dr com.apple.quarantine "$b" 2>/dev/null
+done
+
+# LACH Color (Ableton Remote Script) -> User Library del usuario que esta usando el Mac
+SRC="/Library/Application Support/LACH Music/LACH_Color"
+U=$(stat -f%Su /dev/console)
+if [ -n "$U" ] && [ "$U" != "root" ] && [ -d "$SRC" ]; then
+  H=$(dscl . -read "/Users/$U" NFSHomeDirectory 2>/dev/null | awk '{print $2}')
+  [ -z "$H" ] && H="/Users/$U"
+  RS="$H/Music/Ableton/User Library/Remote Scripts"
+  sudo -u "$U" mkdir -p "$RS"
+  if [ -d "$RS/LACH_Color" ]; then
+    # Guarda la version anterior (con tus colores) fuera de Remote Scripts
+    sudo -u "$U" mv "$RS/LACH_Color" "$H/Music/Ableton/LACH_Color anterior $(date +%Y-%m-%d_%H-%M-%S)"
+  fi
+  sudo -u "$U" ditto "$SRC" "$RS/LACH_Color"
+fi
+exit 0

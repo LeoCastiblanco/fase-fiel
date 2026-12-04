@@ -1,0 +1,20 @@
+LACH MUSIC · INSTALADOR DE TODOS LOS PLUGINS
+============================================
+
+1. Haz doble clic en "Instalar LACH Music.pkg".
+
+2. Si el Mac dice que no se puede abrir porque es de un desarrollador no identificado:
+   - Dale "OK" (o "Listo").
+   - Abre  Ajustes del Sistema > Privacidad y seguridad.
+   - Baja hasta el final y dale "Abrir de todos modos". Pon tu contraseña.
+   (En Macs más viejos también sirve: clic derecho sobre el .pkg > Abrir > Abrir.)
+
+3. Dale Continuar > Instalar y pon tu contraseña. Listo.
+
+4. Abre Ableton > Ajustes > Plug-ins > "Volver a escanear".
+   Los plugins salen bajo "LACH Music".
+
+5. LACH Color: Ableton > Ajustes > Link, Tempo y MIDI > Superficie de control > LACH_Color.
+
+Las versiones viejas que hubiera se guardan (no se borran) en:
+/Library/Audio/Plug-Ins/LACH versiones anteriores

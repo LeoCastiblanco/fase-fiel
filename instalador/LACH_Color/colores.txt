@@ -1,0 +1,40 @@
+# ==============================================================
+#  LACH Color - colores por nombre de pista / clip
+# ==============================================================
+#  Cada linea:   Categoria | color | palabras separadas por coma
+#
+#  - El color puede ser:
+#      * un NUMERO de la paleta de Ableton (exacto): 1 a 14 es la
+#        fila de arriba de izquierda a derecha, 15 a 28 la segunda...
+#      * o un HEX de 6 letras (como en Photoshop); Ableton usa el
+#        color de su paleta mas parecido.
+#  - El ORDEN importa: gana la primera categoria que coincida.
+#    Por eso "bass drum" esta en Percusion (antes que Bajo) y
+#    "coros" esta antes que "Voz".
+#  - Mayusculas y tildes no importan (bateria = Batería).
+#  - Puedes editar este archivo con TextEdit. Los cambios se
+#    aplican solos la proxima vez que cambies un nombre en Live.
+# ==============================================================
+
+# --------------------------------------------------------------
+#  NUMERO DE CANAL
+#  - Para numerar todo una vez: crea una pista nueva y ponle de
+#    nombre NUMERAR. Todas las pistas quedan con "#" delante
+#    (Ableton muestra el numero) y la pista NUMERAR se borra sola.
+#  - Para que pase siempre solo, cambia "no" por "si" aqui abajo:
+# --------------------------------------------------------------
+Numerar siempre = si
+
+Percusion y FX | 5 | bass drum, bassdrum, kick, bombo, bd, kk, snare, caja, redoblante, sn, hihat, hi hat, hat, hats, hh, charles, tom, toms, floor, cymbal, platillo, crash, ride, china, splash, clap, palmas, snap, perc, percusion, percussion, drum, drums, bateria, batería, overhead, oh, room, rim, cowbell, cencerro, conga, bongo, timbal, timbales, guiro, güiro, guacharaca, maraca, shaker, tambourine, pandereta, cajon, cajón, campana, clave, claves, loop, breakbeat, 808, fx, sfx, efecto, efectos, riser, sweep, uplifter, downlifter, impact, impacto, whoosh, noise, ruido, reverse, transicion, transition, ambiente, ambience, foley
+
+Coros | D45D9E | coro, coros, choir, chorus vox, backing, bgv, bgvs, bv, bvs, harmony, harmonies, armonia, armonía, dobles, double, dbl, adlib, adlibs, ad lib
+
+Voz principal | F099A7 | voz, voces, vox, vocal, vocals, voice, lead vox, lv, cantante, singer, rap, verso, chant
+
+Bajos | 7 | bajo, bass, bassline, sub, subbass, contrabajo, upright, baby bass
+
+Guitarras | A5FC7C | ac, acl, acr, ac lead, ac lider, ac líder, ac gtr, power chord, power chords, powerchord, powerchords, pwr chord, guitarra, guitarras, guitar, guitars, gtr, gtrs, gt, acustica, acoustic, electrica, electric, requinto, tres, cuatro, ukulele, uke, charango, banjo, mandolina, mandolin
+
+Vientos | FCF15E | viento, vientos, metales, brass, horn, horns, trompeta, trumpet, tpt, trombon, trombón, trombone, tbn, sax, saxo, saxofon, saxophone, flauta, flute, clarinete, clarinet, tuba, oboe, fagot, bassoon, armonica, harmonica, gaita
+
+Pianos, pads y sintes | 8 | piano, pianos, pno, keys, teclado, teclados, rhodes, wurli, wurlitzer, epiano, organo, órgano, organ, hammond, clavinet, clav, synth, synths, sinte, sintes, sintetizador, sintetizadores, lead, pad, pads, pluck, arp, arpegio, arpeggio, seq, sequence, juno, moog, serum, analog, analogico, cuerdas, strings, string, violin, violín, viola, cello, chelo, violonchelo, orquesta, orchestra, pizz, pizzicato, arpa, harp

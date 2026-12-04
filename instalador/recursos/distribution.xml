@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>LACH Music · Plugins</title>
+    <welcome file="bienvenida.html" mime-type="text/html"/>
+    <conclusion file="final.html" mime-type="text/html"/>
+    <options customize="never" require-scripts="false" hostArchitectures="x86_64,arm64"/>
+    <domains enable_localSystem="true"/>
+    <choices-outline>
+        <line choice="default"><line choice="com.lachmusic.plugins"/></line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="com.lachmusic.plugins" visible="false">
+        <pkg-ref id="com.lachmusic.plugins"/>
+    </choice>
+    <pkg-ref id="com.lachmusic.plugins" version="1.0" onConclusion="none">plugins.pkg</pkg-ref>
+</installer-gui-script>

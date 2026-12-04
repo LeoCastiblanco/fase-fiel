@@ -1,0 +1,116 @@
+name: Instalador LACH Music (todos los plugins)
+
+# Builds the newest code of every LACH plugin (each lives on its own branch),
+# with company name "LACH Music", and packs them into one macOS .pkg.
+on:
+  push:
+    branches: [ 'claude/project-thread-w6velw' ]
+    paths: [ 'instalador/**', '.github/workflows/instalador.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  plugin:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: sound-replacement, ref: main,                         dir: .,         target: FaseFiel }
+          - { name: background,        ref: claude/project-thread-crhbqb, dir: voxsync,   target: VoxSync }
+          - { name: drums,             ref: claude/project-thread-9f0dg7, dir: drums,     target: PimpMyDrums }
+          - { name: level,             ref: claude/project-thread-ewiyfz, dir: level,     target: PimpMyLevel }
+          - { name: drum-level,        ref: claude/project-thread-dfqoxd, dir: drumlevel, target: LACHDrumLevel }
+          - { name: chords,            ref: claude/project-thread-p48qy0, dir: chords,    target: LACHChords }
+          - { name: melou,             ref: claude/project-thread-nj1310, dir: melou,     target: LACHMelou }
+          - { name: analisis,          ref: claude/project-thread-bgycw1, dir: analisis,  target: PIAnalisis }
+    name: ${{ matrix.name }}
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Company name = LACH Music (plugin codes unchanged)
+        working-directory: ${{ matrix.dir }}
+        run: |
+          sed -i '' -E 's/COMPANY_NAME "[^"]*"/COMPANY_NAME "LACH Music"/' CMakeLists.txt
+          grep -n -E 'COMPANY_NAME|PLUGIN_CODE|PLUGIN_MANUFACTURER_CODE' CMakeLists.txt
+          grep -q 'COMPANY_NAME "LACH Music"' CMakeLists.txt
+      - name: Configure
+        working-directory: ${{ matrix.dir }}
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - name: Build VST3
+        working-directory: ${{ matrix.dir }}
+        run: cmake --build build --config Release --parallel 4 --target ${{ matrix.target }}_VST3
+      - name: Sign (ad-hoc) and check vendor
+        working-directory: ${{ matrix.dir }}
+        run: |
+          mkdir -p out
+          cp -R build/${{ matrix.target }}_artefacts/Release/VST3/*.vst3 out/
+          for b in out/*.vst3; do
+            codesign --force --deep --sign - "$b"
+            codesign --verify --deep --strict -v "$b"
+            grep -h -o '"Vendor": *"[^"]*"' "$b"/Contents/Resources/moduleinfo.json | head -1
+            grep -q '"LACH Music"' "$b"/Contents/Resources/moduleinfo.json
+          done
+          ditto -c -k out plugin.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vst3-${{ matrix.name }}
+          path: ${{ matrix.dir }}/plugin.zip
+
+  pkg:
+    needs: plugin
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+      - name: Build installer
+        run: |
+          set -e
+          mkdir -p root/VST3 root/support
+          for z in dl/vst3-*/plugin.zip; do ditto -x -k "$z" root/VST3; done
+          ls root/VST3
+          test "$(ls -d root/VST3/*.vst3 | wc -l | tr -d ' ')" = 8
+          # payload: plugins -> /Library/Audio/Plug-Ins/VST3, LACH Color -> Application Support (postinstall copies it to the user's Ableton User Library)
+          mkdir -p payload/Library/Audio/Plug-Ins "payload/Library/Application Support/LACH Music"
+          cp -R root/VST3 payload/Library/Audio/Plug-Ins/VST3
+          cp -R instalador/LACH_Color "payload/Library/Application Support/LACH Music/LACH_Color"
+          pkgbuild --analyze --root payload comp.plist
+          i=0
+          while /usr/libexec/PlistBuddy -c "Print :$i" comp.plist >/dev/null 2>&1; do
+            /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" comp.plist
+            /usr/libexec/PlistBuddy -c "Set :$i:BundleOverwriteAction upgrade" comp.plist || true
+            i=$((i+1))
+          done
+          echo "bundles in plist: $i"
+          pkgbuild --root payload --component-plist comp.plist --scripts instalador/scripts \
+                   --identifier com.lachmusic.plugins --version 1.0 --install-location / plugins.pkg
+          mkdir -p final
+          productbuild --distribution instalador/recursos/distribution.xml --resources instalador/recursos \
+                       --package-path . "final/Instalar LACH Music.pkg"
+          pkgutil --payload-files "final/Instalar LACH Music.pkg" | grep -E '\.vst3$|LACH_Color$'
+          cp instalador/LEEME.txt final/LEEME.txt
+          mv final "LACH Music Instalador"
+          ditto -c -k --keepParent "LACH Music Instalador" LACH-Music-Instalador-macOS.zip
+          ditto -c -k root/VST3 LACH-Plugins-VST3-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: |
+            LACH-Music-Instalador-macOS.zip
+            LACH-Plugins-VST3-macOS.zip
+      - name: Publish release download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: instalador-descarga
+          target_commitish: ${{ github.sha }}
+          name: LACH Music - Instalador (todos los plugins)
+          body: Descarga LACH-Music-Instalador-macOS.zip, abrelo y sigue LEEME.txt.
+          make_latest: false
+          files: |
+            LACH-Music-Instalador-macOS.zip
+            LACH-Plugins-VST3-macOS.zip

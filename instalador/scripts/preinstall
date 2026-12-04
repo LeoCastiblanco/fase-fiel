@@ -1,0 +1,13 @@
+#!/bin/bash
+# Mueve las versiones viejas fuera de la carpeta VST3 (Ableton no las ve, pero no se borran).
+VST3="/Library/Audio/Plug-Ins/VST3"
+OLD="/Library/Audio/Plug-Ins/LACH versiones anteriores/$(date +%Y-%m-%d_%H-%M-%S)"
+for n in "LACH Sound Replacement" "LACH Background" "LACH Drums" "LACH Level" "LACH Chords" \
+         "LACH Melou" "LACH P.I Analisis" "LACH Drum Level" "LACH VoxSync" \
+         "Pimp My Sound" "Pimp My Background" "Pimp My Drums" "Pimp My Level" "Fase Fiel"; do
+  if [ -e "$VST3/$n.vst3" ]; then
+    mkdir -p "$OLD"
+    mv "$VST3/$n.vst3" "$OLD/$n.vst3.old"
+  fi
+done
+exit 0
