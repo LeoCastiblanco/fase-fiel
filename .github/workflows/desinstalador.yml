@@ -28,7 +28,7 @@ jobs:
           cp ../Resources/lach_logo.png "$APP/Contents/Resources/lach_logo.png"
           # App icon: LACH logo centered on a dark square
           sips -Z 900 ../Resources/lach_logo.png --out logo900.png
-          sips --padToHeightWidth 1024 1024 --padColor 121214 logo900.png --out icon1024.png
+          sips --padToHeightWidth 1024 1024 --padColor 05160F logo900.png --out icon1024.png
           mkdir AppIcon.iconset
           for s in 16 32 128 256 512; do
             sips -z $s $s icon1024.png --out AppIcon.iconset/icon_${s}x${s}.png
@@ -72,7 +72,7 @@ jobs:
           open "desinstalador/out/LACH Uninstall.app" || open "desinstalador/out/LACH Uninstall.app"
           sleep 8
           osascript -e 'tell application "System Events" to tell process "LACH Uninstall" to set position of window 1 to {0, 25}' || true
-          osascript -e 'tell application "System Events" to tell process "LACH Uninstall" to set size of window 1 to {900, 640}' || true
+          osascript -e 'tell application "System Events" to tell process "LACH Uninstall" to set size of window 1 to {960, 680}' || true
           sleep 2
           screencapture -x full.png
           ls -la full.png
