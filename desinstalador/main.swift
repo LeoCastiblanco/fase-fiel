@@ -423,25 +423,25 @@ struct MetalPlate: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         ZStack {
-            shape.fill(LinearGradient(colors: [Color(white: 0.22), Color(white: 0.07), Color(white: 0.02), Color(white: 0.10)],
+            shape.fill(LinearGradient(colors: [Color(white: 0.09), Color(white: 0.02), Color(white: 0.0), Color(white: 0.04)],
                                       startPoint: .top, endPoint: .bottom))
-            BrushLines().stroke(Color.white.opacity(0.035), lineWidth: 0.6).clipShape(shape)
+            BrushLines().stroke(Color.white.opacity(0.02), lineWidth: 0.6).clipShape(shape)
             // Brillo diagonal
             shape.fill(LinearGradient(stops: [
                 .init(color: Color.white.opacity(0.0), location: 0.0),
-                .init(color: Color.white.opacity(0.16), location: 0.42),
-                .init(color: Color.white.opacity(0.03), location: 0.55),
+                .init(color: Color.white.opacity(0.08), location: 0.42),
+                .init(color: Color.white.opacity(0.015), location: 0.55),
                 .init(color: Color.white.opacity(0.0), location: 1.0)],
                 startPoint: .topLeading, endPoint: .bottomTrailing))
             // Reflejo superior
             VStack(spacing: 0) {
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.0)], startPoint: .top, endPoint: .bottom))
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.07), Color.white.opacity(0.0)], startPoint: .top, endPoint: .bottom))
                     .frame(height: 22)
                 Spacer(minLength: 0)
             }
             .clipShape(shape)
             // Bisel: borde claro arriba, oscuro abajo
-            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.45), Color.white.opacity(0.06), Color.black.opacity(0.6)],
+            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.32), Color.white.opacity(0.04), Color.black.opacity(0.7)],
                                         startPoint: .top, endPoint: .bottom), lineWidth: 1.2)
             shape.inset(by: 3).stroke(Color.black.opacity(0.5), lineWidth: 0.6)
             VStack {
