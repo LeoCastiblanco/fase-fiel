@@ -48,7 +48,7 @@ void DrumLevelEngine::reset()
     gain = rampFrom = rampTo = 1.0f;
     rampPos = rampTotal = 0;
     markPending = false;
-    dispIn = dispOut = 0.0f; dispCount = 0; dispHit = 0;
+    dispIn = dispOut = 0.0f; dispBlock = -1; dispHit = 0;
     lastAppliedGain = 1.0f;
     currentGainDb = 0.0f;
     recentCount = recentPos = 0;
@@ -170,22 +170,57 @@ void DrumLevelEngine::endDetectorBlock (float bp, float hf, const Settings& s)
     ++blockIndex;
 }
 
-void DrumLevelEngine::writeDisplayBlock()
+DrumLevelEngine::Timeline::Timeline()
+    : in (new std::atomic<std::uint16_t>[maxBlocks]), out (new std::atomic<std::uint16_t>[maxBlocks]),
+      gainCentiDb (new std::atomic<std::int16_t>[maxBlocks]), hit (new std::atomic<std::uint8_t>[maxBlocks])
 {
-    const auto n = display.written.load (std::memory_order_relaxed);
-    const int i = (int) (n & (displaySize - 1));
-    display.inPeak[i].store (dispIn, std::memory_order_relaxed);
-    display.outPeak[i].store (dispOut, std::memory_order_relaxed);
-    display.gainDb[i].store (gainToDb (gain), std::memory_order_relaxed);
-    display.hit[i].store (dispHit, std::memory_order_relaxed);
-    display.written.store (n + 1, std::memory_order_release);
+    clear();
+}
+
+void DrumLevelEngine::Timeline::clear()
+{
+    for (int i = 0; i < maxBlocks; ++i)
+    {
+        in[i].store (0, std::memory_order_relaxed);
+        out[i].store (0, std::memory_order_relaxed);
+        gainCentiDb[i].store (0, std::memory_order_relaxed);
+        hit[i].store (0, std::memory_order_relaxed);
+    }
+    version.fetch_add (1);
+}
+
+std::uint16_t DrumLevelEngine::Timeline::encode (float lin) noexcept
+{
+    if (lin <= 1.0e-5f) return 1;   // silence, but recorded
+    const float db = 20.0f * std::log10 (lin);
+    return (std::uint16_t) std::clamp ((int) std::lround ((db + 100.0f) * 500.0f), 2, 65535);
+}
+
+float DrumLevelEngine::Timeline::decode (std::uint16_t c) noexcept
+{
+    if (c <= 1) return 0.0f;
+    return std::pow (10.0f, ((float) c / 500.0f - 100.0f) / 20.0f);
+}
+
+void DrumLevelEngine::flushDisplayBlock()
+{
+    if (dispBlock >= 0 && dispBlock < Timeline::maxBlocks)
+    {
+        const auto i = (size_t) dispBlock;
+        timeline.in[i].store (Timeline::encode (dispIn), std::memory_order_relaxed);
+        timeline.out[i].store (Timeline::encode (dispOut), std::memory_order_relaxed);
+        timeline.gainCentiDb[i].store ((std::int16_t) std::clamp ((int) std::lround (gainToDb (gain) * 100.0f), -9000, 9000),
+                                       std::memory_order_relaxed);
+        timeline.hit[i].store (dispHit, std::memory_order_relaxed);
+        timeline.version.fetch_add (1, std::memory_order_release);
+    }
     dispIn = dispOut = 0.0f;
-    dispCount = 0;
     dispHit = 0;
 }
 
 //==============================================================================
-void DrumLevelEngine::process (float* const* ch, int numChannels, int numSamples, const Settings& s)
+void DrumLevelEngine::process (float* const* ch, int numChannels, int numSamples, const Settings& s,
+                               std::int64_t songStart)
 {
     const int nc = std::min (numChannels, channelsPrepared);
     if (nc <= 0) return;
@@ -207,6 +242,19 @@ void DrumLevelEngine::process (float* const* ch, int numChannels, int numSamples
             endDetectorBlock (detPeak, detHf, s);
             detPeak = detHf = 0.0f;
             detCount = 0;
+        }
+
+        // --- screen: file each millisecond under its place in the song (nothing while stopped)
+        const bool onSong = songStart != noSong && songStart + i >= 0;
+        if (onSong)
+        {
+            const std::int64_t b = (songStart + i) / blockLen;
+            if (b != dispBlock) { flushDisplayBlock(); dispBlock = b; }
+        }
+        else if (dispBlock >= 0)
+        {
+            flushDisplayBlock();
+            dispBlock = -1;
         }
 
         // --- output side: the audio from 'latency' samples ago
@@ -257,12 +305,10 @@ void DrumLevelEngine::process (float* const* ch, int numChannels, int numSamples
         }
         ++tIn;
 
-        dispIn = std::max (dispIn, inPk);
-        dispOut = std::max (dispOut, outPk);
-        if (++dispCount >= blockLen)
+        if (onSong)
         {
-            if (s.showDisplay) writeDisplayBlock();
-            else { dispIn = dispOut = 0.0f; dispCount = 0; dispHit = 0; }
+            dispIn = std::max (dispIn, inPk);
+            dispOut = std::max (dispOut, outPk);
         }
     }
     currentGainDb.store (s.bypassGain ? 0.0f : gainToDb (gain), std::memory_order_relaxed);

@@ -78,6 +78,7 @@ void DrumLevelProcessor::clearCapture()
     if (tempFile.existsAsFile()) tempFile.deleteFile();
     exportFile = juce::File();
     apvts.state.setProperty ("export", juce::String(), nullptr);
+    engine.getTimeline().clear();
     captured = 0;
     stage = (int) Stage::idle;
 }
@@ -241,18 +242,30 @@ void DrumLevelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     // Song position from Ableton: the screen stands still when the song is stopped, and the
     // bar / beat is shown on screen.
+    std::int64_t songStart = DrumLevelEngine::noSong;
     if (auto* ph = getPlayHead())
         if (auto info = ph->getPosition())
         {
-            s.showDisplay = info->getIsPlaying();
             hostPlaying = info->getIsPlaying();
-            if (auto ppq = info->getPpqPosition()) hostPpq = *ppq;
+            if (auto bpm = info->getBpm()) hostBpm = *bpm;
             if (auto sig = info->getTimeSignature()) { sigNum = sig->numerator; sigDen = sig->denominator; }
-            hasHostPosition = info->getPpqPosition().hasValue();
+            if (auto t = info->getTimeInSamples())
+            {
+                // What leaves the plugin now is the audio that came in 'latency' samples ago.
+                const auto outTime = *t - getLatencySamples();
+                playPos = outTime;
+                if (info->getIsPlaying()) songStart = outTime;
+                double ppq = 0.0;
+                if (auto p = info->getPpqPosition()) ppq = *p;
+                else ppq = (double) *t / sampleRateNow.load() * hostBpm.load() / 60.0;
+                refTime = *t;
+                refPpq = ppq;
+                hasHostPosition = true;
+            }
         }
 
     const int nc = juce::jmin (numOut, buffer.getNumChannels());
-    engine.process (buffer.getArrayOfWritePointers(), nc, buffer.getNumSamples(), s);
+    engine.process (buffer.getArrayOfWritePointers(), nc, buffer.getNumSamples(), s, songStart);
 
     const auto st = getStage();
     if (st == Stage::armed || st == Stage::capturing) writeCapture (buffer, buffer.getNumSamples());

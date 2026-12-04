@@ -50,13 +50,13 @@ HitScreen::HitScreen (DrumLevelProcessor& p) : proc (p)
 
 juce::Rectangle<float> HitScreen::area() const
 {
-    return getLocalBounds().toFloat().reduced (12.0f, 0.0f).withTrimmedTop (26.0f).withTrimmedBottom (70.0f).withTrimmedRight (34.0f);
+    return getLocalBounds().toFloat().reduced (12.0f, 0.0f).withTrimmedTop (26.0f).withTrimmedBottom (84.0f).withTrimmedRight (34.0f);
 }
 
 juce::Rectangle<float> HitScreen::gainLane() const
 {
     const auto a = area();
-    return { a.getX(), a.getBottom() + 14.0f, a.getWidth(), 44.0f };
+    return { a.getX(), a.getBottom() + 14.0f, a.getWidth(), 42.0f };
 }
 
 float HitScreen::yOfDb (float db, bool top) const
@@ -123,11 +123,13 @@ void HitScreen::mouseUp (const juce::MouseEvent&)
 
 bool HitScreen::update()
 {
-    const auto w = proc.getEngine().getDisplay().written.load (std::memory_order_acquire);
+    const auto v = (std::int64_t) proc.getEngine().getTimeline().version.load (std::memory_order_acquire);
+    const auto pos = proc.getPlayPosition();
     const float t = proc.getEngine().targetNowDb.load();
-    if (w == shownWritten && t == shownTarget) return false;
-    shownWritten = w;
+    if (v == shownWritten && t == shownTarget && pos == shownPos) return false;
+    shownWritten = v;
     shownTarget = t;
+    shownPos = pos;
     return true;
 }
 
@@ -136,12 +138,17 @@ void HitScreen::paint (juce::Graphics& g)
     auto full = getLocalBounds().toFloat();
 
     const auto a = area();
-    auto& d = proc.getEngine().getDisplay();
-    const auto written = d.written.load (std::memory_order_acquire);
+    auto& d = proc.getEngine().getTimeline();
+    // The view follows Ableton's position (the play line sits at 3/4 of the screen); going back in
+    // the song shows what was already played there.
+    const int blockLen = juce::jmax (1, proc.getEngine().getBlockSamples());
+    const std::int64_t playBlk = proc.getPlayPosition() / blockLen;
     const int entries = secondsShown * 1000;
     const int cols = (int) a.getWidth();
     const double perCol = (double) entries / cols;
-    const std::int64_t first = written - entries;
+    const std::int64_t first = playBlk - entries * 3 / 4;
+    auto xOfBlock = [&] (double blk) { return a.getX() + (float) ((blk - (double) first) / perCol); };
+    bool anyData = false;
 
     // dB grid.
     g.setFont (plain (10.0f));
@@ -169,6 +176,31 @@ void HitScreen::paint (juce::Graphics& g)
         g.drawHorizontalLine ((int) a.getCentreY(), a.getX(), a.getRight());
     }
 
+    // Bars and beats of the song (like LACH Drums): bar lines brighter, every bar numbered below.
+    if (proc.hasSongPosition())
+    {
+        const double beatQ = proc.getBeatLengthPpq(), barQ = beatQ * proc.getBeatsPerBar();
+        const auto t0 = first * blockLen, t1 = (first + entries) * blockLen;
+        const double q0 = proc.ppqAt (t0), q1 = proc.ppqAt (t1);
+        const auto lane = gainLane();
+        g.setFont (mono (11.0f));
+        for (double q = std::floor (q0 / beatQ) * beatQ; q <= q1; q += beatQ)
+        {
+            if (q < -1.0e-6) continue;
+            const float x = xOfBlock ((double) proc.timeAtPpq (q) / blockLen);
+            if (x < a.getX() || x > a.getRight()) continue;
+            const bool isBar = std::abs (std::remainder (q, barQ)) < 1.0e-4;
+            g.setColour (Gold::cyan.withAlpha (isBar ? 0.38f : 0.13f));
+            g.drawVerticalLine ((int) x, a.getY(), lane.getBottom());
+            const int barNo = (int) std::floor (q / barQ + 1.0e-6) + 1;
+            const int beatNo = (int) std::floor (std::fmod (q + 1.0e-6, barQ) / beatQ) + 1;
+            const auto label = isBar ? juce::String (barNo) : juce::String (barNo) + "." + juce::String (beatNo);
+            g.setColour (isBar ? Gold::text : Gold::textDim.withAlpha (0.7f));
+            g.setFont (isBar ? mono (12.0f) : mono (9.5f));
+            g.drawText (label, juce::Rectangle<float> (x + 3.0f, lane.getBottom() + 4.0f, 50.0f, 14.0f), juce::Justification::centredLeft, false);
+        }
+    }
+
     // Waveforms.
     juce::RectangleList<float> outBars;
     juce::Path inTop, inBottom;
@@ -176,7 +208,7 @@ void HitScreen::paint (juce::Graphics& g)
     struct Mark { float x; std::uint8_t kind; float gainDb; };
     std::vector<Mark> marks;
     juce::Path gainLine;
-    bool gainStarted = false;
+    bool gainStarted = false, anyGain = false;
     for (int c = 0; c < cols; ++c)
     {
         const auto from = first + (std::int64_t) (c * perCol);
@@ -186,15 +218,18 @@ void HitScreen::paint (juce::Graphics& g)
         bool any = false;
         for (auto n = from; n < to; ++n)
         {
-            if (n < 0 || n >= written || n < written - DrumLevelEngine::displaySize + 64) continue;
-            const int i = (int) (n & (DrumLevelEngine::displaySize - 1));
-            inPk = juce::jmax (inPk, d.inPeak[i].load (std::memory_order_relaxed));
-            outPk = juce::jmax (outPk, d.outPeak[i].load (std::memory_order_relaxed));
-            gDb = d.gainDb[i].load (std::memory_order_relaxed);
+            if (n < 0 || n >= DrumLevelEngine::Timeline::maxBlocks) continue;
+            const auto i = (size_t) n;
+            const auto ci = d.in[i].load (std::memory_order_relaxed);
+            if (ci == 0) continue;   // nothing played here yet
+            inPk = juce::jmax (inPk, DrumLevelEngine::Timeline::decode (ci));
+            outPk = juce::jmax (outPk, DrumLevelEngine::Timeline::decode (d.out[i].load (std::memory_order_relaxed)));
+            gDb = d.gainCentiDb[i].load (std::memory_order_relaxed) / 100.0f;
             if (auto h = d.hit[i].load (std::memory_order_relaxed)) hit = h;
             any = true;
         }
-        if (! any) continue;
+        if (! any) { inStarted = false; gainStarted = false; continue; }   // gap: break the lines
+        anyData = true;
         const float x = a.getX() + (float) c;
         auto bar = [&] (float lin)
         {
@@ -213,7 +248,7 @@ void HitScreen::paint (juce::Graphics& g)
         // Volume curve in its own lane under the screen: up = louder, down = softer (±24 dB).
         const auto lane = gainLane();
         const float gy = lane.getCentreY() - juce::jlimit (-24.0f, 24.0f, gDb) / 24.0f * lane.getHeight() * 0.5f;
-        if (! gainStarted) { gainLine.startNewSubPath (x, gy); gainStarted = true; }
+        if (! gainStarted) { gainLine.startNewSubPath (x, gy); gainStarted = true; anyGain = true; }
         else gainLine.lineTo (x, gy);
     }
     // Neon blue drums with a soft glow.
@@ -245,7 +280,7 @@ void HitScreen::paint (juce::Graphics& g)
         g.setFont (bold (10.0f, 0.12f));
         g.drawText ("VOLUMEN QUE RECIBE CADA GOLPE", juce::Rectangle<float> (lane.getX(), lane.getY() - 13.0f, 300.0f, 12.0f),
                     juce::Justification::centredLeft, false);
-        if (gainStarted)
+        if (anyGain)
         {
             g.setColour (Gold::text.withAlpha (0.85f));
             g.strokePath (gainLine, juce::PathStrokeType (1.5f));
@@ -298,11 +333,21 @@ void HitScreen::paint (juce::Graphics& g)
         }
     }
 
-    if (written == 0)
+    // Play line: where Ableton is.
+    {
+        const float px = xOfBlock ((double) playBlk);
+        const auto lane = gainLane();
+        g.setColour (Gold::cyan.withAlpha (0.25f));
+        g.fillRect (px - 2.5f, a.getY(), 5.0f, lane.getBottom() - a.getY());
+        g.setColour (Gold::ice);
+        g.fillRect (px - 0.75f, a.getY(), 1.5f, lane.getBottom() - a.getY());
+    }
+
+    if (! anyData)
     {
         g.setColour (Gold::textDim);
         g.setFont (bold (16.0f, 0.1f));
-        g.drawText (juce::String::fromUTF8 ("DALE PLAY: CADA GOLPE QUEDA AL MISMO NIVEL"), a, juce::Justification::centred, false);
+        g.drawText (juce::String::fromUTF8 ("DALE PLAY: AQUÍ VES CADA GOLPE NIVELADO"), a, juce::Justification::centred, false);
     }
 }
 
@@ -530,11 +575,11 @@ void DrumLevelPanel::paint (juce::Graphics& g)
     drawPanel (g, { 24, 100, 952, 346 }, "GOLPES", cyan);
     g.setColour (text);
     g.setFont (font (12.5f));
-    g.drawText (readout, juce::Rectangle<float> (250, 108, 540, 20), juce::Justification::centredRight, false);
+    g.drawText (readout, juce::Rectangle<float> (250, 108, 506, 20), juce::Justification::centredRight, false);
 
     // Song position (bar · beat), like LACH Background.
     {
-        const juce::Rectangle<float> box (806, 104, 156, 26);
+        const juce::Rectangle<float> box (770, 100, 192, 32);
         g.setColour (bgBottom.withAlpha (0.8f));
         g.fillPath (chamfered (box, 6.0f));
         g.setColour (proc.isHostPlaying() ? cyan.withAlpha (0.8f) : line);
@@ -543,8 +588,8 @@ void DrumLevelPanel::paint (juce::Graphics& g)
         g.setFont (wide (8.5f, 0.3f));
         g.drawText (juce::String::fromUTF8 ("COMPÁS"), box.withTrimmedLeft (10.0f), juce::Justification::centredLeft, false);
         g.setColour (text);
-        g.setFont (mono (14.0f));
-        g.drawText (barText, box.withTrimmedRight (10.0f), juce::Justification::centredRight, false);
+        g.setFont (mono (19.0f));
+        g.drawText (barText, box.withTrimmedRight (12.0f), juce::Justification::centredRight, false);
     }
 
     const bool rec = st == DrumLevelProcessor::Stage::capturing || st == DrumLevelProcessor::Stage::armed;
@@ -683,7 +728,7 @@ void DrumLevelPanel::timerCallback()
     if (bt != barText || proc.isHostPlaying() != shownPlaying)
     {
         barText = bt; shownPlaying = proc.isHostPlaying();
-        repaint (800, 100, 170, 34);
+        repaint (764, 96, 204, 40);
     }
 
     const bool isAuto = proc.apvts.getRawParameterValue ("auto")->load() > 0.5f;

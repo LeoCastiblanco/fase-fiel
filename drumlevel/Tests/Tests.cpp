@@ -14,6 +14,15 @@
 static int failures = 0, checks = 0;
 #define CHECK(cond, ...) do { ++checks; if (! (cond)) { ++failures; std::printf ("FALLA: "); std::printf (__VA_ARGS__); std::printf ("\n"); } } while (0)
 
+struct FakePlayHead : juce::AudioPlayHead
+{
+    juce::int64 time = 0; bool playing = true;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (time); p.setBpm (120.0); p.setPpqPosition (time / 48000.0 * 2.0); p.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 }); return p;
+    }
+};
+
 struct Hit { int onset; bool ghost; int kind; };
 
 struct Kit
@@ -234,8 +243,10 @@ static void testProcessorAndUi (const char* pngPath)
     auto k = makeKit (48000.0, 5.0, 21);
     juce::AudioBuffer<float> buf (2, 512);
     juce::MidiBuffer midi;
+    FakePlayHead ph; p.setPlayHead (&ph);
     for (size_t pos = 0; pos + 512 <= k.L.size(); pos += 512)
     {
+        ph.time = (juce::int64) pos + 48000 * 6;   // as if playing from bar 4
         buf.copyFrom (0, 0, k.L.data() + pos, 512);
         buf.copyFrom (1, 0, k.R.data() + pos, 512);
         p.processBlock (buf, midi);
@@ -263,14 +274,6 @@ static void testProcessorAndUi (const char* pngPath)
     }
 }
 
-struct FakePlayHead : juce::AudioPlayHead
-{
-    juce::int64 time = 0; bool playing = true;
-    juce::Optional<PositionInfo> getPosition() const override
-    {
-        PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (time); return p;
-    }
-};
 
 static void testCapture()
 {

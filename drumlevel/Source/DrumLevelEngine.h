@@ -1,6 +1,8 @@
 #pragma once
 
 #include <atomic>
+#include <climits>
+#include <memory>
 #include <cstdint>
 #include <vector>
 
@@ -28,7 +30,6 @@ public:
         bool  bypassGain  = false;   // "compare": same latency, no volume change
         bool  autoTarget  = true;
         float autoTrimDb  = 0.0f;    // AUTO: move the whole result up/down    // AUTO: the target follows the loud hits (soft ones come up to them)
-        bool  showDisplay = true;    // false while the song is stopped: the screen stands still
     };
 
     enum class HitKind : std::uint8_t { none = 0, leveled = 1, ignored = 2 };
@@ -38,21 +39,28 @@ public:
     int getLatencySamples() const noexcept { return latency; }
     int getBlockSamples() const noexcept { return blockLen; }
 
-    /** In place: the output is the input delayed by getLatencySamples(), times the hit volumes. */
-    void process (float* const* channels, int numChannels, int numSamples, const Settings&);
+    /** In place: the output is the input delayed by getLatencySamples(), times the hit volumes.
+        songStart: song position (samples) of the first OUTPUT sample, or noSong while stopped. */
+    static constexpr std::int64_t noSong = INT64_MIN;
+    void process (float* const* channels, int numChannels, int numSamples, const Settings&,
+                  std::int64_t songStart = noSong);
 
     //==========================================================================
-    // For the screen: one entry per millisecond of output (audio thread writes, UI reads).
-    static constexpr int displaySize = 1 << 13; // ~8 s
-    struct DisplayRing
+    // For the screen: what happened at each millisecond of the SONG (output time), so going back
+    // in Ableton shows what was already played there. Audio thread writes, UI reads.
+    struct Timeline
     {
-        std::atomic<float> inPeak[displaySize];
-        std::atomic<float> outPeak[displaySize];
-        std::atomic<float> gainDb[displaySize];
-        std::atomic<std::uint8_t> hit[displaySize];
-        std::atomic<std::int64_t> written { 0 }; // number of entries written so far
+        static constexpr int maxBlocks = 20 * 60 * 1000;   // 20 minutes of song
+        Timeline();
+        void clear();
+        static std::uint16_t encode (float lin) noexcept;   // 0 = nothing recorded there
+        static float decode (std::uint16_t code) noexcept;
+        std::unique_ptr<std::atomic<std::uint16_t>[]> in, out;
+        std::unique_ptr<std::atomic<std::int16_t>[]> gainCentiDb;
+        std::unique_ptr<std::atomic<std::uint8_t>[]> hit;
+        std::atomic<std::uint32_t> version { 0 };
     };
-    DisplayRing& getDisplay() noexcept { return display; }
+    Timeline& getTimeline() noexcept { return timeline; }
 
     /** Last measured hit (in output time), for the readout. */
     std::atomic<float> lastHitDb { -100.0f }, lastGainDb { 0.0f };
@@ -71,7 +79,7 @@ private:
 
     void endDetectorBlock (float blockPeak, float blockHf, const Settings&);
     void finalizePending (const Settings&);
-    void writeDisplayBlock();
+    void flushDisplayBlock();
 
     double sr = 44100.0;
     int channelsPrepared = 0;
@@ -108,7 +116,7 @@ private:
     bool markPending = false;
     Event mark;
     float dispIn = 0.0f, dispOut = 0.0f;
-    int dispCount = 0;
+    std::int64_t dispBlock = -1;
     std::uint8_t dispHit = 0;
     float lastAppliedGain = 1.0f; // target of the last leveled hit, kept for ignored hits
 
@@ -118,5 +126,5 @@ private:
     int recentCount = 0, recentPos = 0;
     float autoTargetFor (float peakDb);
 
-    DisplayRing display;
+    Timeline timeline;
 };

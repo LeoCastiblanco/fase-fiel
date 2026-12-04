@@ -56,18 +56,31 @@ public:
     static juce::File dataFolder();
     void updateTrackProperties (const TrackProperties& p) override { trackName = p.name; }
 
-    /** Song position for the screen: bar and beat (from 1), or false if the host gives none. */
+    /** Song position for the screen. */
+    bool hasSongPosition() const noexcept { return hasHostPosition.load(); }
+    bool isHostPlaying() const noexcept { return hostPlaying.load(); }
+    juce::int64 getPlayPosition() const noexcept { return playPos.load(); }      // output song time, samples
+    double getSampleRateNow() const noexcept { return sampleRateNow.load(); }
+    int getBeatsPerBar() const noexcept { return juce::jmax (1, sigNum.load()); }
+    double getBeatLengthPpq() const noexcept { return 4.0 / juce::jmax (1, sigDen.load()); }
+    /** Song time (samples) -> quarter notes from the start of the song. */
+    double ppqAt (juce::int64 t) const noexcept
+    {
+        return refPpq.load() + (double) (t - refTime.load()) / sampleRateNow.load() * hostBpm.load() / 60.0;
+    }
+    juce::int64 timeAtPpq (double q) const noexcept
+    {
+        return refTime.load() + (juce::int64) std::llround ((q - refPpq.load()) * 60.0 / juce::jmax (1.0, hostBpm.load()) * sampleRateNow.load());
+    }
     bool getBarBeat (int& bar, int& beat) const noexcept
     {
         if (! hasHostPosition.load()) return false;
-        const double beatLen = 4.0 / juce::jmax (1, sigDen.load());
-        const double barLen = beatLen * juce::jmax (1, sigNum.load());
-        const double ppq = juce::jmax (0.0, hostPpq.load());
-        bar = (int) std::floor (ppq / barLen) + 1;
-        beat = (int) std::floor (std::fmod (ppq, barLen) / beatLen) + 1;
+        const double beatLen = getBeatLengthPpq(), barLen = beatLen * getBeatsPerBar();
+        const double q = juce::jmax (0.0, ppqAt (playPos.load()));
+        bar = (int) std::floor (q / barLen + 1.0e-6) + 1;
+        beat = (int) std::floor (std::fmod (q + 1.0e-6, barLen) / beatLen) + 1;
         return true;
     }
-    bool isHostPlaying() const noexcept { return hostPlaying.load(); }
 
     juce::UndoManager undoManager;
     juce::AudioProcessorValueTreeState apvts;
@@ -84,7 +97,8 @@ private:
     std::atomic<float>* pAuto = nullptr;
     std::atomic<float> outMeter[2] { { 0.0f }, { 0.0f } };
     std::atomic<bool> clipped { false };
-    std::atomic<double> hostPpq { 0.0 };
+    std::atomic<double> hostBpm { 120.0 }, refPpq { 0.0 };
+    std::atomic<juce::int64> refTime { 0 }, playPos { 0 };
     std::atomic<int> sigNum { 4 }, sigDen { 4 };
     std::atomic<bool> hostPlaying { false }, hasHostPosition { false };
 
