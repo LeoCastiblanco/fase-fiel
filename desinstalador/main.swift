@@ -1,4 +1,4 @@
-// LACH Desinstalador — LACH Music
+// LACH Uninstall — LACH Music
 // Lista todos los plugins de audio instalados (VST3, AU, VST2, CLAP, AAX), agrupados por
 // compañía, y los borra para siempre (después de confirmar).
 
@@ -457,7 +457,7 @@ struct ContentView: View {
             } else {
                 Text("LACH").font(.system(size: 20, weight: .black)).foregroundColor(.lachGold)
             }
-            Text("DESINSTALADOR").font(.system(size: 13, weight: .heavy)).tracking(3).foregroundColor(.lachGold)
+            Text("UNINSTALL").font(.system(size: 13, weight: .heavy)).tracking(3).foregroundColor(.lachGold)
             Spacer()
             HeaderButton(symbol: "arrow.uturn.backward", label: "Deshacer", enabled: !m.undoStack.isEmpty && !m.busy) { m.undo() }
             HeaderButton(symbol: "arrow.uturn.forward", label: "Rehacer", enabled: !m.redoStack.isEmpty && !m.busy) { m.redo() }
@@ -586,7 +586,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct LACHDesinstaladorApp: App {
+struct LACHUninstallApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
 
     init() {
@@ -601,7 +601,7 @@ struct LACHDesinstaladorApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("LACH Desinstalador") {
+        WindowGroup("LACH Uninstall") {
             ContentView().frame(minWidth: 680, minHeight: 480)
         }
     }
