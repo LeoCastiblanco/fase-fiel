@@ -116,7 +116,7 @@ enum PluginScanner {
         var groups: [String: CompanyGroup] = [:]
         var groupRank: [String: Int] = [:]
         for (key, item) in items {
-            let gk = item.company.lowercased()
+            let gk = item.company.lowercased().filter { $0.isLetter || $0.isNumber }
             let r = itemRank[key] ?? 0
             if groups[gk] == nil {
                 groups[gk] = CompanyGroup(name: item.company, plugins: [])
@@ -183,7 +183,7 @@ enum Mover {
         let home = PluginScanner.home
         let supportDirs = [home + "/Library/Application Support", "/Library/Application Support",
                            home + "/Library/Audio/Presets", "/Library/Audio/Presets"]
-        let remainingCompanies = Set(remaining.filter { !$0.plugins.isEmpty }.map { $0.name.lowercased() })
+        let remainingCompanies = Set(remaining.filter { !$0.plugins.isEmpty }.map { $0.name.lowercased().filter { $0.isLetter || $0.isNumber } })
         var found: [String: Leftover] = [:]
 
         func children(_ dir: String) -> [String] { (try? fm.contentsOfDirectory(atPath: dir)) ?? [] }
@@ -191,7 +191,7 @@ enum Mover {
         for p in removed {
             let pname = p.name.lowercased()
             let cname = p.company.lowercased()
-            let companyGone = !remainingCompanies.contains(cname) && p.company != "Sin compañía"
+            let companyGone = !remainingCompanies.contains(cname.filter { $0.isLetter || $0.isNumber }) && p.company != "Sin compañía"
             for dir in supportDirs {
                 for child in children(dir) {
                     let lc = child.lowercased()
