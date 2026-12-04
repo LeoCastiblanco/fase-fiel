@@ -1,6 +1,6 @@
 // LACH Desinstalador — LACH Music
 // Lista todos los plugins de audio instalados (VST3, AU, VST2, CLAP, AAX), agrupados por
-// compañía, y los mueve a la Papelera (recuperable). Nunca borra nada de forma permanente.
+// compañía, y los borra para siempre (después de confirmar).
 
 import SwiftUI
 import AppKit
@@ -29,11 +29,6 @@ struct CompanyGroup: Identifiable {
     var id: String { name.lowercased() }
     let name: String
     var plugins: [PluginItem]
-}
-
-struct MovedItem {
-    let original: URL
-    let trashed: URL
 }
 
 struct Leftover: Identifiable, Hashable {
@@ -147,18 +142,16 @@ enum PluginScanner {
         }
     }
 }
-
-// MARK: - Mover a la Papelera (y devolver)
+// MARK: - Borrar para siempre
 
 enum Mover {
     static let fm = FileManager.default
-    static let staging = URL(fileURLWithPath: "/Users/Shared/.LACH-Desinstalador")
 
     static func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
     /// Ejecuta comandos como administrador (macOS pide la contraseña una vez).
     static func runAsAdmin(_ commands: [String]) -> Bool {
-        let script = commands.joined(separator: " && ")
+        let script = commands.joined(separator: " ; ")
         let escaped = script.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         let source = "do shell script \"\(escaped)\" with administrator privileges"
         var err: NSDictionary?
@@ -166,96 +159,23 @@ enum Mover {
         return err == nil
     }
 
-    static func uniqueURL(in dir: URL, name: String) -> URL {
-        var u = dir.appendingPathComponent(name)
-        var n = 2
-        while fm.fileExists(atPath: u.path) {
-            let base = (name as NSString).deletingPathExtension
-            let ext = (name as NSString).pathExtension
-            u = dir.appendingPathComponent(ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)")
-            n += 1
-        }
-        return u
-    }
-
-    /// Mueve a la Papelera. Lo que esté en carpetas protegidas se mueve primero (con tu contraseña)
-    /// a una carpeta temporal tuya y desde ahí a la Papelera.
-    static func trash(_ urls: [URL]) -> (moved: [MovedItem], failed: [URL]) {
-        var moved: [MovedItem] = []
+    /// Borra para siempre (no pasa por la Papelera). Lo que esté en carpetas protegidas
+    /// se borra con tu contraseña. Devuelve (borrados, fallidos).
+    static func delete(_ urls: [URL]) -> (deleted: [URL], failed: [URL]) {
+        var deleted: [URL] = []
         var needAdmin: [URL] = []
         for u in urls {
-            var res: NSURL?
-            do {
-                try fm.trashItem(at: u, resultingItemURL: &res)
-                moved.append(MovedItem(original: u, trashed: (res as URL?) ?? u))
-            } catch {
-                needAdmin.append(u)
-            }
+            // Seguridad: solo rutas absolutas y nunca carpetas raíz del sistema.
+            guard u.path.hasPrefix("/"), u.pathComponents.count > 3 else { continue }
+            do { try fm.removeItem(at: u); deleted.append(u) } catch { needAdmin.append(u) }
         }
-        guard !needAdmin.isEmpty else { return (moved, []) }
-
-        let batch = staging.appendingPathComponent(UUID().uuidString)
-        var cmds = ["/bin/mkdir -p \(q(batch.path))"]
-        var pairs: [(URL, URL)] = []
-        for (i, u) in needAdmin.enumerated() {
-            let sub = batch.appendingPathComponent("\(i)")
-            let dst = sub.appendingPathComponent(u.lastPathComponent)
-            cmds.append("/bin/mkdir -p \(q(sub.path))")
-            cmds.append("/bin/mv \(q(u.path)) \(q(dst.path))")
-            pairs.append((u, dst))
-        }
-        cmds.append("/usr/sbin/chown -R \(getuid()) \(q(staging.path))")
-        _ = runAsAdmin(cmds)
-
+        guard !needAdmin.isEmpty else { return (deleted, []) }
+        _ = runAsAdmin(needAdmin.map { "/bin/rm -rf \(q($0.path))" })
         var failed: [URL] = []
-        for (orig, dst) in pairs {
-            guard fm.fileExists(atPath: dst.path), !fm.fileExists(atPath: orig.path) else { failed.append(orig); continue }
-            var res: NSURL?
-            if (try? fm.trashItem(at: dst, resultingItemURL: &res)) != nil {
-                moved.append(MovedItem(original: orig, trashed: (res as URL?) ?? dst))
-            } else {
-                // Se queda en la carpeta temporal: igual ya no está instalado y se puede devolver.
-                moved.append(MovedItem(original: orig, trashed: dst))
-            }
+        for u in needAdmin {
+            if fm.fileExists(atPath: u.path) { failed.append(u) } else { deleted.append(u) }
         }
-        try? fm.removeItem(at: batch)
-        return (moved, failed)
-    }
-
-    /// Devuelve los plugins a su carpeta original. Devuelve los que no se pudieron devolver.
-    static func restore(_ items: [MovedItem]) -> [MovedItem] {
-        var needAdmin: [(MovedItem, URL)] = []
-        var failed: [MovedItem] = []
-        for it in items {
-            if fm.fileExists(atPath: it.original.path) { continue }
-            do {
-                try fm.createDirectory(at: it.original.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try fm.moveItem(at: it.trashed, to: it.original)
-                continue
-            } catch {}
-            // Sacarlo de la Papelera a una carpeta temporal y moverlo con contraseña.
-            let tmp = staging.appendingPathComponent(UUID().uuidString)
-            do {
-                try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
-                let dst = tmp.appendingPathComponent(it.trashed.lastPathComponent)
-                if it.trashed.path != dst.path { try fm.moveItem(at: it.trashed, to: dst) }
-                needAdmin.append((it, dst))
-            } catch {
-                failed.append(it)
-            }
-        }
-        if !needAdmin.isEmpty {
-            var cmds: [String] = []
-            for (it, src) in needAdmin {
-                cmds.append("/bin/mkdir -p \(q(it.original.deletingLastPathComponent().path))")
-                cmds.append("/bin/mv \(q(src.path)) \(q(it.original.path))")
-            }
-            _ = runAsAdmin(cmds)
-            for (it, src) in needAdmin where !fm.fileExists(atPath: it.original.path) {
-                failed.append(MovedItem(original: it.original, trashed: src))
-            }
-        }
-        return failed
+        return (deleted, failed)
     }
 
     /// Restos (presets, ajustes) que el plugin pudo dejar. Solo se ofrecen; nunca se borran solos.
@@ -306,7 +226,15 @@ enum Mover {
 
 final class Model: ObservableObject {
     @Published var groups: [CompanyGroup] = []
-    @Published var selected: Set<String> = []
+    @Published var selected: Set<String> = [] {
+        didSet {
+            if !applyingHistory && oldValue != selected {
+                undoStack.append(oldValue)
+                if undoStack.count > 200 { undoStack.removeFirst() }
+                redoStack.removeAll()
+            }
+        }
+    }
     @Published var search = ""
     @Published var busy = false
     @Published var notice: String?
@@ -314,18 +242,26 @@ final class Model: ObservableObject {
     @Published var leftovers: [Leftover] = []
     @Published var leftoverSelected: Set<String> = []
     @Published var showLeftovers = false
-    @Published private(set) var undoStack: [[MovedItem]] = []
-    @Published private(set) var redoStack: [[URL]] = []
+    // Deshacer / Rehacer cambian lo que tienes marcado (lo borrado ya no se puede recuperar).
+    @Published private(set) var undoStack: [Set<String>] = []
+    @Published private(set) var redoStack: [Set<String>] = []
+    private var applyingHistory = false
 
     static let dawNames = ["Ableton Live", "Live", "Logic Pro", "Logic Pro X", "Pro Tools", "FL Studio", "Cubase",
                            "Nuendo", "REAPER", "Studio One", "Bitwig Studio", "GarageBand", "Reason", "MainStage", "Luna"]
 
     init() { refresh() }
 
+    private func setSelectionSilently(_ s: Set<String>) {
+        applyingHistory = true
+        selected = s
+        applyingHistory = false
+    }
+
     func refresh() {
         groups = PluginScanner.scan()
         let all = Set(groups.flatMap { $0.plugins.flatMap { $0.files.map(\.id) } })
-        selected = selected.intersection(all)
+        setSelectionSilently(selected.intersection(all))
         checkDAWs()
     }
 
@@ -352,37 +288,49 @@ final class Model: ObservableObject {
 
     func isOn(_ p: PluginItem) -> Bool { p.files.allSatisfy { selected.contains($0.id) } }
     func set(_ p: PluginItem, _ on: Bool) {
-        for f in p.files { if on { selected.insert(f.id) } else { selected.remove(f.id) } }
+        var s = selected
+        for f in p.files { if on { s.insert(f.id) } else { s.remove(f.id) } }
+        selected = s
     }
     func isOn(_ g: CompanyGroup) -> Bool { g.plugins.allSatisfy(isOn) }
-    func set(_ g: CompanyGroup, _ on: Bool) { g.plugins.forEach { set($0, on) } }
+    func set(_ g: CompanyGroup, _ on: Bool) {
+        var s = selected
+        for p in g.plugins { for f in p.files { if on { s.insert(f.id) } else { s.remove(f.id) } } }
+        selected = s
+    }
     func toggle(_ f: PluginFile) {
         if selected.contains(f.id) { selected.remove(f.id) } else { selected.insert(f.id) }
     }
 
-    func uninstallSelected() { perform(Array(selected).map { URL(fileURLWithPath: $0) }, clearRedo: true) }
+    func undo() {
+        guard let prev = undoStack.popLast() else { return }
+        redoStack.append(selected)
+        setSelectionSilently(prev)
+    }
 
-    private func perform(_ urls: [URL], clearRedo: Bool) {
+    func redo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(selected)
+        setSelectionSilently(next)
+    }
+
+    func deleteSelected() {
+        let urls = Array(selected).map { URL(fileURLWithPath: $0) }
         guard !urls.isEmpty else { return }
         let removedItems = selectedPlugins
         busy = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = Mover.trash(urls)
+            let r = Mover.delete(urls)
             DispatchQueue.main.async {
                 self.busy = false
-                if !r.moved.isEmpty {
-                    self.undoStack.append(r.moved)
-                    if clearRedo { self.redoStack.removeAll() }
-                }
-                self.selected.removeAll()
+                self.setSelectionSilently([])
+                self.undoStack.removeAll(); self.redoStack.removeAll()
                 self.refresh()
-                if r.failed.isEmpty {
-                    self.notice = "Listo: \(r.moved.count) archivo(s) en la Papelera. Si te equivocaste, toca Deshacer."
-                } else {
-                    self.notice = "\(r.failed.count) no se pudieron quitar (¿cancelaste la contraseña?). Lo demás está en la Papelera."
-                }
+                self.notice = r.failed.isEmpty
+                    ? "Listo: \(r.deleted.count) archivo(s) borrados para siempre."
+                    : "\(r.failed.count) no se pudieron borrar (¿cancelaste la contraseña?). Lo demás se borró."
                 let removedNow = removedItems.filter { p in p.files.allSatisfy { f in !FileManager.default.fileExists(atPath: f.id) } }
-                if clearRedo && !removedNow.isEmpty {
+                if !removedNow.isEmpty {
                     let lo = Mover.findLeftovers(removed: removedNow, remaining: self.groups)
                     if !lo.isEmpty {
                         self.leftovers = lo
@@ -394,42 +342,21 @@ final class Model: ObservableObject {
         }
     }
 
-    func undo() {
-        guard let last = undoStack.popLast() else { return }
-        busy = true
-        DispatchQueue.global(qos: .userInitiated).async {
-            let failed = Mover.restore(last)
-            DispatchQueue.main.async {
-                self.busy = false
-                self.redoStack.append(last.map(\.original))
-                self.refresh()
-                self.notice = failed.isEmpty
-                    ? "Devueltos \(last.count) archivo(s) a su lugar."
-                    : "\(failed.count) no se pudieron devolver. Ábrelos en la Papelera, clic derecho > Devolver."
-            }
-        }
-    }
-
-    func redo() {
-        guard let urls = redoStack.popLast() else { return }
-        perform(urls.filter { FileManager.default.fileExists(atPath: $0.path) }, clearRedo: false)
-    }
-
-    func trashLeftovers() {
+    func deleteLeftovers() {
         let urls = leftovers.filter { leftoverSelected.contains($0.id) }.map(\.url)
         showLeftovers = false
         guard !urls.isEmpty else { return }
         busy = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = Mover.trash(urls)
+            let r = Mover.delete(urls)
             DispatchQueue.main.async {
                 self.busy = false
-                if !r.moved.isEmpty { self.undoStack.append(r.moved); self.redoStack.removeAll() }
-                self.notice = "Restos: \(r.moved.count) en la Papelera."
+                self.notice = "Restos: \(r.deleted.count) borrados para siempre."
             }
         }
     }
 }
+
 
 // MARK: - Interfaz
 
@@ -507,8 +434,8 @@ struct ContentView: View {
         }
         .background(Color.lachBG)
         .preferredColorScheme(.dark)
-        .alert("¿Mover \(m.selectedPlugins.count) plugin(s) a la Papelera?", isPresented: $confirm) {
-            Button("Mover a la Papelera", role: .destructive) { m.uninstallSelected() }
+        .alert("¿Borrar \(m.selectedPlugins.count) plugin(s) para siempre?", isPresented: $confirm) {
+            Button("Borrar para siempre", role: .destructive) { m.deleteSelected() }
             Button("Cancelar", role: .cancel) {}
         } message: {
             Text(confirmText)
@@ -519,7 +446,7 @@ struct ContentView: View {
     var confirmText: String {
         let names = m.selectedPlugins.map(\.name)
         let list = names.prefix(12).joined(separator: ", ") + (names.count > 12 ? " y \(names.count - 12) más" : "")
-        return list + "\n\nSe van a la Papelera, así que puedes recuperarlos (o tocar Deshacer). "
+        return list + "\n\nSe borrarán para siempre: NO van a la Papelera y no se puede deshacer. "
             + "Si alguno está en una carpeta protegida, el Mac te pedirá tu contraseña."
     }
 
@@ -623,7 +550,7 @@ struct ContentView: View {
     var leftoverSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Encontré restos que estos plugins dejaron").font(.system(size: 15, weight: .bold))
-            Text("Presets, ajustes o carpetas de soporte. Solo se quitan los que marques (también van a la Papelera). Si no estás seguro, déjalos.")
+            Text("Presets, ajustes o carpetas de soporte. Solo se borran los que marques, y se borran para siempre. Si no estás seguro, déjalos.")
                 .font(.system(size: 12)).foregroundColor(.gray).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
@@ -645,7 +572,7 @@ struct ContentView: View {
             HStack {
                 Spacer()
                 Button("Dejarlos") { m.showLeftovers = false }
-                Button("Mover marcados a la Papelera") { m.trashLeftovers() }
+                Button("Borrar marcados para siempre") { m.deleteLeftovers() }
                     .disabled(m.leftoverSelected.isEmpty)
             }
         }

@@ -46,7 +46,7 @@ jobs:
           2. Abrelo con doble clic. Si el Mac dice que no puede verificarlo:
              Ajustes del Sistema > Privacidad y seguridad > baja hasta abajo > "Abrir igualmente".
           3. Cierra tu DAW (Ableton, Logic...) antes de desinstalar.
-          Todo lo que quites va a la Papelera: se puede recuperar.
+          Lo que borres se borra para siempre (no va a la Papelera).
           TXT
           mkdir out && mv "$APP" "LEEME - como abrir.txt" out/
           cd out && ditto -c -k --sequesterRsrc . ../../LACH-Desinstalador-macOS.zip
