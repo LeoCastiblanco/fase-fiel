@@ -51,6 +51,39 @@ jobs:
           mkdir out && mv "$APP" "LEEME - como abrir.txt" out/
           cd out && ditto -c -k --sequesterRsrc . ../../LACH-Desinstalador-macOS.zip
 
+      - name: Screenshot with sample plugins
+        continue-on-error: true
+        run: |
+          mk() { # dir ext name company id ver
+            B="$1/$3.$2"; mkdir -p "$B/Contents"
+            AU=""; [ "$2" = component ] && AU="<key>AudioComponents</key><array><dict><key>name</key><string>$4: $3</string></dict></array>"
+            echo "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>$5</string><key>CFBundleShortVersionString</key><string>$6</string>$AU</dict></plist>" > "$B/Contents/Info.plist"
+          }
+          V=~/Library/Audio/Plug-Ins/VST3; C=~/Library/Audio/Plug-Ins/Components
+          mkdir -p "$V" "$C"
+          for n in "LACH Level" "LACH Background" "LACH Drums" "LACH Drum Level" "LACH Chords" "LACH Melou"; do
+            mk "$V" vst3 "$n" "LACH Music" "com.lachmusic.x" 1.0; done
+          mk "$C" component "LACH Sound Replacement" "LACH Music" com.lachmusic.sr 1.0
+          mk "$V" vst3 "LACH Sound Replacement" "LACH Music" com.lachmusic.sr 1.0
+          for n in "Pro-Q 3" "Pro-L 2" "Pro-C 2"; do mk "$V" vst3 "$n" FabFilter com.fabfilter.x 3.2; mk "$C" component "$n" FabFilter com.fabfilter.x 3.2; done
+          for n in "Serum" ; do mk "$V" vst3 "$n" Xfer com.xferrecords.serum 1.36; mk "$C" component "$n" Xfer com.xferrecords.serum 1.36; done
+          for n in "Ozone 11" "Neutron 4"; do mk "$C" component "$n" iZotope com.izotope.x 11.0; done
+          for n in "Valhalla VintageVerb" "Valhalla Delay"; do mk "$V" vst3 "$n" "Valhalla DSP, LLC" com.valhalladsp.x 4.0; done
+          open "desinstalador/out/LACH Desinstalador.app" || open "desinstalador/out/LACH Desinstalador.app"
+          sleep 8
+          osascript -e 'tell application "System Events" to tell process "LACH Desinstalador" to set position of window 1 to {0, 25}' || true
+          osascript -e 'tell application "System Events" to tell process "LACH Desinstalador" to set size of window 1 to {900, 640}' || true
+          sleep 2
+          screencapture -x full.png
+          ls -la full.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot
+          path: full.png
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v4
         with:
           name: LACH-Desinstalador-macOS
