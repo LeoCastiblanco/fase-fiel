@@ -265,6 +265,34 @@ int main (int argc, char** argv)
         check (quiet.thdPercent < r.thdPercent / 10.0f, "less distortion at a lower test level");
     }
 
+    std::cout << "Compressor (reacts to the music's level, like SausageFattener)" << std::endl;
+    {
+        // Simple RMS compressor: threshold -24 dB, ratio 4:1, 10 ms attack / 100 ms release.
+        struct Comp : TestFx
+        {
+            float env = 0.0f;
+            void reset() override { env = 0.0f; }
+            void process (juce::AudioBuffer<float>& b) override
+            {
+                const float att = std::exp (-1.0f / (0.01f * (float) rate)), rel = std::exp (-1.0f / (0.1f * (float) rate));
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                {
+                    const float x = std::abs (b.getSample (0, i)) * 1.414f;
+                    env = x > env ? att * env + (1 - att) * x : rel * env + (1 - rel) * x;
+                    const float db = juce::Decibels::gainToDecibels (env, -120.0f);
+                    const float gr = db > -24.0f ? (db + 24.0f) * (1.0f - 1.0f / 4.0f) : 0.0f;
+                    const float g = juce::Decibels::decibelsToGain (-gr);
+                    for (int c = 0; c < 2; ++c) b.setSample (c, i, b.getSample (c, i) * g);
+                }
+            }
+        } comp;
+        auto r = measure (comp, -12.0f);
+        check (r.overallDb < -5.0f && r.overallDb > -12.0f,
+               "measured with music-like level: shows the gain reduction (" + juce::String (r.overallDb, 1) + " dB)");
+        auto rq = measure (comp, -36.0f);
+        check (std::abs (rq.overallDb) < 0.5f, "under the threshold it does nothing (" + juce::String (rq.overallDb, 1) + " dB)");
+    }
+
     std::cout << "Left channel only -6 dB" << std::endl;
     {
         LeftOnlyCut p;

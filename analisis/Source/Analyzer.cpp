@@ -97,29 +97,90 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
 
     std::vector<float> out[2];
 
-    // ---- 1. Impulse: frequency response, phase and latency --------------------------------
+    // ---- 1. Sine sweep: frequency response, phase and latency -----------------------------
+    // A sweep from 10 Hz to almost the top, played at NIVEL DE PRUEBA, so compressors and
+    // saturators react the way they do with real music (a single-sample click barely touches
+    // them). Dividing what comes out by what went in gives the plugin's answer at every
+    // frequency; the distortion it adds lands in a separate place and is cut away.
     {
-        const int order = (sr > 100000.0 ? 17 : 16) - (s.quick ? 1 : 0);
+        const int sweepOrder = (sr > 100000.0 ? 17 : 16) - (s.quick ? 1 : 0);
+        const int L = 1 << sweepOrder;                     // sweep length
+        const int order = sweepOrder + 1;                  // room for latency and tails
         const int n = 1 << order;
-        const juce::int64 pre = (juce::int64) ((s.quick ? 0.1 : 0.2) * sr);
-        const juce::int64 total = pre + n + std::min (lat, n / 2);
+        const double f1 = 10.0, f2 = std::min (22000.0, 0.47 * sr);
+        const double R = std::log (f2 / f1);
+        const juce::int64 pre = (juce::int64) ((s.quick ? 0.05 : 0.1) * sr);
+
+        std::vector<float> sweep ((size_t) L);
+        const int fadeIn = L / 200, fadeOut = L / 100;
+        for (int i = 0; i < L; ++i)
+        {
+            const double ph = 2.0 * juce::MathConstants<double>::pi * f1 * ((double) L / sr) / R
+                              * (std::exp ((double) i / L * R) - 1.0);
+            float g = 1.0f;
+            if (i < fadeIn) g = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * i / fadeIn);
+            if (i > L - fadeOut) g = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * (L - i) / fadeOut);
+            sweep[(size_t) i] = amp * g * (float) std::sin (ph);
+        }
+
+        const juce::int64 total = pre + n;
         p.reset();
-        if (! render (p, s.blockSize, total, [&] (juce::int64 i, int) { return i == pre ? amp : 0.0f; }, out, cancel))
+        if (! render (p, s.blockSize, total,
+                      [&] (juce::int64 i, int) { const auto k = i - pre; return k >= 0 && k < L ? sweep[(size_t) k] : 0.0f; },
+                      out, cancel))
             return r;
 
-        // Latency = where the biggest peak of the answer is (searched in the first second).
+        // Spectrum of the sweep (what went in).
+        std::vector<float> xin ((size_t) n, 0.0f);
+        std::copy (sweep.begin(), sweep.end(), xin.begin());
+        const auto X = spectrum (xin.data(), order);
+        double maxX = 0.0;
+        for (int k = 0; k < n / 2; ++k) maxX = std::max (maxX, (double) std::norm (X[(size_t) k]));
+        const double eps = maxX * 1.0e-8;
+
+        juce::dsp::FFT fft (order);
+        std::vector<float> h[2];
+        double energy = 0.0;
+        for (int c = 0; c < 2; ++c)
+        {
+            std::vector<float> y ((size_t) n);
+            for (int i = 0; i < n; ++i) y[(size_t) i] = out[c][(size_t) (pre + i)];
+            for (float v : y) energy += (double) v * v;
+            auto Y = spectrum (y.data(), order);
+            std::vector<std::complex<float>> H ((size_t) n), hc ((size_t) n);
+            for (int k = 0; k < n; ++k)
+            {
+                const auto xk = std::complex<double> (X[(size_t) k]);
+                const auto v = std::complex<double> (Y[(size_t) k]) * std::conj (xk) / (std::norm (xk) + eps);
+                H[(size_t) k] = std::complex<float> (v);
+            }
+            fft.perform (H.data(), hc.data(), true);
+            h[c].resize ((size_t) n);
+            for (int i = 0; i < n; ++i) h[c][(size_t) i] = hc[(size_t) i].real();
+        }
+
+        // juce's inverse FFT may or may not divide by n: find out with a flat spectrum (= 1).
+        {
+            std::vector<std::complex<float>> ones ((size_t) n, { 1.0f, 0.0f }), hc ((size_t) n);
+            fft.perform (ones.data(), hc.data(), true);
+            const float unit = hc[0].real();
+            if (std::abs (unit) > 1.0e-12f && std::abs (unit - 1.0f) > 1.0e-3f)
+                for (int c = 0; c < 2; ++c)
+                    for (auto& v : h[c]) v /= unit;
+        }
+
+        // Latency = biggest peak of the answer (searched in the first second).
         float peak = 0.0f;
         int peakAt = -1;
-        const int searchLen = (int) std::min<juce::int64> (n, (juce::int64) sr);
+        const int searchLen = std::min (n / 2, (int) sr);
         for (int i = 0; i < searchLen; ++i)
         {
-            const float v = std::abs (out[0][(size_t) (pre + i)]) + std::abs (out[1][(size_t) (pre + i)]);
+            const float v = std::abs (h[0][(size_t) i]) + std::abs (h[1][(size_t) i]);
             if (v > peak) { peak = v; peakAt = i; }
         }
-        r.measuredLatency = peak > amp * 1.0e-5f ? peakAt : -1;
+        const bool silent = energy < 1.0e-12 * n || peak < 1.0e-5f;
+        r.measuredLatency = silent ? -1 : peakAt;
 
-        // Phase is shown with the delay removed (like aligning the tracks by hand). Use what the
-        // plugin reports, unless it lies by more than a couple of samples.
         int comp = lat;
         if (r.measuredLatency >= 0 && std::abs (r.measuredLatency - lat) > 2) comp = r.measuredLatency;
 
@@ -127,17 +188,24 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
         for (int i = 0; i < numPoints; ++i)
             r.freqs[(size_t) i] = minHz * std::pow (maxHz / minHz, (float) i / (float) (numPoints - 1));
 
+        // Keep the clean answer: from a little before 0 (pre-ringing of linear-phase plugins) up to
+        // half the buffer. The distortion products sit before 0 (at the end of the buffer).
+        const int harm2 = (int) (L * std::log (2.0) / std::log (f2 / f1));
+        const int lead = juce::jlimit (16, 2048, harm2 / 2);
         const double binHz = sr / n;
         for (int c = 0; c < 2; ++c)
         {
-            std::vector<float> seg ((size_t) n);
-            for (int i = 0; i < n; ++i)
+            std::vector<float> seg ((size_t) n, 0.0f);
+            const int keep = n / 2;
+            for (int i = 0; i < keep; ++i)
             {
-                // Gentle fade on the last 5 % so long tails (reverbs) don't make ripples.
-                const float fade = i > n * 0.95f ? 0.5f + 0.5f * std::cos (juce::MathConstants<float>::pi * (i - n * 0.95f) / (n * 0.05f)) : 1.0f;
-                seg[(size_t) i] = out[c][(size_t) (pre + i)] / amp * fade;
+                const int src = ((i - lead) % n + n) % n;
+                float w = 1.0f;
+                if (i < lead / 2) w = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * i / (lead / 2));
+                if (i > keep * 0.9f) w = 0.5f + 0.5f * std::cos (juce::MathConstants<float>::pi * (i - keep * 0.9f) / (keep * 0.1f));
+                seg[(size_t) i] = h[c][(size_t) src] * w;
             }
-            const auto X = spectrum (seg.data(), order);
+            const auto S = spectrum (seg.data(), order);
 
             r.magDb[c].resize (numPoints);
             r.phaseDeg[c].resize (numPoints);
@@ -152,10 +220,10 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
                 std::complex<double> sum;
                 for (int k = k0; k <= k1; ++k)
                 {
-                    const auto h = std::complex<double> (X[(size_t) k]);
-                    power += std::norm (h);
-                    const double w = 2.0 * juce::MathConstants<double>::pi * k * comp / n;
-                    sum += h * std::polar (1.0, w);
+                    const auto hk = std::complex<double> (S[(size_t) k]);
+                    power += std::norm (hk);
+                    const double w = 2.0 * juce::MathConstants<double>::pi * k * (comp + lead) / n;
+                    sum += hk * std::polar (1.0, w);
                 }
                 r.magDb[c][(size_t) i] = juce::jmax (-120.0f, toDb (power / (k1 - k0 + 1)));
                 r.phaseDeg[c][(size_t) i] = (float) juce::radiansToDegrees (std::arg (sum));
@@ -318,8 +386,11 @@ void Analyzer::classify (AnalysisResult& r)
     float bestScore = 0.0f;
     for (int b = 0; b < numBands; ++b)
     {
-        const float score = std::max (std::abs (r.bandDb[(size_t) b] - median),
-                                      0.5f * std::abs (r.bandPeakDb[(size_t) b] - median));
+        // The band's average change decides; a peak only counts when it is a real cut
+        // (a low/high cut or a deep notch), not the edge of a gentle slope.
+        const float avgDev = std::abs (r.bandDb[(size_t) b] - median);
+        const float peakDev = std::abs (r.bandPeakDb[(size_t) b] - median);
+        const float score = peakDev > 20.0f ? std::max (avgDev, 0.5f * peakDev) : avgDev;
         if (score > bestScore) { bestScore = score; r.strongestBand = b; }
     }
 }
@@ -344,8 +415,9 @@ juce::String Analyzer::verdict (const AnalysisResult& r)
             if (r.strongestBand >= 0)
             {
                 const auto& b = getBands()[(size_t) r.strongestBand];
-                const float v = std::abs (r.bandPeakDb[(size_t) r.strongestBand]) > std::abs (r.bandDb[(size_t) r.strongestBand]) + 1.0f
-                                    ? r.bandPeakDb[(size_t) r.strongestBand] : r.bandDb[(size_t) r.strongestBand];
+                // Same number as the band's card below (its average), unless it is a real cut.
+                const float pk = r.bandPeakDb[(size_t) r.strongestBand], avg = r.bandDb[(size_t) r.strongestBand];
+                const float v = pk < -30.0f ? pk : avg;
                 if (v < -30.0f)
                 {
                     const int sb = r.strongestBand;
