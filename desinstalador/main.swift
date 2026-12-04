@@ -137,6 +137,9 @@ enum PluginScanner {
             }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             return g
         }.sorted { a, b in
+            // LACH Music siempre de primero.
+            let la = a.name.lowercased().hasPrefix("lach"), lb = b.name.lowercased().hasPrefix("lach")
+            if la != lb { return la }
             if (a.name == "Sin compañía") != (b.name == "Sin compañía") { return b.name == "Sin compañía" }
             return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
