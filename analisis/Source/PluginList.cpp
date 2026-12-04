@@ -92,7 +92,7 @@ juce::String PluginList::vendorOf (const juce::File& bundle)
         }
 
     if (auto k = knownVendor (idVendor); k.isNotEmpty()) return k;
-    if (moduleVendor == "LEO") return "LACH";
+    if (moduleVendor == "LEO" || moduleVendor == "LACH Music") return "LACH";
     if (moduleVendor.isNotEmpty()) return moduleVendor;
     if (auVendor.isNotEmpty()) return auVendor;
     if (copyrightVendor.isNotEmpty()) return copyrightVendor;
