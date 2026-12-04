@@ -124,7 +124,17 @@ void HitScreen::mouseUp (const juce::MouseEvent&)
 bool HitScreen::update()
 {
     const auto v = (std::int64_t) proc.getEngine().getTimeline().version.load (std::memory_order_acquire);
-    const auto pos = proc.getPlayPosition();
+
+    // Smooth play position: between Ableton's updates, glide at the song's speed so the screen
+    // moves continuously instead of in little jumps.
+    const auto hostPos = proc.getPlayPosition();
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (hostPos != lastHostPos) { lastHostPos = hostPos; lastHostMs = now; }
+    double target = (double) hostPos;
+    if (proc.isHostPlaying())
+        target += juce::jmin (0.25, (now - lastHostMs) / 1000.0) * proc.getSampleRateNow();
+    smoothPos = target;
+    const auto pos = (juce::int64) std::llround (smoothPos);
     const float t = proc.getEngine().targetNowDb.load();
     if (v == shownWritten && t == shownTarget && pos == shownPos) return false;
     shownWritten = v;
@@ -142,12 +152,14 @@ void HitScreen::paint (juce::Graphics& g)
     // The view follows Ableton's position (the play line sits at 3/4 of the screen); going back in
     // the song shows what was already played there.
     const int blockLen = juce::jmax (1, proc.getEngine().getBlockSamples());
-    const std::int64_t playBlk = proc.getPlayPosition() / blockLen;
+    const double playBlkExact = smoothPos / blockLen;
+    const std::int64_t playBlk = (std::int64_t) std::floor (playBlkExact);
     const int entries = secondsShown * 1000;
     const int cols = (int) a.getWidth();
     const double perCol = (double) entries / cols;
-    const std::int64_t first = playBlk - entries * 3 / 4;
-    auto xOfBlock = [&] (double blk) { return a.getX() + (float) ((blk - (double) first) / perCol); };
+    const double firstExact = playBlkExact - entries * 0.75;
+    const std::int64_t first = (std::int64_t) std::floor (firstExact);
+    auto xOfBlock = [&] (double blk) { return a.getX() + (float) ((blk - firstExact) / perCol); };
     bool anyData = false;
 
     // dB grid.
@@ -201,18 +213,41 @@ void HitScreen::paint (juce::Graphics& g)
         }
     }
 
-    // Waveforms.
-    juce::RectangleList<float> outBars;
-    juce::Path inTop, inBottom;
-    bool inStarted = false;
+    // Waveforms: columns are fixed to the song (not to the screen), so nothing flickers while it
+    // scrolls; drawn as smooth shapes, a see-through neon-blue body with a bright edge.
     struct Mark { float x; std::uint8_t kind; float gainDb; };
     std::vector<Mark> marks;
-    juce::Path gainLine;
+    juce::Path gainLine, outShape, outEdge, inEdge;
     bool gainStarted = false, anyGain = false;
-    for (int c = 0; c < cols; ++c)
+    std::vector<juce::Point<float>> segOut, segIn;
+    auto closeSegment = [&]
     {
-        const auto from = first + (std::int64_t) (c * perCol);
-        const auto to   = first + (std::int64_t) ((c + 1) * perCol);
+        if (segOut.size() >= 2)
+        {
+            juce::Path shape;
+            shape.startNewSubPath (segOut.front());
+            for (size_t i = 1; i < segOut.size(); ++i) shape.lineTo (segOut[i]);
+            for (size_t i = segOut.size(); i-- > 0;) shape.lineTo (segOut[i].x, 2.0f * a.getCentreY() - segOut[i].y);
+            shape.closeSubPath();
+            outShape.addPath (shape);
+            for (int side = 0; side < 2; ++side)
+            {
+                auto my = [&] (float y) { return side == 0 ? y : 2.0f * a.getCentreY() - y; };
+                outEdge.startNewSubPath (segOut.front().x, my (segOut.front().y));
+                for (size_t i = 1; i < segOut.size(); ++i) outEdge.lineTo (segOut[i].x, my (segOut[i].y));
+                inEdge.startNewSubPath (segIn.front().x, my (segIn.front().y));
+                for (size_t i = 1; i < segIn.size(); ++i) inEdge.lineTo (segIn[i].x, my (segIn[i].y));
+            }
+        }
+        segOut.clear();
+        segIn.clear();
+    };
+    const auto kFirst = (std::int64_t) std::floor (firstExact / perCol) - 1;
+    const auto kLast = (std::int64_t) std::ceil ((firstExact + entries) / perCol) + 1;
+    for (auto k = kFirst; k <= kLast; ++k)
+    {
+        const auto from = (std::int64_t) std::llround ((double) k * perCol);
+        const auto to   = (std::int64_t) std::llround ((double) (k + 1) * perCol);
         float inPk = 0.0f, outPk = 0.0f, gDb = 0.0f;
         std::uint8_t hit = 0;
         bool any = false;
@@ -228,21 +263,12 @@ void HitScreen::paint (juce::Graphics& g)
             if (auto h = d.hit[i].load (std::memory_order_relaxed)) hit = h;
             any = true;
         }
-        if (! any) { inStarted = false; gainStarted = false; continue; }   // gap: break the lines
+        const float x = juce::jlimit (a.getX(), a.getRight(), a.getX() + (float) (((double) k * perCol - firstExact) / perCol) + 0.5f);
+        if (! any) { closeSegment(); gainStarted = false; continue; }   // gap: break the lines
         anyData = true;
-        const float x = a.getX() + (float) c;
-        auto bar = [&] (float lin)
-        {
-            const float db = juce::Decibels::gainToDecibels (lin, -100.0f);
-            const float t = yOfDb (db, true), b = yOfDb (db, false);
-            return juce::Rectangle<float> (x, t, 1.0f, juce::jmax (1.0f, b - t));
-        };
-        if (outPk > 1.0e-5f) outBars.add (bar (outPk));
-        {
-            const auto b = bar (inPk > 1.0e-5f ? inPk : 1.0e-5f);
-            if (! inStarted) { inTop.startNewSubPath (x, b.getY()); inBottom.startNewSubPath (x, b.getBottom()); inStarted = true; }
-            else { inTop.lineTo (x, b.getY()); inBottom.lineTo (x, b.getBottom()); }
-        }
+        auto topOf = [&] (float lin) { return yOfDb (juce::Decibels::gainToDecibels (juce::jmax (lin, 1.0e-5f), -100.0f), true); };
+        segOut.push_back ({ x, topOf (outPk) });
+        segIn.push_back ({ x, topOf (inPk) });
         if (hit != 0) marks.push_back ({ x, hit, gDb });
 
         // Volume curve in its own lane under the screen: up = louder, down = softer (±24 dB).
@@ -251,19 +277,23 @@ void HitScreen::paint (juce::Graphics& g)
         if (! gainStarted) { gainLine.startNewSubPath (x, gy); gainStarted = true; anyGain = true; }
         else gainLine.lineTo (x, gy);
     }
-    // Neon blue drums with a soft glow.
-    {
-        juce::RectangleList<float> glow;
-        for (auto& r : outBars) glow.addWithoutMerging (r.expanded (0.0f, 2.5f));
-        g.setColour (Gold::wave.withAlpha (0.18f));
-        g.fillRectList (glow);
-    }
-    g.setColour (Gold::wave.withAlpha (0.85f));
-    g.fillRectList (outBars);
+    closeSegment();
 
-    g.setColour (Gold::ice.withAlpha (0.75f));
-    g.strokePath (inTop, juce::PathStrokeType (1.0f));
-    g.strokePath (inBottom, juce::PathStrokeType (1.0f));
+    {
+        g.saveState();
+        g.reduceClipRegion (a.toNearestInt().expanded (0, 4));
+        // See-through body: faint in the middle, brighter towards the edges (where the peaks are).
+        juce::ColourGradient body (Gold::wave.withAlpha (0.55f), 0.0f, a.getY(), Gold::wave.withAlpha (0.55f), 0.0f, a.getBottom(), false);
+        body.addColour (0.5, Gold::wave.withAlpha (0.10f));
+        body.addColour (0.3, Gold::wave.withAlpha (0.28f));
+        body.addColour (0.7, Gold::wave.withAlpha (0.28f));
+        g.setGradientFill (body);
+        g.fillPath (outShape);
+        Gold::drawGlowPath (g, outEdge, Gold::wave, 1.3f);
+        g.setColour (Gold::ice.withAlpha (0.45f));
+        g.strokePath (inEdge, juce::PathStrokeType (0.9f));
+        g.restoreState();
+    }
 
     // Volume lane.
     {
@@ -335,7 +365,7 @@ void HitScreen::paint (juce::Graphics& g)
 
     // Play line: where Ableton is.
     {
-        const float px = xOfBlock ((double) playBlk);
+        const float px = xOfBlock (playBlkExact);
         const auto lane = gainLane();
         g.setColour (Gold::cyan.withAlpha (0.25f));
         g.fillRect (px - 2.5f, a.getY(), 5.0f, lane.getBottom() - a.getY());
@@ -486,7 +516,7 @@ DrumLevelPanel::DrumLevelPanel (DrumLevelProcessor& p)
     setWantsKeyboardFocus (true);
     setSize (DrumLevelEditor::baseWidth, DrumLevelEditor::baseHeight);
     timerCallback();
-    startTimerHz (30);
+    startTimerHz (60);
 }
 
 void DrumLevelPanel::resized()

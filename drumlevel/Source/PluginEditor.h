@@ -39,7 +39,8 @@ private:
     DrumLevelProcessor& proc;
     std::int64_t shownWritten = -1;
     float shownTarget = 0.0f;
-    juce::int64 shownPos = -1;
+    juce::int64 shownPos = -1, lastHostPos = -1;
+    double lastHostMs = 0.0, smoothPos = 0.0;
     juce::RangedAudioParameter* dragging = nullptr;
 
     juce::Rectangle<float> area() const;
