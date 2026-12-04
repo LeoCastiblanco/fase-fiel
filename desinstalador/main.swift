@@ -253,7 +253,11 @@ final class Model: ObservableObject {
     static let dawNames = ["Ableton Live", "Live", "Logic Pro", "Logic Pro X", "Pro Tools", "FL Studio", "Cubase",
                            "Nuendo", "REAPER", "Studio One", "Bitwig Studio", "GarageBand", "Reason", "MainStage", "Luna"]
 
-    init() { refresh() }
+    init() {
+        refresh()
+        // Para pruebas: abrir con  -buscar texto
+        if let q = UserDefaults.standard.string(forKey: "buscar") { search = q }
+    }
 
     private func setSelectionSilently(_ s: Set<String>) {
         applyingHistory = true
@@ -603,6 +607,8 @@ struct ContentView: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if m.groups.isEmpty {
                     Text("No encontré plugins instalados.").foregroundColor(.uSub).padding(30)
+                } else if m.filtered.isEmpty {
+                    Text("Nada coincide con “\(m.search)”.").foregroundColor(.uSub).padding(30)
                 }
                 ForEach(m.filtered) { g in
                     VStack(alignment: .leading, spacing: 0) {
@@ -640,6 +646,8 @@ struct ContentView: View {
             }
             .padding(.horizontal, 24).padding(.top, 2).padding(.bottom, 16)
         }
+        // Al buscar, la lista vuelve arriba (antes se quedaba abajo y parecía vacía).
+        .id(m.search.trimmingCharacters(in: .whitespaces).lowercased())
     }
 
     var footer: some View {
