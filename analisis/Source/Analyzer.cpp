@@ -115,7 +115,10 @@ AnalysisResult Analyzer::run (juce::AudioProcessor& p, const Settings& s, const 
         const int n = 1 << order;
         const double f1 = 10.0, f2 = std::min (22000.0, 0.47 * sr);
         const double R = std::log (f2 / f1);
-        const juce::int64 pre = (juce::int64) ((s.quick ? 0.05 : 0.1) * sr);
+        // Silence before the sweep: the copy just received the knob settings, and many plugins
+        // glide their knobs to the new value over a few hundred ms. Let them get there first,
+        // so the low end (measured at the start of the sweep) sees the finished setting.
+        const juce::int64 pre = (juce::int64) ((s.quick ? 0.25 : 0.6) * sr);
 
         std::vector<float> sweep ((size_t) L);
         const int fadeIn = L / 200, fadeOut = L / 100;

@@ -294,6 +294,32 @@ int main (int argc, char** argv)
         check (std::abs (rq.overallDb) < 0.5f, "under the threshold it does nothing (" + juce::String (rq.overallDb, 1) + " dB)");
     }
 
+    std::cout << "Plugin that glides its knob to the new value (200 ms)" << std::endl;
+    {
+        // Like a real plugin that just received COLOR 100: its gain slides from 0 to +6 dB.
+        struct Glide : TestFx
+        {
+            int done = 0;
+            void process (juce::AudioBuffer<float>& b) override
+            {
+                const int rampLen = (int) (0.2 * rate);
+                for (int i = 0; i < b.getNumSamples(); ++i, ++done)
+                {
+                    const float g = 1.0f + juce::jmin (1.0f, (float) done / (float) rampLen);
+                    for (int c = 0; c < 2; ++c) b.setSample (c, i, b.getSample (c, i) * g);
+                }
+            }
+        } glide;
+        auto r = measure (glide);
+        check (std::abs (magAt (r, 30.0f) - 6.02f) < 0.3f && std::abs (magAt (r, 5000.0f) - 6.02f) < 0.3f,
+               "waits for the knob: +6 dB in the lows too (30 Hz " + juce::String (magAt (r, 30.0f), 2) + " dB)");
+        Glide g2;
+        Analyzer::Settings qs;
+        qs.sampleRate = 48000.0; qs.blockSize = 512; qs.testLevelDb = -12.0f; qs.quick = true;
+        auto rq = Analyzer::run (g2, qs);
+        check (std::abs (magAt (rq, 30.0f) - 6.02f) < 0.3f, "quick pass waits too (30 Hz " + juce::String (magAt (rq, 30.0f), 2) + " dB)");
+    }
+
     std::cout << "CLIC signal (one hit instead of the sweep)" << std::endl;
     {
         Bell p (3000.0f, 6.0f);
