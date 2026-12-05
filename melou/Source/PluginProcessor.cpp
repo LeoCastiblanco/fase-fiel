@@ -36,8 +36,8 @@ APVTS::ParameterLayout MelouProcessor::createLayout()
     // --- Arpeggiator
     boolean ("arpOn", "Arpegiador", false);
     choice ("arpMode", "Modo arpegio", { "Arriba", "Arriba y abajo", "Abajo", "Al azar", u ("Ritmo (acorde)") }, 0);
-    choice ("arpRate", "Velocidad arpegio", MelouProcessor::rateNames(), 6);
-    choice ("arpOct", "Octavas arpegio", { "1", "2", "3" }, 0);
+    choice ("arpRate", "Arp Rate", MelouProcessor::rateNames(), 6);
+    choice ("arpOct", "Arp Octaves", { "1", "2", "3" }, 0);
     lin ("arpGate", u ("Duración nota"), 0.05f, 1.0f, 0.6f);
     lin ("arpSwing", "Swing", 0.0f, 1.0f, 0.0f);
 
@@ -50,39 +50,39 @@ APVTS::ParameterLayout MelouProcessor::createLayout()
     for (int o = 1; o <= 3; ++o)
     {
         const auto n = juce::String (o);
-        choice ("o" + n + "Wave", "Onda " + n, Sound::waveNames(), o == 2 ? 1 : 0);
-        choice ("o" + n + "Oct", "Octava " + n, Sound::octaveNames(), 2);
-        lin ("o" + n + "Tune", u ("Afinación ") + n, -12.0f, 12.0f, 0.0f, "st");
-        lin ("o" + n + "Shape", "Forma " + n, 0.0f, 1.0f, 0.0f);
-        lin ("o" + n + "Level", "Nivel " + n, 0.0f, 1.0f, o == 1 ? 0.8f : 0.0f);
+        choice ("o" + n + "Wave", "Wave " + n, Sound::waveNames(), o == 2 ? 1 : 0);
+        choice ("o" + n + "Oct", "Octave " + n, Sound::octaveNames(), 2);
+        lin ("o" + n + "Tune", "Tune " + n, -12.0f, 12.0f, 0.0f, "st");
+        lin ("o" + n + "Shape", "Shape " + n, 0.0f, 1.0f, 0.0f);
+        lin ("o" + n + "Level", "Level " + n, 0.0f, 1.0f, o == 1 ? 0.8f : 0.0f);
         lin ("o" + n + "Uni", u ("Unísono ") + n, 0.0f, 1.0f, 0.0f);
     }
     lin ("subLevel", "Sub", 0.0f, 1.0f, 0.0f);
-    choice ("subOct", "Octava sub", { "-1", "-2" }, 0);
-    lin ("noise", "Ruido", 0.0f, 1.0f, 0.0f);
+    choice ("subOct", "Sub Octave", { "-1", "-2" }, 0);
+    lin ("noise", "Noise", 0.0f, 1.0f, 0.0f);
     lin ("drift", "Deriva", 0.0f, 1.0f, 0.3f);
     boolean ("sync", "Sync", false);
     lin ("fm", "FM 3 a 1", 0.0f, 1.0f, 0.0f);
     choice ("character", u ("Carácter"), { u ("Analógico"), "Digital" }, 0);
 
     // --- Filter & envelopes
-    flt ("cutoff", "Corte", skewed (20.0f, 20000.0f, 1000.0f), 2500.0f, "Hz");
-    lin ("reso", "Resonancia", 0.0f, 1.0f, 0.2f);
+    flt ("cutoff", "Cutoff", skewed (20.0f, 20000.0f, 1000.0f), 2500.0f, "Hz");
+    lin ("reso", "Resonance", 0.0f, 1.0f, 0.2f);
     lin ("filterEnv", "Envolvente filtro", -1.0f, 1.0f, 0.4f);
     lin ("drive", "Drive", 0.0f, 1.0f, 0.3f);
     lin ("keyTrack", "Teclado", 0.0f, 1.0f, 0.5f);
     lin ("lfoFilter", "LFO al filtro", 0.0f, 1.0f, 0.0f);
-    flt ("ampA", "Ataque", skewed (0.001f, 5.0f, 0.3f), 0.005f, "s");
-    flt ("ampD", u ("Caída"), skewed (0.01f, 8.0f, 0.8f), 0.4f, "s");
-    lin ("ampS", u ("Sostén"), 0.0f, 1.0f, 0.8f);
-    flt ("ampR", "Soltar", skewed (0.005f, 8.0f, 0.8f), 0.3f, "s");
-    flt ("filA", "Ataque F", skewed (0.001f, 5.0f, 0.3f), 0.005f, "s");
-    flt ("filD", u ("Caída F"), skewed (0.01f, 8.0f, 0.8f), 0.4f, "s");
-    lin ("filS", u ("Sostén F"), 0.0f, 1.0f, 0.3f);
-    flt ("filR", "Soltar F", skewed (0.005f, 8.0f, 0.8f), 0.3f, "s");
+    flt ("ampA", "Attack", skewed (0.001f, 5.0f, 0.3f), 0.005f, "s");
+    flt ("ampD", "Decay", skewed (0.01f, 8.0f, 0.8f), 0.4f, "s");
+    lin ("ampS", "Sustain", 0.0f, 1.0f, 0.8f);
+    flt ("ampR", "Release", skewed (0.005f, 8.0f, 0.8f), 0.3f, "s");
+    flt ("filA", "Filter Attack", skewed (0.001f, 5.0f, 0.3f), 0.005f, "s");
+    flt ("filD", "Filter Decay", skewed (0.01f, 8.0f, 0.8f), 0.4f, "s");
+    lin ("filS", "Filter Sustain", 0.0f, 1.0f, 0.3f);
+    flt ("filR", "Filter Release", skewed (0.005f, 8.0f, 0.8f), 0.3f, "s");
     flt ("lfoRate", "LFO", skewed (0.05f, 15.0f, 2.5f), 5.0f, "Hz");
     lin ("vibrato", "Vibrato", 0.0f, 50.0f, 0.0f, "ct");
-    lin ("width", "Ancho", 0.0f, 1.0f, 0.5f);
+    lin ("width", "Width", 0.0f, 1.0f, 0.5f);
     lin ("velSens", "Velocidad", 0.0f, 1.0f, 0.3f);
 
     // --- Effects
@@ -90,8 +90,8 @@ APVTS::ParameterLayout MelouProcessor::createLayout()
     lin ("delay", "Delay", 0.0f, 1.0f, 0.0f);
     choice ("delayDiv", "Tiempo delay", Sound::delayDivisionNames(), 2);
     lin ("reverb", "Reverb", 0.0f, 1.0f, 0.0f);
-    lin ("tape", "Cinta", 0.0f, 1.0f, 0.0f);
-    lin ("volume", "Volumen", -24.0f, 6.0f, 0.0f, "dB");
+    lin ("tape", "Tape", 0.0f, 1.0f, 0.0f);
+    lin ("volume", "Volume", -24.0f, 6.0f, 0.0f, "dB");
     return l;
 }
 
@@ -549,7 +549,7 @@ juce::File MelouProcessor::writeArpMidi() const
     juce::Random r (1234);
 
     juce::MidiMessageSequence seq;
-    seq.addEvent (juce::MidiMessage::textMetaEvent (3, "LACH Melou"), 0);
+    seq.addEvent (juce::MidiMessage::textMetaEvent (3, "LACH Mellow"), 0);
     const int nb = juce::jmax (1, chord.count), n = nb * octaves;
     for (int i = 0; i < steps; ++i)
     {
@@ -576,9 +576,9 @@ juce::File MelouProcessor::writeArpMidi() const
     juce::MidiFile file;
     file.setTicksPerQuarterNote (ticks);
     file.addTrack (seq);
-    auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LACH Melou").getChildFile ("MIDI");
+    auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LACH Mellow").getChildFile ("MIDI");
     folder.createDirectory();
-    auto f = folder.getChildFile (juce::File::createLegalFileName ("LACH Melou arpegio " + Theory::chordName (chord, getKey(), getScale()) + ".mid"));
+    auto f = folder.getChildFile (juce::File::createLegalFileName ("LACH Mellow arpegio " + Theory::chordName (chord, getKey(), getScale()) + ".mid"));
     f.deleteFile();
     if (auto os = f.createOutputStream()) file.writeTo (*os);
     return f;

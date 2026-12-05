@@ -1,0 +1,431 @@
+#include "Theory.h"
+#include <algorithm>
+#include <cmath>
+
+namespace Theory
+{
+juce::StringArray keyNames()
+{
+    return { "C", "C#/Db", "D", "D#/Eb", "E", "F", "F#/Gb", "G", "G#/Ab", "A", "A#/Bb", "B" };
+}
+
+juce::StringArray scaleNames()
+{
+    return { "Mayor", "Menor", juce::String::fromUTF8 ("Menor armónica"), juce::String::fromUTF8 ("Dórica"),
+             "Frigia", "Mixolidia", "Lidia" };
+}
+
+juce::StringArray genreNames()
+{
+    return { "POP", juce::String::fromUTF8 ("REGGAETÓN"), "TRAP", "AFROBEAT", "R&B", "LO-FI", "HITS" };
+}
+
+const std::array<int, 7>& scaleSteps (int scale)
+{
+    static const std::array<std::array<int, 7>, numScales> s { {
+        { 0, 2, 4, 5, 7, 9, 11 },   // major
+        { 0, 2, 3, 5, 7, 8, 10 },   // natural minor
+        { 0, 2, 3, 5, 7, 8, 11 },   // harmonic minor
+        { 0, 2, 3, 5, 7, 9, 10 },   // dorian
+        { 0, 1, 3, 5, 7, 8, 10 },   // phrygian
+        { 0, 2, 4, 5, 7, 9, 10 },   // mixolydian
+        { 0, 2, 4, 6, 7, 9, 11 },   // lydian
+    } };
+    return s[(size_t) juce::jlimit (0, numScales - 1, scale)];
+}
+
+bool isMinorLike (int scale) { return scale >= 1 && scale <= 4; }
+
+bool Chord::has (int semis) const noexcept
+{
+    for (int i = 0; i < count; ++i)
+        if (iv[(size_t) i] == semis) return true;
+    return false;
+}
+
+Chord diatonic (int keyPc, int scale, int degree, int colours, int typeOverride)
+{
+    const auto& st = scaleSteps (scale);
+    degree = ((degree % 7) + 7) % 7;
+    auto deg = [&] (int k) { return st[(size_t) (k % 7)] + 12 * (k / 7); };
+    const int r = deg (degree);
+
+    int third = deg (degree + 2) - r;
+    int fifth = deg (degree + 4) - r;
+    int seventh = deg (degree + 6) - r;
+    const int sixth = deg (degree + 5) - r;
+
+    switch (typeOverride)
+    {
+        case typeMajor: third = 4; fifth = 7; if (seventh == 9) seventh = 10; break;
+        case typeMinor: third = 3; fifth = 7; seventh = 10; break;
+        case typeDim:   third = 3; fifth = 6; seventh = 9; break;
+        case typeAug:   third = 4; fifth = 8; seventh = 10; break;
+        default: break;
+    }
+
+    const bool sus = (colours & (sus2 | sus4)) != 0;
+    const bool majorThird = ! sus && third == 4;
+    const bool dominant = majorThird && fifth == 7 && seventh == 10;
+
+    // Tensions from the scale, one octave up.
+    const int ninth = deg (degree + 1) - r + 12;      // 13 = b9, 14 = 9, 15 = #9
+    const int eleventh = deg (degree + 3) - r + 12;   // 17 = 11, 18 = #11
+    const int thirteenth = sixth;                     // 8 = b13, 9 = 13 (kept in the low octave as a 6th)
+    int dropped = 0;
+
+    std::vector<int> iv { 0 };
+    if (colours & sus2)      iv.push_back (2);
+    if (colours & sus4)      iv.push_back (5);
+    if (! sus) iv.push_back (third);
+    iv.push_back (fifth);
+    if (colours & (c7 | c9 | c11)) iv.push_back (seventh);
+
+    if (colours & six)
+    {
+        if (thirteenth == 9) iv.push_back (9);
+        else if (dominant)   iv.push_back (20);       // b13 on a dominant, an octave up
+        else                 dropped |= six;          // b6 over a 5th is an avoid note
+    }
+    if (colours & (c9 | add9))
+    {
+        const bool ok = ninth == 14 || (dominant && (ninth == 13 || ninth == 15));
+        if (ok) iv.push_back (ninth);
+        else    dropped |= (colours & (c9 | add9));
+    }
+    if (colours & c11)
+    {
+        // A natural 11 clashes with a major 3rd (avoid note); #11 is fine; on minor chords the 11 is fine.
+        const bool ok = eleventh == 18 ? majorThird || sus : ! majorThird;
+        if (ok) iv.push_back (eleventh);
+        else    dropped |= c11;
+    }
+
+    std::sort (iv.begin(), iv.end());
+    iv.erase (std::unique (iv.begin(), iv.end()), iv.end());
+
+    Chord c;
+    c.root = (keyPc + r) % 12;
+    c.degree = degree;
+    c.dropped = dropped;
+    if (colours & c10)
+    {
+        // The 10th: the chord's own 3rd (major or minor) an octave up, on top of the voicing.
+        if (! sus) c.tenth = third;
+        else       c.dropped |= c10;
+    }
+    c.count = (int) juce::jmin ((size_t) 8, iv.size());
+    for (int i = 0; i < c.count; ++i) c.iv[(size_t) i] = iv[(size_t) i];
+    return c;
+}
+
+int degreeForPitchClass (int keyPc, int scale, int pc)
+{
+    const auto& st = scaleSteps (scale);
+    const int rel = ((pc - keyPc) % 12 + 12) % 12;
+    int best = 0;
+    for (int d = 0; d < 7; ++d)
+    {
+        if (st[(size_t) d] == rel) return d;
+        if (st[(size_t) d] < rel) best = d;
+    }
+    return best;
+}
+
+static bool useFlats (int keyPc, int scale)
+{
+    int majorPc = keyPc;
+    switch (scale)
+    {
+        case 1: case 2: majorPc = keyPc + 3; break;   // relative major
+        case 3: majorPc = keyPc + 10; break;          // dorian is the 2nd degree
+        case 4: majorPc = keyPc + 8; break;           // phrygian is the 3rd
+        case 5: majorPc = keyPc + 5; break;           // mixolydian is the 5th
+        case 6: majorPc = keyPc + 7; break;           // lydian is the 4th
+        default: break;
+    }
+    majorPc %= 12;
+    return majorPc == 5 || majorPc == 10 || majorPc == 3 || majorPc == 8 || majorPc == 1;
+}
+
+juce::String noteName (int pc, int keyPc, int scale)
+{
+    static const char* sharps[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    static const char* flats[]  = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+    pc = ((pc % 12) + 12) % 12;
+    return useFlats (keyPc, scale) ? flats[pc] : sharps[pc];
+}
+
+juce::String chordName (const Chord& c, int keyPc, int scale)
+{
+    const bool maj3 = c.has (4), min3 = c.has (3);
+    const bool aug = maj3 && c.has (8) && ! c.has (7);
+    const bool dim = min3 && c.has (6) && ! c.has (7);
+    const int s7 = c.has (11) ? 11 : c.has (10) ? 10 : 0;
+    const bool dim7 = dim && c.has (9) && s7 == 0;
+    const bool nine = c.has (14), eleven = c.has (17);
+    const bool six = c.has (9) && ! dim;
+    juce::String alt;                                    // altered tensions, written in brackets
+    if (c.has (13)) alt << "b9";
+    if (c.has (15)) alt << (alt.isEmpty() ? "" : ",") << "#9";
+    if (c.has (18)) alt << (alt.isEmpty() ? "" : ",") << "#11";
+    if (c.has (20)) alt << (alt.isEmpty() ? "" : ",") << "b13";
+
+    juce::String n = noteName (c.root, keyPc, scale);
+    juce::String q;
+
+    if (aug)       q = s7 == 10 ? "+7" : "+";
+    else if (dim)  q = dim7 ? juce::String::fromUTF8 ("°7") : s7 == 10 ? "m7b5" : juce::String::fromUTF8 ("°");
+    else if (maj3 || min3)
+    {
+        const juce::String m = min3 ? "m" : "";
+        if (s7 == 11)      q = m + (min3 ? "(maj" : "maj") + (eleven ? "11" : nine ? "9" : "7") + (min3 ? ")" : "");
+        else if (s7 == 10) q = m + (eleven ? "11" : nine ? "9" : "7");
+        else
+        {
+            q = m;
+            if (six && nine) q += "6/9";
+            else if (six)    q += "6";
+            else if (nine)   q += min3 ? "(add9)" : "add9";
+            if (eleven)      q += "add11";
+        }
+        if (six && s7 != 0) q += "(6)";
+    }
+    else
+    {
+        const juce::String sus = c.has (2) && c.has (5) ? "sus2/4" : c.has (2) ? "sus2" : c.has (5) ? "sus4" : "5";
+        q = (s7 == 10 ? "7" : s7 == 11 ? "maj7" : "") + sus;
+        if (nine && s7 == 0) q += "(add9)";
+    }
+    if (alt.isNotEmpty()) q << "(" << alt << ")";
+    return n + q;
+}
+
+juce::String roman (const Chord& c)
+{
+    static const char* up[] = { "I", "II", "III", "IV", "V", "VI", "VII" };
+    juce::String r = up[juce::jlimit (0, 6, c.degree)];
+    const bool min3 = c.has (3) && ! c.has (4);
+    const bool dim = min3 && c.has (6) && ! c.has (7);
+    const bool aug = c.has (4) && c.has (8) && ! c.has (7);
+    if (min3) r = r.toLowerCase();
+    if (dim) r += juce::String::fromUTF8 ("°");
+    if (aug) r += "+";
+    return r;
+}
+
+//==============================================================================
+static Voicing closeStack (const std::array<int, 8>& pcs, int n, int start, int lowest)
+{
+    Voicing v;
+    int prev = lowest;
+    for (int i = 0; i < n; ++i)
+    {
+        const int pc = pcs[(size_t) ((start + i) % n)];
+        int note = prev - ((prev % 12) + 12) % 12 + pc;
+        if (i == 0) { while (note < lowest) note += 12; }
+        else        { while (note <= prev) note += 12; }
+        v.notes[(size_t) v.count++] = note;
+        prev = note;
+    }
+    return v;
+}
+
+static void sortV (Voicing& v) { std::sort (v.notes.begin(), v.notes.begin() + v.count); }
+
+static Voicing applySpread (Voicing v, int spread)
+{
+    if (spread == spreadOpen && v.count >= 3)
+    {
+        v.notes[(size_t) (v.count - 2)] -= 12;           // drop-2
+        sortV (v);
+    }
+    else if (spread == spreadWide)
+    {
+        if (v.count >= 4) { v.notes[(size_t) (v.count - 2)] -= 12; v.notes[(size_t) (v.count - 4)] -= 12; }
+        else              { v.notes[0] -= 12; }
+        sortV (v);
+    }
+    return v;
+}
+
+static float mean (const Voicing& v)
+{
+    float s = 0.0f;
+    for (int i = 0; i < v.count; ++i) s += (float) v.notes[(size_t) i];
+    return v.count > 0 ? s / (float) v.count : 0.0f;
+}
+
+static float movement (const Voicing& a, const Voicing& b)
+{
+    float cost = 0.0f;
+    for (int i = 0; i < a.count; ++i)
+    {
+        int best = 99;
+        for (int j = 0; j < b.count; ++j) best = juce::jmin (best, std::abs (a.notes[(size_t) i] - b.notes[(size_t) j]));
+        cost += (float) best;
+    }
+    for (int j = 0; j < b.count; ++j)
+    {
+        int best = 99;
+        for (int i = 0; i < a.count; ++i) best = juce::jmin (best, std::abs (a.notes[(size_t) i] - b.notes[(size_t) j]));
+        cost += 0.5f * (float) best;
+    }
+    return cost;
+}
+
+Voicing voice (const Chord& c, int centre, int spread, const Voicing& previous, bool voiceLead)
+{
+    // Pitch classes in close order (root first, then ascending within the octave).
+    std::array<int, 8> pcs {};
+    int n = 0;
+    std::array<int, 8> rel {};
+    for (int i = 0; i < c.count; ++i)
+    {
+        const int r = c.iv[(size_t) i] % 12;
+        bool dup = false;
+        for (int k = 0; k < n; ++k) dup = dup || rel[(size_t) k] == r;
+        if (! dup) rel[(size_t) n++] = r;
+    }
+    std::sort (rel.begin(), rel.begin() + n);
+    for (int i = 0; i < n; ++i) pcs[(size_t) i] = (c.root + rel[(size_t) i]) % 12;
+
+    Voicing best;
+    float bestCost = 1.0e9f;
+    for (int inv = 0; inv < n; ++inv)
+    {
+        for (int low = centre - 19; low <= centre + 2; ++low)
+        {
+            if (((low % 12) + 12) % 12 != pcs[(size_t) inv]) continue;
+            auto v = applySpread (closeStack (pcs, n, inv, low), spread);
+            const float m = mean (v);
+            float cost;
+            if (voiceLead && previous.count > 0)
+                cost = movement (v, previous) + 0.35f * std::abs (m - (float) centre);
+            else
+                cost = std::abs (m - (float) centre) + (inv == 0 ? 0.0f : 2.5f);
+            if (cost < bestCost) { bestCost = cost; best = v; }
+        }
+    }
+    if (c.tenth >= 0 && best.count > 0 && best.count < (int) best.notes.size())
+    {
+        // Put the 3rd again above the highest note: the "10th" on top.
+        int top = best.notes[0];
+        for (int i = 1; i < best.count; ++i) top = juce::jmax (top, best.notes[(size_t) i]);
+        const int pc = (c.root + c.tenth) % 12;
+        int n = top + 1;
+        while (((n % 12) + 12) % 12 != pc) ++n;
+        best.notes[(size_t) best.count++] = n;
+    }
+    for (int i = 0; i < best.count; ++i) best.notes[(size_t) i] = juce::jlimit (21, 108, best.notes[(size_t) i]);
+    return best;
+}
+
+Voicing bass (const Chord& c, int mode, int octaveChoice)
+{
+    Voicing v;
+    if (mode <= 0) return v;
+    const int root = 24 + 12 * juce::jlimit (0, 2, octaveChoice) + c.root;
+    v.notes[(size_t) v.count++] = root;
+    if (mode == 2) v.notes[(size_t) v.count++] = root + 12;
+    if (mode == 3)
+    {
+        int fifth = 7;
+        if (c.has (6) && ! c.has (7)) fifth = 6;
+        if (c.has (8) && ! c.has (7)) fifth = 8;
+        v.notes[(size_t) v.count++] = root + fifth;
+    }
+    return v;
+}
+
+std::vector<int> suggestions (int scale, int degree)
+{
+    static const std::vector<std::vector<int>> majorish { { 3, 4, 5 }, { 4, 6, 3 }, { 5, 3 }, { 4, 0, 1 }, { 0, 5 }, { 1, 3, 4 }, { 0, 2 } };
+    static const std::vector<std::vector<int>> minorish { { 5, 6, 3 }, { 4, 0 }, { 5, 6 }, { 4, 0, 6 }, { 0, 5 }, { 6, 2, 3 }, { 0, 2 } };
+    const auto& t = isMinorLike (scale) ? minorish : majorish;
+    return t[(size_t) juce::jlimit (0, 6, degree)];
+}
+
+//==============================================================================
+const std::vector<Progression>& library()
+{
+    using S = Step;
+    constexpr int M = 0, m = 1, H = 2, D = 3, F = 4, X = 5, L = 6;
+    constexpr int s7 = c7, s9 = c9;
+    using Theory::add9; using Theory::sus4;
+    static const std::vector<Progression> lib {
+        // POP
+        { "Clásica",    0, M, { {0,0},{4,0},{5,0},{3,0} } },
+        { "Emotiva",    0, M, { {5,0},{3,0},{0,0},{4,0} } },
+        { "Años 50",    0, M, { {0,0},{5,0},{3,0},{4,0} } },
+        { "Himno",      0, M, { {3,0},{0,0},{4,0},{5,0} } },
+        { "Brillante",  0, M, { {0,0},{3,0},{5,0},{4,0} } },
+        { "Dulce",      0, M, { {1,0},{3,0},{0,0},{4,0} } },
+        { "Canon",      0, M, { {0,0},{4,0},{5,0},{2,0},{3,0},{0,0},{3,0},{4,0} } },
+        // REGGAETON
+        { "Clásica",    1, m, { {0,0},{5,0},{2,0},{6,0} } },
+        { "Perreo",     1, m, { {0,0},{6,0},{5,0},{6,0} } },
+        { "Romántica",  1, m, { {5,0},{6,0},{0,0},{0,0} } },
+        { "Oscura",     1, m, { {0,0},{3,0},{6,0},{2,0} } },
+        { "Bellaqueo",  1, m, { {0,0},{5,0},{6,0},{0,0} } },
+        { "Moderna",    1, m, { {3,0},{0,0},{6,0},{5,0} } },
+        { "Frigia",     1, F, { {0,0},{1,0},{0,0},{1,0} } },
+        // TRAP
+        { "Oscura",     2, H, { {0,0},{5,0},{3,0},{4,0} } },
+        { "Fría",       2, m, { {0,0},{0,0},{5,0},{5,0} } },
+        { "Melódica",   2, m, { {0,0},{5,0},{2,0},{6,0} } },
+        { "Siniestra",  2, H, { {0,0},{1,0},{4,0},{0,0} } },
+        { "Frigia",     2, F, { {0,0},{1,0},{6,0},{0,0} } },
+        { "Emo",        2, m, { {5,0},{2,0},{6,0},{0,0} } },
+        // AFROBEAT
+        { "Soleada",    3, M, { {0,s7},{2,s7},{5,s7},{3,s7} } },
+        { "Lagos",      3, M, { {1,s7},{4,s7},{0,s7},{5,s7} } },
+        { "Dórica",     3, D, { {0,s7},{3,s7},{0,s7},{3,s7} } },
+        { "Amapiano",   3, m, { {0,s9},{3,s9},{5,s7},{6,0} } },
+        { "Playa",      3, M, { {3,0},{4,0},{2,0},{5,0} } },
+        { "Groove",     3, X, { {0,0},{6,0},{3,0},{0,0} } },
+        // R&B
+        { "Neo Soul",   4, M, { {3,s7},{2,s7},{5,s9},{4,s7} } },
+        { "Royal",      4, M, { {3,s7},{4,s7},{2,s7},{5,s7} } },
+        { "Noche",      4, M, { {1,s9},{4,s9},{0,s9},{0,s9} } },
+        { "Suave",      4, m, { {0,s9},{3,s9},{0,s9},{5,s7} } },
+        { "90s",        4, M, { {0,s7},{5,s7},{1,s7},{4,s7} } },
+        { "Lenta",      4, D, { {0,s9},{3,s9},{0,s9},{3,s9} } },
+        // LO-FI
+        { "Café",       5, M, { {1,s7},{4,s7},{0,s7},{5,s7} } },
+        { "Lluvia",     5, M, { {3,s7},{2,s7},{1,s7},{0,s7} } },
+        { "Nostalgia",  5, m, { {0,s7},{3,s7},{6,s7},{2,s7} } },
+        { "Atardecer",  5, M, { {0,s9},{3,s9},{0,s9},{3,s9} } },
+        { "Vinilo",     5, D, { {0,s7},{1,s7},{2,s7},{1,s7} } },
+        { "Sueño",      5, L, { {0,s7},{1,s7},{0,s7},{1,s7} } },
+        // HITS: progressions taken from well-known hit songs (chord progressions aren't
+        // copyrightable; the names are our own and don't mention the songs).
+        { "Verano Lento",       6, m, { {0,0},{5,0},{2,0},{6,0} } },
+        { "Faro",               6, m, { {0,add9},{5,c9},{6,sus4},{3,c7} } },
+        { "Ironía",             6, M, { {0,0},{1,s7},{3,0},{3,0} } },
+        { "Costa",              6, M, { {0,0},{5,0},{4,0},{3,0} } },
+        { "Costa (verso)",      6, M, { {3,0},{0,0},{5,0},{1,0},{4,0} } },
+        { "Vaivén",             6, m, { {3,0},{5,0},{0,0},{6,0} } },
+        { "Amor de Barrio",     6, m, { {0,0},{2,0},{6,0},{5,0} } },
+        { "Estadio",            6, m, { {0,0},{5,0},{2,0},{6,0} } },
+        { "Brillo Etéreo",      6, X, { {0,0},{4,s7},{6,add9},{3,0} } },
+        { "Autopista Nocturna", 6, D, { {0,0},{4,0},{6,0},{3,0} } },
+        { "Disco Espacial",     6, m, { {0,s7},{4,s7},{3,s7},{3,s7} } },
+        { "Brisa Afro",         6, M, { {3,0},{0,0},{3,0},{0,0} } },
+        { "Despecho",           6, M, { {4,0},{3,0},{5,0},{0,0} } },
+        { "Recuerdo de Playa",  6, m, { {5,0},{3,0},{4,0},{0,0} } },
+        { "Perreo Nocturno",    6, m, { {5,0},{3,0},{0,0},{6,0} } },
+        { "Andaluza",           6, m, { {0,0},{6,0},{5,0},{4,0,typeMajor} } },
+    };
+    return lib;
+}
+
+std::vector<int> progressionsForGenre (int genre)
+{
+    std::vector<int> out;
+    const auto& lib = library();
+    for (int i = 0; i < (int) lib.size(); ++i)
+        if (lib[(size_t) i].genre == genre) out.push_back (i);
+    return out;
+}
+}

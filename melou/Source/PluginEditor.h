@@ -221,12 +221,12 @@ private:
     CycleButton subOct;
     juce::OwnedArray<Knob> oscKnobs;
     Knob subLevel, noise, drift, fm;
-    LedButton syncButton { "SYNC" }, analogButton { juce::String::fromUTF8 ("ANALÓG.") }, digitalButton { "DIGITAL" };
+    LedButton syncButton { "SYNC" }, analogButton { "ANALOG" }, digitalButton { "DIGITAL" };
     Knob lfoRate, vibrato, width, velSens;
 
     // FILTRO / ENVOLVENTES / EFECTOS
     Knob cutoff, reso, filterEnv, drive, keyTrack, lfoFilter;
-    LedButton envAmp { "AMP" }, envFilter { "FILTRO" };
+    LedButton envAmp { "AMP" }, envFilter { "FILTER" };
     Knob ampA, ampD, ampS, ampR, filA, filD, filS, filR;
     Knob chorus, delay, reverb, tape;
 

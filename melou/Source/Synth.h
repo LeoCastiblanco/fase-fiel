@@ -118,6 +118,14 @@ namespace Sound
         Ladder filterL, filterR;
         int coefCounter = 0;
         juce::Random rnd;
+
+        /** Knob values glided over ~20 ms so moving them never clicks or "zips".
+            The filter CUTOFF is deliberately NOT smoothed (LEO likes that raw character). */
+        struct Smoothed { std::array<float, 3> level {}; float sub = 0, noise = 0, fm = 0, reso = 0, drive = 0; };
+        Smoothed sm;
+        float smCoef = 0.0f;
+        void snapSmoothed (const Params&) noexcept;
+        void stepSmoothed (const Params&) noexcept;
     };
 
     //==========================================================================
@@ -164,5 +172,8 @@ namespace Sound
         double wowPh = 0, flutPh = 0;
         float toneL = 0, toneR = 0, fbLpL = 0, fbLpR = 0;
         juce::SmoothedValue<float> volume, delayTime;
+        juce::SmoothedValue<float> tapeAmt, delayAmt, delayIn;   // glide the TAPE / DELAY knobs, fade instead of cutting
+        bool tapeOn = false;
+        float tDrive = 1.0f, tNorm = 1.0f, tToneA = 1.0f, tWet = 0.0f, delayHold = 0.0f, delayTail = 0.0f;
     };
 }
