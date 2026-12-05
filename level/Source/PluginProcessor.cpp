@@ -225,6 +225,46 @@ void LevelProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         return; // untouched until we know where the voice sits
     }
 
+    // --- Preview (Cmd + click), only while the song is stopped.
+    if (playing && previewOn.load()) previewOn = false;
+    if (st == Stage::ready && ! playing && (previewOn.load() || previewFade > 0.0f))
+    {
+        if (const auto startAt = previewStartAt.exchange (-1); startAt >= 0) { previewPos = startAt; previewFade = 0.0f; }
+        const juce::SpinLock::ScopedTryLockType pl (previewLock);
+        const juce::SpinLock::ScopedTryLockType cl (curveLock);
+        if (pl.isLocked() && cl.isLocked() && previewBuf != nullptr && curve != nullptr && ! curve->lin.empty())
+        {
+            const auto& src = *previewBuf;
+            const auto len = (juce::int64) src.getNumSamples();
+            const int srcCh = src.getNumChannels();
+            const float step = 1.0f / (0.005f * (float) currentRate);
+            const bool listen = listenParam->load() > 0.5f;
+            auto p = previewPos.load();
+            float* ch[2] = { buffer.getWritePointer (0), numCh > 1 ? buffer.getWritePointer (1) : nullptr };
+            for (int i = 0; i < n; ++i)
+            {
+                const bool on = previewOn.load() && p < len;
+                previewFade = juce::jlimit (0.0f, 1.0f, previewFade + (on ? step : -step));
+                float l = 0.0f, r = 0.0f;
+                if (p >= 0 && p < len)
+                {
+                    const float g = (listen && p < curve->length) ? LevelEngine::gainAt (curve->lin, curve->hop, p) : 1.0f;
+                    l = src.getSample (0, (int) p) * g;
+                    r = (srcCh > 1 ? src.getSample (1, (int) p) : src.getSample (0, (int) p)) * g;
+                }
+                ch[0][i] = l * previewFade;
+                if (ch[1] != nullptr) ch[1][i] = r * previewFade;
+                if (previewFade > 0.0f || on) ++p;
+            }
+            previewPos = p;
+            if (p >= len) previewOn = false;
+            currentGainDb = 0.0f;
+            return;
+        }
+    }
+    else if (playing)
+        previewFade = 0.0f;
+
     // --- Playback: multiply the track by the volume curve at this point of the song.
     listenMix.setTargetValue (listenParam->load() > 0.5f ? 1.0f : 0.0f);
     if (st != Stage::ready || ! playing)
@@ -344,6 +384,7 @@ void LevelProcessor::stopCapture()
 
 void LevelProcessor::clearAll()
 {
+    previewOn = false;
     cancelBackgroundWork();
     stage = Stage::empty;
     {
@@ -392,6 +433,7 @@ void LevelProcessor::toggleBreath (int segment)
         const juce::ScopedLock l (analysisLock);
         if (! juce::isPositiveAndBelow (segment, (int) analysis.segments.size())) return;
         auto& s = analysis.segments[(size_t) segment];
+        if (s.user) return;
         s.breath = ! s.breath;
         s.manual = true;
         s.offsetDb = 0.0f;
@@ -420,6 +462,120 @@ bool LevelProcessor::splitSegment (int segment, int frame)
     return true;
 }
 
+int LevelProcessor::voicePieceAt (int frame, bool create)
+{
+    int idx = -1;
+    {
+        const juce::ScopedLock l (analysisLock);
+        const int n = analysis.numFrames();
+        if (n <= 0) return -1;
+        for (int i = 0; i < (int) analysis.segments.size(); ++i)
+        {
+            const auto& sg = analysis.segments[(size_t) i];
+            if (sg.user && frame >= sg.start && frame < sg.end) return i;
+        }
+        if (! create) return -1;
+        int a = 0, b = 0;
+        LevelEngine::phraseAround (analysis, frame, a, b);
+        LevelEngine::Segment sg;
+        sg.start = a; sg.end = b; sg.user = true; sg.manual = true;
+        analysis.segments.push_back (sg);
+        idx = (int) analysis.segments.size() - 1;
+    }
+    commitPendingKnobs();
+    markEdited();
+    return idx;
+}
+
+bool LevelProcessor::cutVoice (int frame)
+{
+    const int existing = voicePieceAt (frame, false);
+    if (existing >= 0) return splitSegment (existing, frame);
+    commitPendingKnobs();
+    {
+        const juce::ScopedLock l (analysisLock);
+        const int n = analysis.numFrames();
+        if (frame <= 0 || frame >= n) return false;
+        int a = 0, b = 0;
+        LevelEngine::phraseAround (analysis, frame, a, b);
+        if (frame <= a || frame >= b) return false;
+        LevelEngine::Segment left, right;
+        left.start = a; left.end = frame; right.start = frame; right.end = b;
+        left.user = right.user = left.manual = right.manual = true;
+        analysis.segments.push_back (left);
+        analysis.segments.push_back (right);
+    }
+    markEdited();
+    rebuildCurve();
+    return true;
+}
+
+void LevelProcessor::removeSegment (int segment)
+{
+    commitPendingKnobs();
+    {
+        const juce::ScopedLock l (analysisLock);
+        if (! juce::isPositiveAndBelow (segment, (int) analysis.segments.size())) return;
+        analysis.segments.erase (analysis.segments.begin() + segment);
+    }
+    markEdited();
+    rebuildCurve();
+}
+
+void LevelProcessor::startPreview (int frame)
+{
+    if (stage.load() != Stage::ready) return;
+    juce::int64 startAt = 0;
+    {
+        const juce::ScopedLock l (analysisLock);
+        startAt = (juce::int64) juce::jmax (0, frame) * juce::jmax (1, analysis.hop);
+    }
+    const auto id = captureId;
+    bool have = false;
+    {
+        const juce::SpinLock::ScopedLockType pl (previewLock);
+        have = previewBuf != nullptr && previewId == id;
+    }
+    if (have)
+    {
+        previewStartAt = startAt;
+        previewOn = true;
+        return;
+    }
+    if (previewLoading.exchange (true)) return;
+    pool.addJob ([this, id, startAt]
+    {
+        auto file = dataFolder().getChildFile ("Capturas").getChildFile (id + ".wav");
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
+        std::unique_ptr<juce::AudioBuffer<float>> buf;
+        if (reader != nullptr && reader->lengthInSamples > 0)
+        {
+            const int channels = juce::jlimit (1, 2, (int) reader->numChannels);
+            buf = std::make_unique<juce::AudioBuffer<float>> (channels, (int) reader->lengthInSamples);
+            reader->read (buf.get(), 0, (int) reader->lengthInSamples, 0, true, channels > 1);
+        }
+        if (buf != nullptr)
+        {
+            {
+                const juce::SpinLock::ScopedLockType pl (previewLock);
+                std::swap (previewBuf, buf);
+                previewId = id;
+            }
+            previewStartAt = startAt;
+            previewOn = true;
+        }
+        previewLoading = false;
+        // the old buffer (if any) is freed here, off the audio thread
+    });
+}
+
+void LevelProcessor::stopPreview()
+{
+    previewOn = false;
+}
+
 void LevelProcessor::resetBreath (int segment) { setBreathOffset (segment, 0.0f); }
 
 //==============================================================================
@@ -433,7 +589,7 @@ bool LevelProcessor::UndoState::sameAs (const UndoState& o) const noexcept
     for (size_t i = 0; i < segments.size(); ++i)
     {
         const auto& a = segments[i]; const auto& b = o.segments[i];
-        if (a.start != b.start || a.end != b.end || a.breath != b.breath || a.manual != b.manual
+        if (a.start != b.start || a.end != b.end || a.breath != b.breath || a.manual != b.manual || a.user != b.user
             || ! juce::approximatelyEqual (a.offsetDb, b.offsetDb)) return false;
     }
     return true;

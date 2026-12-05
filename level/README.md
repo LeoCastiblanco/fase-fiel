@@ -39,6 +39,8 @@ Si después mueves el clip, arrástralo de nuevo. **Freeze** también sirve: pul
 - **Línea crema:** el volumen que se aplica en cada momento (+12 / 0 / −12 dB).
 - **Cambiar una sola respiración:** haz clic sobre ella y arrastra arriba o abajo. **Doble clic** la deja como estaba.
 - **Si se equivocó:** **clic derecho** sobre un pedazo para decirle "esto no es respiración" (o al revés).
+- **Subir o bajar un pedazo de la voz:** arrastra la parte amarilla **arriba o abajo**: sube o baja toda esa frase. Para mover solo un pedazo (una palabra, una "s" que quedó muy suave), córtalo primero con **Alt + clic** a cada lado y arrástralo. **Doble clic** lo deja en 0 y **clic derecho** quita el corte.
+- **Escuchar desde donde estás mirando:** con Ableton en pausa, **Cmd + clic** en la onda reproduce la voz desde ese punto, ya nivelada y con tus cambios, sin mover el cursor de Ableton. Otro **Cmd + clic** la detiene. Suena solo la voz (sin la pista).
 - **Cortar una parte azul:** **Alt + clic** sobre ella la corta en ese punto (como unas tijeras). Así puedes mover solo el pedazo que quieras, por ejemplo la respiración y no el final de la frase. Si una respiración tiene huecos, el plugin ya la separa solo en pedazos.
 - **Zoom:** rueda del mouse o pellizca el trackpad. Arrastra para moverte. Doble clic en un espacio vacío: acerca / ver todo.
 

@@ -651,6 +651,71 @@ void testPlugin (const juce::String& screenshot)
             std::cout << "         scissors: left " << leftDb << " dB, right " << rightDb << " dB, undo back " << back << std::endl;
             check (cutOk && twoPieces && rightDb < leftDb - 6.0f && back, "Alt + click cuts a breath in two; each piece moves alone; DESHACER joins it again");
         }
+
+        // The yellow voice: drag a whole phrase, cut a piece out of it and move only that.
+        {
+            proc.getDisplay (d, gen);
+            const int count = (int) d.segments.size();
+            int f = -1;
+            for (int i = (int) d.kind.size() / 3; i < (int) d.kind.size(); ++i)
+                if (d.kind[(size_t) i] == LevelEngine::voiced) { bool ok = true; for (int j = i; j < i + 60 && ok; ++j) ok = j < (int) d.kind.size() && d.kind[(size_t) j] == LevelEngine::voiced; if (ok) { f = i + 30; break; } }
+            const auto before = d.curveDb;
+            const int v = proc.voicePieceAt (f, true);
+            proc.setBreathOffset (v, 4.0f);
+            proc.getDisplay (d, gen);
+            const auto& ph = d.segments[(size_t) v];
+            const bool phraseUp = ph.user && ph.start < f - 20 && ph.end > f + 20 && std::abs (d.curveDb[(size_t) f] - before[(size_t) f] - 4.0f) < 0.2f;
+            const bool cut = proc.cutVoice (f + 10);
+            proc.getDisplay (d, gen);
+            const int right = proc.voicePieceAt (f + 15, false);
+            proc.setBreathOffset (right, -3.0f);
+            proc.getDisplay (d, gen);
+            const float leftNow = d.curveDb[(size_t) f] - before[(size_t) f], rightNow = d.curveDb[(size_t) f + 20] - before[(size_t) f + 20];
+            float worstStep = 0.0f;
+            for (int i = f - 5; i < f + 30; ++i) worstStep = juce::jmax (worstStep, std::abs ((d.curveDb[(size_t) i + 1] - before[(size_t) i + 1]) - (d.curveDb[(size_t) i] - before[(size_t) i])));
+            std::cout << "         voice piece: phrase +4 " << phraseUp << ", after the cut left " << leftNow << " dB, right " << rightNow
+                      << " dB, biggest step " << worstStep << " dB per 5 ms" << std::endl;
+            check (phraseUp && cut && std::abs (leftNow - 4.0f) < 0.3f && std::abs (rightNow + 3.0f) < 0.3f && worstStep < 2.0f,
+                   "dragging the yellow moves its phrase; Alt + click cuts the voice so one piece moves alone, with no jump");
+            proc.removeSegment (right);
+            proc.removeSegment (v);
+            proc.getDisplay (d, gen);
+            check ((int) d.segments.size() == count && std::abs (d.curveDb[(size_t) f] - before[(size_t) f]) < 0.01f, "right-click removes the pieces again");
+        }
+
+        // Cmd + click: listening inside the plugin while the song is stopped.
+        {
+            head.playing = false;
+            proc.getDisplay (d, gen);
+            int f = -1;
+            for (int i = 0; i < (int) d.curveDb.size(); ++i) if (d.kind[(size_t) i] == LevelEngine::voiced && std::abs (d.curveDb[(size_t) i]) > 2.0f) { f = i; break; }
+            proc.startPreview (f);
+            const auto end = juce::Time::getMillisecondCounter() + 10000;
+            while (! proc.isPreviewing() && juce::Time::getMillisecondCounter() < end) juce::Thread::sleep (10);
+            while (proc.getPreviewPosition() < 0 && juce::Time::getMillisecondCounter() < end) juce::Thread::sleep (10);
+            juce::AudioBuffer<float> b (2, 4800);
+            juce::MidiBuffer m;
+            for (int k = 0; k < 3; ++k) { b.clear(); proc.processBlock (b, m); }
+            const auto pos = proc.getPreviewPosition();
+            // compare with the take at that spot times the curve
+            const auto& take = song.audio;
+            const int at = (int) (pos - 1);
+            const float g = juce::Decibels::decibelsToGain (d.curveDb[(size_t) juce::jlimit (0, (int) d.curveDb.size() - 1, at / d.hop)]);
+            double err = 0, ref = 0;
+            for (int i = 0; i < 480; ++i)
+            {
+                const int si = at - 479 + i;
+                const float want = take[(size_t) si] * g;
+                err += std::pow (b.getSample (0, 4800 - 480 + i) - want, 2.0); ref += want * want;
+            }
+            const bool moving = pos > (juce::int64) f * d.hop + 3 * 4800 - 10;
+            proc.stopPreview();
+            for (int k = 0; k < 2; ++k) { b.clear(); proc.processBlock (b, m); }
+            const bool stopped = proc.getPreviewPosition() < 0 && b.getMagnitude (0, 2400, 2400) < 1.0e-6f;
+            std::cout << "         preview from frame " << f << ": position " << pos << ", error " << 10 * std::log10 ((err + 1e-20) / (ref + 1e-20)) << " dB, stopped " << stopped << std::endl;
+            check (moving && err < ref * 0.01 && stopped, "Cmd + click plays the leveled voice from that point with the song stopped, and stops again");
+            head.playing = false;
+        }
     }
 
     // Leveled WAV for drag and drop.
