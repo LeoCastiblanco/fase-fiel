@@ -3,7 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 /** The look of LACH Even: a classic British channel strip of the 70s. Vivid green hammertone
-    enamel, white engraved lettering, wooden (walnut) knobs with a metal skirt with a grey skirt, ivory
+    enamel, white engraved lettering, matte brown plastic knobs, purple accents, purple-phosphor CRT with a grey skirt, ivory
     push buttons and an amber-phosphor CRT screen. ("amber" = the screen colour.) */
 namespace Console
 {
@@ -12,12 +12,12 @@ namespace Console
     const juce::Colour panel    { 0xff1c7a3c };
     const juce::Colour screen   { 0xff120f09 };
     const juce::Colour edge     { 0xff0b3519 };
-    const juce::Colour knobGreen { 0xff2b2725 };   // (black bakelite)
-    const juce::Colour knobRed  { 0xffc9a04a };    // (brass: the main knob and the CAPTURAR key)
-    const juce::Colour knobBlue { 0xffc9a04a };    // (brass)
+    const juce::Colour knobGreen { 0xff6a4a36 };   // (matte brown plastic)
+    const juce::Colour knobRed  { 0xff8a4fd0 };    // (purple: CAPTURAR key and switches)
+    const juce::Colour knobBlue { 0xff6a4a36 };    // (matte brown plastic)
     const juce::Colour knobGrey { 0xff8c9196 };
-    const juce::Colour amber    { 0xffffb648 };
-    const juce::Colour amberDim { 0xff8a5a1c };
+    const juce::Colour amber    { 0xffc08cff };   // (purple: screen, status, highlights)
+    const juce::Colour amberDim { 0xff5d3a8c };
     const juce::Colour cream    { 0xfff4f1e8 };
     const juce::Colour textDim  { 0xffdcefd8 };
     const juce::Colour ivory    { 0xffe6dcc2 };

@@ -144,7 +144,7 @@ ConsoleLook::ConsoleLook()
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     setColour (juce::TextButton::textColourOffId, cream);
-    setColour (juce::TextButton::textColourOnId, juce::Colour (0xff2a1a08));
+    setColour (juce::TextButton::textColourOnId, juce::Colours::white);
     setColour (juce::TextButton::buttonOnColourId, knobRed);
     setColour (juce::ToggleButton::textColourId, cream);
 }
@@ -196,27 +196,15 @@ void ConsoleLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int 
         sh.addEllipse (c.x - kb, c.y - kb, kb * 2.0f, kb * 2.0f);
         juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 6, { 2, 4 }).drawForPath (g, sh);
     }
-    // Wooden cap (walnut): the grain turns with the knob, then varnish shading and shine.
-    juce::ignoreUnused (accent);
-    g.setColour (juce::Colour (0xff2a170b));
+    // Matte plastic cap: side of the cap (darker ring) then its domed top, lit from the upper left
+    g.setColour (accent.darker (0.65f));
     g.fillEllipse (c.x - kb, c.y - kb, kb * 2.0f, kb * 2.0f);
-    const float kt = kb * 0.88f;
-    {
-        juce::Graphics::ScopedSaveState ss (g);
-        juce::Path cap;
-        cap.addEllipse (c.x - kt, c.y - kt - 1.5f, kt * 2.0f, kt * 2.0f);
-        g.reduceClipRegion (cap);
-        const auto& wood = Console::woodTexture();
-        const float sc = (kt * 2.6f) / (float) wood.getWidth();
-        g.drawImageTransformed (wood, juce::AffineTransform::translation (-wood.getWidth() * 0.5f, -wood.getHeight() * 0.5f)
-                                          .scaled (sc).rotated (angle).translated (c.x, c.y - 1.5f));
-        g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, c.x - kt * 0.3f, c.y - kt * 0.4f,
-                                                 juce::Colours::black.withAlpha (0.55f), c.x + kt, c.y + kt, true));
-        g.fillEllipse (c.x - kt, c.y - kt - 1.5f, kt * 2.0f, kt * 2.0f);
-    }
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.45f), c.x - kt * 0.35f, c.y - kt * 0.6f, juce::Colours::transparentWhite, c.x - kt * 0.35f + kt * 0.5f, c.y - kt * 0.6f, true));
-    g.fillEllipse (c.x - kt * 0.85f, c.y - kt * 1.0f, kt * 1.1f, kt * 0.75f);
-    g.setColour (juce::Colours::black.withAlpha (0.4f));
+    const float kt = kb * 0.86f;
+    g.setGradientFill (juce::ColourGradient (accent.brighter (0.25f), c.x - kt * 0.45f, c.y - kt * 0.55f, accent.darker (0.35f), c.x + kt * 0.8f, c.y + kt * 0.9f, true));
+    g.fillEllipse (c.x - kt, c.y - kt - 1.5f, kt * 2.0f, kt * 2.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.12f), c.x - kt * 0.35f, c.y - kt * 0.6f, juce::Colours::transparentWhite, c.x - kt * 0.35f + kt * 0.55f, c.y - kt * 0.6f, true));
+    g.fillEllipse (c.x - kt * 0.85f, c.y - kt * 1.0f, kt * 1.1f, kt * 0.8f);
+    g.setColour (juce::Colours::black.withAlpha (0.25f));
     g.drawEllipse (c.x - kt, c.y - kt - 1.5f, kt * 2.0f, kt * 2.0f, 1.0f);
     juce::Path pointer;
     pointer.addRoundedRectangle (-1.4f, -kr + 1.0f, 2.8f, kr * 0.62f, 1.2f);

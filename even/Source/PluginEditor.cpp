@@ -682,7 +682,7 @@ LevelPanel::LevelPanel (LevelProcessor& p)
     : proc (p), screen (p), dragTile (p), meter (p),
       amount (p.apvts, "amount", juce::String::fromUTF8 ("CUÁNTO"),
               juce::String::fromUTF8 ("Qué tan parejo queda. 100 %: todo al mismo volumen. 60-80 %: más parejo pero conserva algo de tu dinámica. 0 %: sin cambios."),
-              knobRed),
+              knobGreen),
       level (p.apvts, "level", "NIVEL",
              juce::String::fromUTF8 ("A qué volumen queda el instrumento. 0 dB: el volumen típico de tu toma. Súbelo o bájalo para que siente en la mezcla."),
              knobGreen),
