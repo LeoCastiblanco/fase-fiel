@@ -27,7 +27,7 @@ class VoxScreen : public juce::Component, public juce::SettableTooltipClient
 public:
     explicit VoxScreen (VoxSyncProcessor& p) : proc (p)
     {
-        setTooltip (juce::String::fromUTF8 ("Zoom: rueda del mouse o pellizca el trackpad (o + y −). Arrastra para moverte. Doble clic: zoom / ver todo."));
+        setTooltip (juce::String::fromUTF8 ("Zoom: rueda del mouse (o Cmd + rueda) donde está el cursor, pellizca el trackpad, o + y −. Shift + rueda: moverte a los lados. Arrastra para moverte. Doble clic: zoom / ver todo."));
     }
     void update();
     void paint (juce::Graphics&) override;

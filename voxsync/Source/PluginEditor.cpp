@@ -79,6 +79,22 @@ void LabelledKnob::paint (juce::Graphics& g)
 
 namespace
 {
+    // Mouse wheel: each click of the wheel is one fixed zoom step (macOS sends tiny numbers for a
+    // normal mouse, so using them directly made the zoom crawl). Trackpad / smooth wheels: continuous.
+    double wheelZoomFactor (const juce::MouseWheelDetails& d)   // > 1 = zoom in
+    {
+        if (d.isSmooth) return std::exp ((double) d.deltaY * 2.0);
+        return d.deltaY > 0.0f ? 1.3 : (d.deltaY < 0.0f ? 1.0 / 1.3 : 1.0);
+    }
+
+    // Sideways move, as a fraction of what is on screen (Shift + wheel or trackpad swipe).
+    double wheelPanAmount (const juce::MouseWheelDetails& d)
+    {
+        const float v = std::abs (d.deltaX) > std::abs (d.deltaY) ? d.deltaX : d.deltaY;
+        if (d.isSmooth) return (double) v * 0.5;
+        return v > 0.0f ? 0.15 : (v < 0.0f ? -0.15 : 0.0);
+    }
+
     /** "COMPÁS 12 · 3": where Ableton is now. */
     void drawBarCounter (juce::Graphics& g, VoxSyncProcessor& proc, juce::Rectangle<float> r)
     {
@@ -173,14 +189,14 @@ double VoxScreen::fracAt (float x) const
 void VoxScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
     if (proc.getCaptureLength() <= 0 || proc.isGuideRole()) return;
-    if (std::abs (w.deltaX) > std::abs (w.deltaY))
+    if (std::abs (w.deltaX) > std::abs (w.deltaY) || e.mods.isShiftDown())
     {
-        viewStart -= w.deltaX * viewLen * 0.8;   // sideways swipe: move
+        viewStart -= wheelPanAmount (w) * viewLen;   // sideways: trackpad swipe or Shift + wheel
         clampView();
         repaint();
         return;
     }
-    zoomAround (fracAt (e.position.x), std::exp (w.deltaY * 2.5));
+    zoomAround (fracAt (e.position.x), wheelZoomFactor (w));   // plain wheel or Cmd + wheel
 }
 
 void VoxScreen::mouseMagnify (const juce::MouseEvent& e, float scale)
