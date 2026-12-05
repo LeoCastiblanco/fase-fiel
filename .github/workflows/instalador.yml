@@ -28,8 +28,8 @@ jobs:
           - { name: level,             ref: claude/project-thread-ewiyfz, zref: claude/project-thread-a7q53v, dir: level,     target: PimpMyLevel }
           - { name: drum-level,        ref: claude/project-thread-dfqoxd, zref: claude/project-thread-a7q53v, dir: drumlevel, target: LACHDrumLevel }
           - { name: even,              ref: claude/project-thread-9v8si7, zref: claude/project-thread-9v8si7, dir: even,      target: LACHEven }
-          - { name: chords,            ref: claude/project-thread-6siefp, zref: claude/project-thread-6siefp, dir: chords,    target: LACHChords }
-          - { name: melou,             ref: claude/project-thread-6siefp, zref: claude/project-thread-6siefp, dir: melou,     target: LACHMelou }
+          - { name: chords,            ref: claude/project-thread-nj1310, zref: claude/project-thread-nj1310, dir: chords,    target: LACHChords }
+          - { name: melou,             ref: claude/project-thread-nj1310, zref: claude/project-thread-nj1310, dir: melou,     target: LACHMelou }
           - { name: analisis,          ref: claude/project-thread-bgycw1, zref: claude/project-thread-bgycw1, dir: analisis,  target: PIAnalisis }
     name: ${{ matrix.name }}
     runs-on: macos-15-intel

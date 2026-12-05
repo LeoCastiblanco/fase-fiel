@@ -3,7 +3,7 @@
 VST3="/Library/Audio/Plug-Ins/VST3"
 OLD="/Library/Audio/Plug-Ins/LACH versiones anteriores/$(date +%Y-%m-%d_%H-%M-%S)"
 for n in "LACH Sound Replacement" "LACH Background" "LACH Drums" "LACH Level" "LACH Chords" \
-         "LACH Melou" "LACH P.I Analisis" "LACH Drum Level" "LACH Even" "LACH VoxSync" \
+         "LACH Melou" "LACH Mellow" "LACH P.I Analisis" "LACH Drum Level" "LACH Even" "LACH VoxSync" \
          "Pimp My Sound" "Pimp My Background" "Pimp My Drums" "Pimp My Level" "Fase Fiel"; do
   if [ -e "$VST3/$n.vst3" ]; then
     mkdir -p "$OLD"
