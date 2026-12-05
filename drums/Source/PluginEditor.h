@@ -57,6 +57,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void zoomAt (float x, double factor);
     void mouseMagnify (const juce::MouseEvent&, float) override;
 
     static constexpr float headerH = 44.0f, rowH = 50.0f, gap = 18.0f;

@@ -3,6 +3,22 @@
 
 namespace
 {
+    // Mouse wheel: each click of the wheel is one fixed zoom step (macOS sends tiny numbers for a
+    // normal mouse, so using them directly made the zoom crawl). Trackpad / smooth wheels: continuous.
+    double wheelZoomFactor (const juce::MouseWheelDetails& d)   // > 1 = zoom in
+    {
+        if (d.isSmooth) return std::exp ((double) d.deltaY * 2.0);
+        return d.deltaY > 0.0f ? 1.3 : (d.deltaY < 0.0f ? 1.0 / 1.3 : 1.0);
+    }
+
+    // Sideways move, as a fraction of what is on screen (Shift + wheel or trackpad swipe).
+    double wheelPanAmount (const juce::MouseWheelDetails& d)
+    {
+        const float v = std::abs (d.deltaX) > std::abs (d.deltaY) ? d.deltaX : d.deltaY;
+        if (d.isSmooth) return (double) v * 0.5;
+        return v > 0.0f ? 0.15 : (v < 0.0f ? -0.15 : 0.0);
+    }
+
     const juce::String fromUtf8 (const char* s) { return juce::String::fromUTF8 (s); }
 
     juce::Colour phaseColour (float v)
@@ -134,7 +150,8 @@ TrackList::TrackList (DrumsProcessor& p) : owner (p), group (DrumGroup::get())
     rename.onFocusLost = rename.onReturnKey;
     setTooltip (fromUtf8 ("Arrastra una flechita para mover ese golpe a mano (todas las pistas lo siguen; Cmd = sin pegar a la grilla). Doble clic en la flechita: vuelve a automático.\n"
                           "Clic en GUÍA/SIGUE para cambiar el modo de esa pista. Doble clic en el nombre para renombrarla.\n"
-                          "Arrastra la onda para moverte, doble clic para volver a seguir la canción. Cmd + rueda: zoom."));
+                          "Rueda del mouse sobre la onda (o Cmd + rueda): zoom donde está el cursor. Shift + rueda: moverte a los lados. Rueda sobre los nombres (o Alt + rueda): subir/bajar las pistas.\n"
+                          "Arrastra la onda para moverte. Doble clic en un espacio vacío de la onda: zoom; otro doble clic: vuelve a ver 2 compases siguiendo la canción. Al darle PLAY vuelve a seguir la canción."));
 }
 
 juce::Rectangle<float> TrackList::leftScreen() const
@@ -202,7 +219,9 @@ void TrackList::update()
     auto members = group.getMembers();
     auto* ref = group.referenceTrack();
     playPos = ref != nullptr ? ref->getPlayPosition() : owner.getPlayPosition();
+    const bool wasPlaying = playingNow;
     playingNow = ref != nullptr ? ref->isPlaying() : owner.isPlaying();
+    if (playingNow && ! wasPlaying) follow = true;   // PLAY: the view follows the song again
 
     const double len = viewLength();
     if (follow)
@@ -783,7 +802,12 @@ void TrackList::mouseDoubleClick (const juce::MouseEvent& e)
         startRename (i);
         return;
     }
-    follow = true;
+    if (! follow || std::abs (barsShown - 2.0) > 1.0e-6)
+    {
+        barsShown = 2.0;   // back to the normal view, following the song
+        follow = true;
+    }
+    else zoomAt (e.position.x, 4.0);
     update();
 }
 
@@ -801,27 +825,45 @@ void TrackList::startRename (int i)
     rename.selectAll();
 }
 
+void TrackList::zoomAt (float x, double factor)
+{
+    const double newBars = juce::jlimit (0.5, 16.0, barsShown / factor);
+    if (juce::approximatelyEqual (newBars, barsShown)) return;
+    if (follow && playingNow) { barsShown = newBars; return; }   // playing: the play line stays put
+    const double oldLen = viewLength();
+    const double anchor = sampleAtX (x);
+    barsShown = newBars;
+    viewStart = anchor - (anchor - viewStart) * viewLength() / oldLen;
+    follow = false;
+}
+
 void TrackList::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (e.mods.isCommandDown() || e.mods.isCtrlDown())
+    const auto ls = leftScreen();
+    const bool overWaves = ls.contains (e.position) && e.position.x >= ls.getX() + 118.0f;
+    const bool sideways = std::abs (w.deltaX) > std::abs (w.deltaY) || e.mods.isShiftDown();
+    if (sideways && (overWaves || e.mods.isShiftDown()))
     {
-        barsShown = juce::jlimit (0.5, 16.0, barsShown * (w.deltaY > 0 ? 0.8 : 1.25));
-    }
-    else if (std::abs (w.deltaX) > std::abs (w.deltaY) && leftScreen().contains (e.position))
-    {
+        // Shift + wheel or trackpad swipe: move sideways
         follow = false;
-        viewStart -= (double) w.deltaX * viewLength() * 0.5;
+        viewStart -= wheelPanAmount (w) * viewLength();
+    }
+    else if (e.mods.isCommandDown() || e.mods.isCtrlDown() || (overWaves && ! e.mods.isAltDown() && ! sideways))
+    {
+        // wheel over the waves (or Cmd + wheel anywhere): zoom where the mouse is
+        zoomAt (overWaves ? e.position.x : ls.getX() + 118.0f + (ls.getWidth() - 128.0f) * 0.5f, wheelZoomFactor (w));
     }
     else
     {
-        scroll -= w.deltaY * rowH * 3.0f;
+        // wheel over the names / meters, or Alt + wheel: scroll the tracks up and down
+        scroll -= (w.isSmooth ? w.deltaY * rowH * 3.0f : (w.deltaY > 0.0f ? rowH : -rowH));
     }
     update();
 }
 
-void TrackList::mouseMagnify (const juce::MouseEvent&, float scale)
+void TrackList::mouseMagnify (const juce::MouseEvent& e, float scale)
 {
-    barsShown = juce::jlimit (0.5, 16.0, barsShown / juce::jmax (0.2f, scale));
+    zoomAt (e.position.x, juce::jmax (0.2f, scale));
     update();
 }
 
