@@ -1,6 +1,7 @@
 #include "LevelEngine.h"
 #include <algorithm>
 #include <cmath>
+#include <deque>
 
 namespace LevelEngine
 {
@@ -130,6 +131,37 @@ std::vector<float> syllableEnvelope (const Analysis& a, int speed)
         }
         peakEnv[(size_t) f] = best > -199.0f ? best : any;
     }
+    // The fading end of a note (or its echo) belongs to that note: if singing 15 dB louder is
+    // within 150 ms, follow it instead of pumping the tail up.
+    {
+        std::vector<float> near ((size_t) n, -200.0f);
+        std::deque<int> q; // sliding max of voiced loudness over +-30 frames
+        constexpr int span = 30;
+        auto vl = [&] (int j) { return a.kind[(size_t) j] == voiced ? loud[(size_t) j] : -200.0f; };
+        for (int f = 0, j = 0; f < n; ++f)
+        {
+            for (; j < n && j <= f + span; ++j)
+            {
+                while (! q.empty() && vl (q.back()) <= vl (j)) q.pop_back();
+                q.push_back (j);
+            }
+            while (! q.empty() && q.front() < f - span) q.pop_front();
+            near[(size_t) f] = q.empty() ? -200.0f : vl (q.front());
+        }
+        // Only short stretches count as a tail; a soft syllable that lasts is sung on purpose.
+        for (int f = 0; f < n;)
+        {
+            auto isTail = [&] (int j) { return a.kind[(size_t) j] != silence && loud[(size_t) j] < near[(size_t) j] - 15.0f; };
+            if (! isTail (f)) { ++f; continue; }
+            int e = f;
+            while (e < n && isTail (e)) ++e;
+            // ...and it must end the sound: next to a pause or a noise, not between two sung bits.
+            const bool endsSound = (f == 0 || a.kind[(size_t) f - 1] != voiced) || (e == n || a.kind[(size_t) e] != voiced);
+            if (e - f <= 24 && endsSound)
+                for (int j = f; j < e; ++j) peakEnv[(size_t) j] = juce::jmax (peakEnv[(size_t) j], near[(size_t) j]);
+            f = e;
+        }
+    }
     for (int f = 0; f < n; ++f)
     {
         if (a.kind[(size_t) f] == silence) continue;
@@ -239,15 +271,20 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
             double e0 = 0;
             for (int i = 0; i < win; ++i) e0 += (double) p[i] * p[i];
             if (e0 < 1.0e-12) continue;
+            // A real pitch: the correlation first falls away (between the waves) and then comes
+            // back up at the period. Dark, low noise like a breath stays correlated at short lags
+            // and fades slowly, without that dip, so it must not count as singing.
             double eL = 0;
-            for (int i = 0; i < win; ++i) eL += (double) p[i + minLag] * p[i + minLag];
-            float best = 0.0f;
-            for (int lag = minLag; lag <= maxLag; ++lag)
+            for (int i = 0; i < win; ++i) eL += (double) p[i + 1] * p[i + 1];
+            float best = 0.0f, lowest = 1.0f;
+            for (int lag = 1; lag <= maxLag; ++lag)
             {
                 double c = 0;
                 for (int i = 0; i < win; ++i) c += (double) p[i] * p[i + lag];
-                if (c > 0 && eL > 1.0e-12)
-                    best = juce::jmax (best, (float) (c / std::sqrt (e0 * eL)));
+                const float r = eL > 1.0e-12 ? (float) (c / std::sqrt (e0 * eL)) : 0.0f;
+                lowest = juce::jmin (lowest, r);
+                if (lag >= minLag && lowest < 0.2f)
+                    best = juce::jmax (best, r);
                 // slide the energy of the lagged window by one
                 eL += (double) p[win + lag] * p[win + lag] - (double) p[lag] * p[lag];
             }
@@ -309,6 +346,20 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
         f = e;
     }
 
+    // A short, quiet bit of "pitch" on its own (the edge of a breath, a hum, a lip noise) is
+    // not a sung syllable: it must not be leveled up like one.
+    for (int f = 0; f < n;)
+    {
+        if (a.kind[(size_t) f] != voiced) { ++f; continue; }
+        int e = f;
+        double sum = 0;
+        while (e < n && a.kind[(size_t) e] == voiced) sum += std::pow (10.0, loud[(size_t) e++] / 10.0);
+        if (((e - f <= 8 && toDb (sum / (e - f)) < a.referenceDb - 12.0f)
+            || (e - f <= 16 && toDb (sum / (e - f)) < a.referenceDb - 16.0f)))
+            for (int j = f; j < e; ++j) a.kind[(size_t) j] = unvoiced;
+        f = e;
+    }
+
     a.loud = loud;
     a.bright.assign ((size_t) n, 0);
     for (int f = 0; f < n; ++f)
@@ -354,12 +405,20 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
             for (int j = e; j < n && a.kind[(size_t) j] == silence && after < 20; ++j) ++after;
             const bool gapBefore = before >= 8 || f == 0;
             const bool gapAfter = after >= 8 || e == n;
+            // Glued to singing on both sides (a consonant inside a word: "j", "f", "h")?
+            const bool insideWord = f > 0 && e < n && a.kind[(size_t) f - 1] == voiced && a.kind[(size_t) e] == voiced;
 
-            // Breaths: long-ish, quieter than the singing, not hissy like an "s", and either next
-            // to a pause or long enough that it can't be a consonant inside a word (a breath taken
-            // right between two phrases has no pause around it).
-            seg.breath = dur >= 0.10 && hf < 0.6f && meanL < a.referenceDb - 5.0f
-                         && (gapBefore || (gapAfter && dur >= 0.15 && hf < 0.5f) || dur >= 0.22);
+            // Breaths: air, not hiss like an "s", clearly quieter than the singing. Real takes
+            // rarely have a clean pause around a breath, so a pause is not needed: a quiet one
+            // is a breath on its own; a louder one needs a pause or enough length; a short one
+            // stuck inside a word is a consonant.
+            const bool airy = hf < 0.6f;
+            const bool veryQuiet = meanL < a.referenceDb - 14.0f;
+            const bool quiet = meanL < a.referenceDb - 6.0f;
+            seg.breath = airy && quiet && dur >= 0.08
+                         && ((veryQuiet && ! (insideWord && dur < 0.12))
+                             || gapBefore || gapAfter
+                             || (dur >= 0.15 && ! insideWord) || dur >= 0.25);
             a.segments.push_back (seg);
             f = e;
         }
@@ -398,6 +457,20 @@ std::vector<float> computeCurve (const Analysis& a, const Settings& s)
     const double breathBase = s.breathDb <= -60.0f ? -80.0 : (double) s.breathDb;
     const float amount = juce::jlimit (0.0f, 1.0f, s.amount);
     const auto env = syllableEnvelope (a, s.speed);
+    const auto& loudV = a.loud.size() == (size_t) n ? a.loud : a.envelope;
+    auto loudOf = [&loudV] (int f) { return loudV[(size_t) f]; };
+    constexpr float quietGateDb = 28.0f;
+    // A consonant rides with its syllable only if singing is right next to it (80 ms).
+    std::vector<std::uint8_t> attached ((size_t) n, 0);
+    {
+        int lastV = -100000;
+        std::vector<int> prevV ((size_t) n), nextV ((size_t) n);
+        for (int f = 0; f < n; ++f) { if (a.kind[(size_t) f] == voiced) lastV = f; prevV[(size_t) f] = lastV; }
+        lastV = 100000000;
+        for (int f = n - 1; f >= 0; --f) { if (a.kind[(size_t) f] == voiced) lastV = f; nextV[(size_t) f] = lastV; }
+        for (int f = 0; f < n; ++f)
+            attached[(size_t) f] = (f - prevV[(size_t) f] <= 16 || nextV[(size_t) f] - f <= 16) ? 1 : 0;
+    }
     const bool hasBright = a.bright.size() == (size_t) n;
     const bool moveEss = std::abs (s.essDb) > 0.05f && hasBright;
     std::vector<std::uint8_t> ess ((size_t) n, 0);
@@ -417,6 +490,14 @@ std::vector<float> computeCurve (const Analysis& a, const Settings& s)
             w[(size_t) f] = 0.02;     // ...but the curve may glide through short ones
             continue;
         }
+        // Never pump up what is far below the singing (room, reverb tails, mouth noise),
+        // nor a noisy sound that is not stuck to a sung syllable: leave it as recorded.
+        if (loudOf (f) < a.referenceDb - quietGateDb || (k == unvoiced && ! attached[(size_t) f]))
+        {
+            t[(size_t) f] = 0.0;
+            w[(size_t) f] = 1.0;
+            continue;
+        }
         const float wanted = amount * (a.referenceDb - env[(size_t) f]);
         t[(size_t) f] = (double) (juce::jlimit (-s.maxCutDb, s.maxBoostDb, wanted) + s.levelDb);
         w[(size_t) f] = k == voiced ? 1.0 : 0.3; // consonants mostly follow their syllable
@@ -425,6 +506,25 @@ std::vector<float> computeCurve (const Analysis& a, const Settings& s)
             ess[(size_t) f] = 1;
             t[(size_t) f] += (double) s.essDb;  // ESES: the "s" goes down (or up) on top of its word
             w[(size_t) f] = 1.0;
+        }
+    }
+
+    // A consonant never goes up more than the singing right next to it.
+    {
+        std::vector<double> vt ((size_t) n, -1.0e9);
+        for (int f = 0; f < n; ++f)
+            if (a.kind[(size_t) f] == voiced && segOf[(size_t) f] < 0 && w[(size_t) f] >= 1.0) vt[(size_t) f] = t[(size_t) f];
+        for (int f = 0; f < n; ++f)
+        {
+            if (a.kind[(size_t) f] != unvoiced || segOf[(size_t) f] >= 0 || w[(size_t) f] >= 1.0 && t[(size_t) f] == 0.0 && ! ess[(size_t) f]) continue;
+            // the syllable it belongs to = the loudest singing within 80 ms
+            double m = -1.0e9;
+            float loudest = -1.0e9f;
+            for (int j = juce::jmax (0, f - 16); j <= juce::jmin (n - 1, f + 16); ++j)
+                if (vt[(size_t) j] > -1.0e8 && loudOf (j) > loudest) { loudest = loudOf (j); m = vt[(size_t) j]; }
+            // only an over-boost is pulled back (a few dB of slack keeps the curve smooth)
+            if (m > -1.0e8)
+                t[(size_t) f] = juce::jmin (t[(size_t) f], juce::jmax (m, 0.0) + 3.0 + (ess[(size_t) f] ? (double) s.essDb : 0.0));
         }
     }
 
