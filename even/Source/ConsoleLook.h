@@ -3,7 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 /** The look of LACH Even: a classic British channel strip of the 70s. Vivid green hammertone
-    enamel, white engraved lettering, brass and black knobs with a grey skirt, ivory
+    enamel, white engraved lettering, wooden (walnut) knobs with a metal skirt with a grey skirt, ivory
     push buttons and an amber-phosphor CRT screen. ("amber" = the screen colour.) */
 namespace Console
 {
@@ -33,6 +33,8 @@ namespace Console
     void drawScrews (juce::Graphics&, juce::Rectangle<float>);
     /** Hammertone enamel speckle (made once, then reused). */
     const juce::Image& enamel (int w, int h);
+    /** Walnut grain for the wooden knob caps (made once). */
+    const juce::Image& woodTexture();
     /** CRT glass over a screen: scanlines, a soft glow and darker corners. */
     void drawCrtGlass (juce::Graphics&, juce::Rectangle<float>);
 }

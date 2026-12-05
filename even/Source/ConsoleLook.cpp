@@ -40,6 +40,33 @@ void drawScrews (juce::Graphics& g, juce::Rectangle<float> r)
     }
 }
 
+const juce::Image& woodTexture()
+{
+    static juce::Image img;
+    if (img.isNull())
+    {
+        constexpr int n = 256;
+        img = juce::Image (juce::Image::RGB, n, n, false);
+        juce::Random rng (1957);
+        std::vector<float> noise (n * n);
+        for (auto& v : noise) v = rng.nextFloat();
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x)
+            {
+                // straight-ish grain with slow waves and a few darker streaks
+                const float wave = 6.0f * std::sin ((float) y * 0.018f) + 1.5f * std::sin ((float) y * 0.05f + (float) x * 0.01f);
+                const float t = ((float) x + wave) * 0.11f;
+                float ring = 0.5f + 0.5f * std::sin (t + 0.6f * std::sin (t * 0.37f));
+                ring = std::pow (ring, 3.0f);
+                const float fine = noise[(size_t) (y * n + x)] * 0.25f + noise[(size_t) (y * n + (x + 1) % n)] * 0.25f;
+                const float v = juce::jlimit (0.0f, 1.0f, 0.55f + 0.30f * (1.0f - ring) + 0.15f * fine - 0.1f);
+                const juce::Colour dark (0xff4a2812), light (0xffb97a3c);
+                img.setPixelAt (x, y, dark.interpolatedWith (light, v));
+            }
+    }
+    return img;
+}
+
 const juce::Image& enamel (int w, int h)
 {
     static juce::Image img;
@@ -169,19 +196,31 @@ void ConsoleLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int 
         sh.addEllipse (c.x - kb, c.y - kb, kb * 2.0f, kb * 2.0f);
         juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 6, { 2, 4 }).drawForPath (g, sh);
     }
-    // side of the cap (darker ring) then its domed top, lit from the upper left
-    g.setColour (accent.darker (0.65f));
+    // Wooden cap (walnut): the grain turns with the knob, then varnish shading and shine.
+    juce::ignoreUnused (accent);
+    g.setColour (juce::Colour (0xff2a170b));
     g.fillEllipse (c.x - kb, c.y - kb, kb * 2.0f, kb * 2.0f);
-    const float kt = kb * 0.86f;
-    g.setGradientFill (juce::ColourGradient (accent.brighter (0.55f), c.x - kt * 0.45f, c.y - kt * 0.55f, accent.darker (0.35f), c.x + kt * 0.8f, c.y + kt * 0.9f, true));
-    g.fillEllipse (c.x - kt, c.y - kt - 1.5f, kt * 2.0f, kt * 2.0f);
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.55f), c.x - kt * 0.35f, c.y - kt * 0.6f, juce::Colours::transparentWhite, c.x - kt * 0.35f + kt * 0.55f, c.y - kt * 0.6f, true));
-    g.fillEllipse (c.x - kt * 0.85f, c.y - kt * 1.0f, kt * 1.1f, kt * 0.8f);
-    g.setColour (juce::Colours::black.withAlpha (0.25f));
+    const float kt = kb * 0.88f;
+    {
+        juce::Graphics::ScopedSaveState ss (g);
+        juce::Path cap;
+        cap.addEllipse (c.x - kt, c.y - kt - 1.5f, kt * 2.0f, kt * 2.0f);
+        g.reduceClipRegion (cap);
+        const auto& wood = Console::woodTexture();
+        const float sc = (kt * 2.6f) / (float) wood.getWidth();
+        g.drawImageTransformed (wood, juce::AffineTransform::translation (-wood.getWidth() * 0.5f, -wood.getHeight() * 0.5f)
+                                          .scaled (sc).rotated (angle).translated (c.x, c.y - 1.5f));
+        g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, c.x - kt * 0.3f, c.y - kt * 0.4f,
+                                                 juce::Colours::black.withAlpha (0.55f), c.x + kt, c.y + kt, true));
+        g.fillEllipse (c.x - kt, c.y - kt - 1.5f, kt * 2.0f, kt * 2.0f);
+    }
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.45f), c.x - kt * 0.35f, c.y - kt * 0.6f, juce::Colours::transparentWhite, c.x - kt * 0.35f + kt * 0.5f, c.y - kt * 0.6f, true));
+    g.fillEllipse (c.x - kt * 0.85f, c.y - kt * 1.0f, kt * 1.1f, kt * 0.75f);
+    g.setColour (juce::Colours::black.withAlpha (0.4f));
     g.drawEllipse (c.x - kt, c.y - kt - 1.5f, kt * 2.0f, kt * 2.0f, 1.0f);
     juce::Path pointer;
     pointer.addRoundedRectangle (-1.4f, -kr + 1.0f, 2.8f, kr * 0.62f, 1.2f);
-    g.setColour (juce::Colours::white);
+    g.setColour (juce::Colour (0xfff3e6c8));
     g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (c.x, c.y));
 }
 
