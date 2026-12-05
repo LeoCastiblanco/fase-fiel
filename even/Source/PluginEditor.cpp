@@ -170,8 +170,8 @@ void LevelScreen::update()
 void LevelScreen::paint (juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
-    g.setColour (screen);
-    g.fillRoundedRectangle (b, 8.0f);
+    g.setGradientFill (juce::ColourGradient (screen.brighter (0.25f), b.getCentreX(), b.getCentreY(), screen, b.getX(), b.getY(), true));
+    g.fillRoundedRectangle (b, 12.0f);
     g.setColour (juce::Colours::black);
     g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
 
@@ -377,6 +377,17 @@ void LevelScreen::paint (juce::Graphics& g)
                     juce::Justification::centred, false);
 }
 
+void LevelScreen::paintOverChildren (juce::Graphics& g)
+{
+    // The screen is an old amber CRT behind glass, set in a black bezel.
+    const auto b = getLocalBounds().toFloat();
+    drawCrtGlass (g, b);
+    g.setColour (juce::Colour (0xff0a0b0a));
+    g.drawRoundedRectangle (b.reduced (1.5f), 12.0f, 3.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.12f));
+    g.drawRoundedRectangle (b.reduced (0.5f), 13.0f, 1.0f);
+}
+
 void LevelScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d)
 {
     if (totalFrames() == 0) return;
@@ -556,7 +567,7 @@ void DragTile::paint (juce::Graphics& g)
     g.setColour (c);
     g.strokePath (arrow, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     g.setFont (wide (11.0f, 0.18f));
-    g.drawText (ready ? "ARRASTRA EL AUDIO" : "AUDIO NIVELADO", r.removeFromTop (r.getHeight() * 0.55f), juce::Justification::bottomLeft, false);
+    g.drawText (ready ? "ARRASTRA" : "NIVELADO", r.removeFromTop (r.getHeight() * 0.55f), juce::Justification::bottomLeft, false);
     g.setFont (font (10.5f));
     g.setColour (c.withAlpha (0.75f));
     g.drawText (ready ? "a tu proyecto (WAV)" : juce::String::fromUTF8 ("aparece después de nivelar"), r, juce::Justification::topLeft, false);
@@ -787,12 +798,8 @@ void LevelPanel::paint (juce::Graphics& g)
     const auto b = getLocalBounds().toFloat();
     g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bgBottom, 0, b.getBottom(), false));
     g.fillAll();
-    // Fine brushed texture.
-    for (int y = 0; y < getHeight(); y += 3)
-    {
-        g.setColour (juce::Colours::white.withAlpha ((y / 3) % 2 == 0 ? 0.012f : 0.0f));
-        g.drawHorizontalLine (y, 0.0f, b.getRight());
-    }
+    // Hammertone enamel.
+    g.drawImageAt (enamel (getWidth(), getHeight()), 0, 0);
     drawScrews (g, b);
 
     // Header: the LACH logo on the left with the plugin's name; the output meter sits on the right.

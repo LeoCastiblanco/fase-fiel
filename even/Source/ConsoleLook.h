@@ -2,19 +2,21 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-/** The look of LACH Even: a dark graphite mixing console with mint-green light ("amber" = the accent colour).
-    (Kept apart from the purple rack, the blue HUD and the sunburst wood of the other plugins.) */
+/** The look of LACH Even: a 1960s British studio desk. Grey-green enamel with a hammertone
+    finish, cream engraved lettering, black bakelite knobs with a silver skirt, ivory push
+    buttons and an amber-phosphor CRT screen. ("amber" = the accent colour.) */
 namespace Console
 {
-    const juce::Colour bgTop    { 0xff24221f };
-    const juce::Colour bgBottom { 0xff121110 };
-    const juce::Colour panel    { 0xff1b1a18 };
-    const juce::Colour screen   { 0xff0d0c0b };
-    const juce::Colour edge     { 0xff3a3631 };
-    const juce::Colour amber    { 0xff3fe0b5 };
-    const juce::Colour amberDim { 0xff1d7a62 };
-    const juce::Colour cream    { 0xfff3e6cf };
-    const juce::Colour textDim  { 0xff9a8f80 };
+    const juce::Colour bgTop    { 0xff6c7a70 };
+    const juce::Colour bgBottom { 0xff4f5b53 };
+    const juce::Colour panel    { 0xff3c463f };
+    const juce::Colour screen   { 0xff120f09 };
+    const juce::Colour edge     { 0xff27302a };
+    const juce::Colour amber    { 0xffffb648 };
+    const juce::Colour amberDim { 0xff8a5a1c };
+    const juce::Colour cream    { 0xfff1e8d0 };
+    const juce::Colour textDim  { 0xffc4bea6 };
+    const juce::Colour ivory    { 0xffe6dcc2 };
     const juce::Colour air      { 0xff6cc6e8 };   // breaths
     const juce::Colour rec      { 0xffff5a4a };
     const juce::Colour original { 0xff6b645b };
@@ -25,6 +27,10 @@ namespace Console
 
     void drawPanel (juce::Graphics&, juce::Rectangle<float>, const juce::String& title);
     void drawScrews (juce::Graphics&, juce::Rectangle<float>);
+    /** Hammertone enamel speckle (made once, then reused). */
+    const juce::Image& enamel (int w, int h);
+    /** CRT glass over a screen: scanlines, a soft glow and darker corners. */
+    void drawCrtGlass (juce::Graphics&, juce::Rectangle<float>);
 }
 
 class ConsoleLook : public juce::LookAndFeel_V4

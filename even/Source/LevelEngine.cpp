@@ -147,10 +147,11 @@ std::vector<float> syllableEnvelope (const Analysis& a, int speed)
                 if (a.kind[(size_t) j] != silence) pk = juce::jmax (pk, loud[(size_t) j]);
             // A soft note played while a loud one still rings: what it adds is its own level.
             const int pre = f - preRoll - 1;
-            if (pre >= 0 && a.kind[(size_t) pre] != silence)
+            // (Only when the sound really grew: a beating chord is not a new, softer note.)
+            if (pre >= 0 && a.kind[(size_t) pre] != silence && pk - loud[(size_t) pre] >= 1.0f)
             {
                 const double pkE = std::pow (10.0, pk / 10.0), preE = std::pow (10.0, loud[(size_t) pre] / 10.0);
-                pk = (float) (10.0 * std::log10 (juce::jmax (pkE - preE, pkE * 0.1)));
+                pk = (float) (10.0 * std::log10 (juce::jmax (pkE - preE, pkE * 0.2)));
             }
             cur = pk;
             // the volume for this note is in place a moment before its attack
@@ -285,7 +286,7 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
             {
                 cur[(size_t) b] = std::log1p (buf[(size_t) b] / magRef);
                 // compare with 10 ms earlier, against the strongest neighbouring bin (vibrato is not a new note)
-                const int lo = juce::jmax (1, b - 1), hi = juce::jmin (bins - 1, b + 1);
+                const int lo = juce::jmax (1, b - 2), hi = juce::jmin (bins - 1, b + 2);
                 float ref2 = 0.0f;
                 for (int k = lo; k <= hi; ++k) ref2 = juce::jmax (ref2, prev2[(size_t) k]);
                 const float d = cur[(size_t) b] - ref2;

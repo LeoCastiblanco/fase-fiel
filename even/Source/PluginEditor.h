@@ -27,6 +27,7 @@ public:
     explicit LevelScreen (LevelProcessor&);
     void update();
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseMagnify (const juce::MouseEvent&, float) override;
     void mouseDown (const juce::MouseEvent&) override;
