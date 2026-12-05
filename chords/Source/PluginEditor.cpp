@@ -592,7 +592,7 @@ void ChordsPage::paint (juce::Graphics& g)
     drawPanel (g, { 24, 8, 222, 100 }, "TONALIDAD");
     drawPanel (g, { 258, 8, 360, 100 }, "ESTILO");
     drawPanel (g, { 630, 8, 346, 100 }, u8 ("PROGRESIÓN"));
-    drawPanel (g, { 24, 384, 676, 94 }, "ARPEGIADOR");
+    drawPanel (g, { 24, 384, 676, 94 }, "ARPEGGIATOR");
     drawPanel (g, { 712, 384, 264, 94 }, "RITMO");
     drawPanel (g, { 24, 488, 262, 222 }, "COLOR");
     drawPanel (g, { 298, 488, 330, 222 }, "FORMA");
@@ -668,24 +668,24 @@ void ChordsPage::resized()
 SoundPage::SoundPage (ChordsProcessor& p)
     : proc (p), s (p.apvts),
       engine (s, "engine", "", u8 ("Analógico: ondas y filtro. FM: campanas y pianos digitales. Piano eléctrico: tipo Rhodes/Wurli.")),
-      wave1 (s, "wave1", "Onda 1"), wave2 (s, "wave2", "Onda 2"), osc2Oct (s, "osc2Oct", "Octava 2"), fmRatio (s, "fmRatio", "Ratio"),
-      detune (s, "detune", "Desafinar"), oscMix (s, "oscMix", "Mezcla"), sub (s, "sub", "Sub"), noise (s, "noise", "Ruido"),
-      fmIndex (s, "fmIndex", u8 ("Índice"), u8 ("Cuánto brillo/metal tiene el sonido FM.")), fmDecay (s, "fmDecay", u8 ("Caída")),
+      wave1 (s, "wave1", "Wave 1"), wave2 (s, "wave2", "Wave 2"), osc2Oct (s, "osc2Oct", "Octave 2"), fmRatio (s, "fmRatio", "Ratio"),
+      detune (s, "detune", "Detune"), oscMix (s, "oscMix", "Osc Mix"), sub (s, "sub", "Sub"), noise (s, "noise", "Noise"),
+      fmIndex (s, "fmIndex", "Index", u8 ("Cuánto brillo/metal tiene el sonido FM.")), fmDecay (s, "fmDecay", "Decay"),
       fmFeedback (s, "fmFeedback", "Feedback"),
       epHard (s, "epHard", "Dureza", u8 ("Qué tan fuerte golpea el martillo: más dureza = más ataque y brillo.")),
       epBell (s, "epBell", "Campana", u8 ("El 'ding' metálico del ataque del piano eléctrico.")),
-      cutoff (s, "cutoff", "Filtro"), reso (s, "reso", "Reson."), filterEnv (s, "filterEnv", "Env."),
-      filA (s, "filA", "Ataque"), filD (s, "filD", u8 ("Caída")), filS (s, "filS", "Sost."), filR (s, "filR", "Final"),
-      ampA (s, "ampA", "Ataque"), ampD (s, "ampD", u8 ("Caída")), ampS (s, "ampS", "Sost."), ampR (s, "ampR", "Final"),
-      lfoRate (s, "lfoRate", "LFO vel."), vibrato (s, "vibrato", "Vibrato"), lfoFilter (s, "lfoFilter", "LFO filtro"),
-      tremolo (s, "tremolo", u8 ("Trémolo")), analog (s, "analog", u8 ("Analógico"), u8 ("Imperfección: cada nota se desafina un poco distinto, como un sinte viejo.")),
-      velSens (s, "velSens", "Velocidad", u8 ("Cuánto cambia el sonido según la fuerza con que tocas.")), width (s, "width", "Ancho"),
-      chorusMix (s, "chorusMix", "Chorus"), chorusRate (s, "chorusRate", "Velocidad"), chorusDepth (s, "chorusDepth", "Profund."),
-      tapeDrive (s, "tapeDrive", "Cinta", u8 ("Saturación cálida de cinta.")), tapeWow (s, "tapeWow", "Wow", u8 ("El 'wow' de una cinta vieja: la afinación ondula suave.")),
-      tone (s, "tone", "Tono"), delayMix (s, "delayMix", "Delay"), delayFb (s, "delayFb", "Repetic."),
-      reverbMix (s, "reverbMix", "Reverb"), reverbSize (s, "reverbSize", u8 ("Tamaño")),
-      delayDiv (s, "delayDiv", "Tiempo"), bassType (s, "bassType", "Sonido del bajo"),
-      bassLevel (s, "bassLevel", "Nivel bajo"), volume (s, "volume", "Volumen")
+      cutoff (s, "cutoff", "Cutoff"), reso (s, "reso", "Reso"), filterEnv (s, "filterEnv", "Env Amt"),
+      filA (s, "filA", "Attack"), filD (s, "filD", "Decay"), filS (s, "filS", "Sustain"), filR (s, "filR", "Release"),
+      ampA (s, "ampA", "Attack"), ampD (s, "ampD", "Decay"), ampS (s, "ampS", "Sustain"), ampR (s, "ampR", "Release"),
+      lfoRate (s, "lfoRate", "LFO Rate"), vibrato (s, "vibrato", "Vibrato"), lfoFilter (s, "lfoFilter", "LFO Filter"),
+      tremolo (s, "tremolo", "Tremolo"), analog (s, "analog", "Analog", u8 ("Imperfección: cada nota se desafina un poco distinto, como un sinte viejo.")),
+      velSens (s, "velSens", "Velocity", u8 ("Cuánto cambia el sonido según la fuerza con que tocas.")), width (s, "width", "Width"),
+      chorusMix (s, "chorusMix", "Chorus"), chorusRate (s, "chorusRate", "Rate"), chorusDepth (s, "chorusDepth", "Depth"),
+      tapeDrive (s, "tapeDrive", "Drive", u8 ("Saturación cálida de cinta.")), tapeWow (s, "tapeWow", "Wow", u8 ("El 'wow' de una cinta vieja: la afinación ondula suave.")),
+      tone (s, "tone", "Tone"), delayMix (s, "delayMix", "Delay"), delayFb (s, "delayFb", "Feedback"),
+      reverbMix (s, "reverbMix", "Reverb"), reverbSize (s, "reverbSize", "Size"),
+      delayDiv (s, "delayDiv", "Time"), bassType (s, "bassType", "Sonido del bajo"),
+      bassLevel (s, "bassLevel", "Nivel bajo"), volume (s, "volume", "Volume")
 {
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &engine, &wave1, &wave2, &osc2Oct, &fmRatio, &detune, &oscMix, &sub, &noise, &fmIndex, &fmDecay, &fmFeedback, &epHard, &epBell,
@@ -714,17 +714,17 @@ void SoundPage::refresh()
 
 void SoundPage::paint (juce::Graphics& g)
 {
-    drawPanel (g, { 24, 8, 392, 250 }, "MOTOR");
-    drawPanel (g, { 428, 8, 330, 250 }, "FILTRO");
-    drawPanel (g, { 770, 8, 206, 250 }, "VOLUMEN");
-    drawPanel (g, { 24, 270, 560, 150 }, "MOVIMIENTO");
+    drawPanel (g, { 24, 8, 392, 250 }, "ENGINE");
+    drawPanel (g, { 428, 8, 330, 250 }, "FILTER");
+    drawPanel (g, { 770, 8, 206, 250 }, "AMP");
+    drawPanel (g, { 24, 270, 560, 150 }, "MODULATION");
     drawPanel (g, { 596, 270, 380, 150 }, "BAJO Y SALIDA");
-    drawPanel (g, { 24, 432, 952, 282 }, "EFECTOS");
+    drawPanel (g, { 24, 432, 952, 282 }, "EFFECTS");
 
     g.setFont (wide (9.5f, 0.25f, false));
     g.setColour (textDim);
     g.drawText ("CHORUS", juce::Rectangle<float> (40, 500, 240, 14), juce::Justification::centred, false);
-    g.drawText ("CINTA", juce::Rectangle<float> (290, 500, 240, 14), juce::Justification::centred, false);
+    g.drawText ("TAPE", juce::Rectangle<float> (290, 500, 240, 14), juce::Justification::centred, false);
     g.drawText ("DELAY", juce::Rectangle<float> (540, 500, 240, 14), juce::Justification::centred, false);
     g.drawText ("REVERB", juce::Rectangle<float> (790, 500, 170, 14), juce::Justification::centred, false);
     g.setColour (edge);
@@ -734,7 +734,7 @@ void SoundPage::paint (juce::Graphics& g)
     g.setColour (textDim);
     g.drawFittedText (u8 ("Ajusta las perillas y presiona GUARDAR (arriba) para crear tu propio sonido."),
                       juce::Rectangle<int> (612, 364, 146, 48), juce::Justification::topLeft, 3);
-    g.drawText (u8 ("ENVOLVENTE DEL FILTRO"), juce::Rectangle<float> (444, 148, 300, 14), juce::Justification::centredLeft, false);
+    g.drawText (u8 ("FILTER ENVELOPE"), juce::Rectangle<float> (444, 148, 300, 14), juce::Justification::centredLeft, false);
 }
 
 void SoundPage::resized()

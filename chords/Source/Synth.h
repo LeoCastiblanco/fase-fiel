@@ -74,6 +74,13 @@ namespace Sound
         int coefCounter = 0;
         juce::ADSR amp, fenv;
         juce::Random rnd;
+
+        /** Knob values glided over ~20 ms so moving them never clicks or "zips". */
+        struct Smoothed { float oscMix = 0, sub = 0, noise = 0, fmIndex = 0, tremolo = 0, logCutoff = 0, reso = 0; };
+        Smoothed sm;
+        float smCoef = 0.0f;
+        void snapSmoothed (const Params&) noexcept;
+        void stepSmoothed (const Params&) noexcept;
     };
 
     class BassVoice
@@ -143,5 +150,8 @@ namespace Sound
         double wowPh = 0, flutPh = 0;
         float toneL = 0, toneR = 0, fbLpL = 0, fbLpR = 0;
         juce::SmoothedValue<float> volume, delayTime;
+        // Glided effect knobs (no zipper noise) + delay that rings out when turned off.
+        juce::SmoothedValue<float> tapeDriveSm, tapeWowSm, toneSm, delayMixSm, delayFbSm, delayIn;
+        float delayHoldMix = 0.0f, delayHoldFb = 0.3f, delayTail = 0.0f;
     };
 }

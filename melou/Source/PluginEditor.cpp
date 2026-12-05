@@ -607,19 +607,19 @@ void StereoImager::paint (juce::Graphics& g)
 //==============================================================================
 MainPanel::MainPanel (MelouProcessor& p)
     : proc (p), s (p.apvts), imager (p), meter (p),
-      glide (s, "glide", "Glide"), volume (s, "volume", "Volumen"),
+      glide (s, "glide", "Glide"), volume (s, "volume", "Volume"),
       chordDisplay(),
-      arpRate (s, "arpRate", "Veloc."), arpOct (s, "arpOct", "Octavas"), arpGate (s, "arpGate", "Gate"), arpSwing (s, "arpSwing", "Swing"),
+      arpRate (s, "arpRate", "Rate"), arpOct (s, "arpOct", "Octaves"), arpGate (s, "arpGate", "Gate"), arpSwing (s, "arpSwing", "Swing"),
       dragMidi (p),
       subOct (s, "subOct"),
-      subLevel (s, "subLevel", "Nivel"), noise (s, "noise", "Ruido"), drift (s, "drift", "Deriva"),
+      subLevel (s, "subLevel", "Level"), noise (s, "noise", "Noise"), drift (s, "drift", "Drift"),
       fm (s, "fm", u8 ("FM 3→1"), u8 ("El oscilador 3 modula al 1 (FM): de brillo suave a campanas y metales.")),
-      lfoRate (s, "lfoRate", "LFO"), vibrato (s, "vibrato", "Vibrato"), width (s, "width", "Ancho"), velSens (s, "velSens", "Toque", u8 ("Cuánto cambian el volumen y el brillo según la fuerza con que tocas.")),
-      cutoff (s, "cutoff", "Corte"), reso (s, "reso", "Reson."), filterEnv (s, "filterEnv", "Envolv."), drive (s, "drive", "Drive"),
-      keyTrack (s, "keyTrack", "Teclado"), lfoFilter (s, "lfoFilter", u8 ("LFO→F")),
-      ampA (s, "ampA", "Ataque"), ampD (s, "ampD", u8 ("Caída")), ampS (s, "ampS", u8 ("Sostén")), ampR (s, "ampR", "Soltar"),
-      filA (s, "filA", "Ataque"), filD (s, "filD", u8 ("Caída")), filS (s, "filS", u8 ("Sostén")), filR (s, "filR", "Soltar"),
-      chorus (s, "chorus", "Chorus"), delay (s, "delay", "Delay"), reverb (s, "reverb", "Reverb"), tape (s, "tape", "Cinta"),
+      lfoRate (s, "lfoRate", "LFO"), vibrato (s, "vibrato", "Vibrato"), width (s, "width", "Width"), velSens (s, "velSens", "Velocity", u8 ("Cuánto cambian el volumen y el brillo según la fuerza con que tocas.")),
+      cutoff (s, "cutoff", "Cutoff"), reso (s, "reso", "Reso"), filterEnv (s, "filterEnv", "Env Amt"), drive (s, "drive", "Drive"),
+      keyTrack (s, "keyTrack", "Key Trk"), lfoFilter (s, "lfoFilter", u8 ("LFO→F")),
+      ampA (s, "ampA", "Attack"), ampD (s, "ampD", "Decay"), ampS (s, "ampS", "Sustain"), ampR (s, "ampR", "Release"),
+      filA (s, "filA", "Attack"), filD (s, "filD", "Decay"), filS (s, "filS", "Sustain"), filR (s, "filR", "Release"),
+      chorus (s, "chorus", "Chorus"), delay (s, "delay", "Delay"), reverb (s, "reverb", "Reverb"), tape (s, "tape", "Tape"),
       pitchWheel (p, true), modWheel (p, false), keyboard (p)
 {
     logo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
@@ -690,7 +690,7 @@ MainPanel::MainPanel (MelouProcessor& p)
     addAndMakeVisible (dragMidi);
 
     // --- OSCILADORES
-    const juce::String oscLabels[] = { "Oct", "Afin", "Forma", "Nivel", u8 ("Unís.") };
+    const juce::String oscLabels[] = { "Oct", "Tune", "Shape", "Level", "Unison" };
     const juce::String oscIds[] = { "Oct", "Tune", "Shape", "Level", "Uni" };
     const juce::String oscTips[] = { {}, {},
         u8 ("Forma: cambia el color de la onda. Sierra: se vuelve hueca y llega a la octava. Cuadrada: ancho de pulso. "
@@ -710,7 +710,7 @@ MainPanel::MainPanel (MelouProcessor& p)
     cycles.add (&subOct);
     for (auto* k : { &subLevel, &noise, &drift, &fm, &lfoRate, &vibrato, &width, &velSens }) addAndMakeVisible (k);
     syncButton.bindToggle (s, "sync");
-    syncButton.setTooltip (u8 ("Sync: el oscilador 2 se reinicia con el 1. Sube AFIN del oscilador 2 para el clásico lead que grita."));
+    syncButton.setTooltip (u8 ("Sync: el oscilador 2 se reinicia con el 1. Sube TUNE del oscilador 2 para el clásico lead que grita."));
     analogButton.bindChoice (s, "character", 0);
     analogButton.setTooltip (u8 ("Analógico: osciladores libres con deriva y filtro con saturación de transistores."));
     digitalButton.bindChoice (s, "character", 1);
@@ -941,12 +941,12 @@ void MainPanel::paintSynthBody (juce::Graphics& g)
 
     // Sections
     drawSectionTitle (g, { 62.0f, 130.0f, 162.0f, 22.0f }, "PROGRAMA");
-    drawSectionTitle (g, { 236.0f, 130.0f, 172.0f, 22.0f }, "ARPEGIADOR");
-    drawSectionTitle (g, { 422.0f, 130.0f, 286.0f, 22.0f }, "OSCILADORES");
-    drawSectionTitle (g, { 722.0f, 130.0f, 216.0f, 22.0f }, "FILTRO ESCALERA 24 dB");
+    drawSectionTitle (g, { 236.0f, 130.0f, 172.0f, 22.0f }, "ARPEGGIATOR");
+    drawSectionTitle (g, { 422.0f, 130.0f, 286.0f, 22.0f }, "OSCILLATORS");
+    drawSectionTitle (g, { 722.0f, 130.0f, 216.0f, 22.0f }, "LADDER FILTER 24 dB");
     drawSectionTitle (g, { 62.0f, 300.0f, 162.0f, 22.0f }, u8 ("CANCIÓN"));
-    drawSectionTitle (g, { 722.0f, 316.0f, 216.0f, 22.0f }, "ENVOLVENTES");
-    drawSectionTitle (g, { 722.0f, 418.0f, 216.0f, 22.0f }, "EFECTOS");
+    drawSectionTitle (g, { 722.0f, 316.0f, 216.0f, 22.0f }, "ENVELOPES");
+    drawSectionTitle (g, { 722.0f, 418.0f, 216.0f, 22.0f }, "EFFECTS");
     g.setColour (line);
     for (float x : { 229.0f, 415.0f, 715.0f }) g.fillRect (x, 134.0f, 1.0f, 384.0f);
     g.fillRect (60.0f, 528.0f, 880.0f, 1.0f);
@@ -969,7 +969,7 @@ void MainPanel::paintSynthBody (juce::Graphics& g)
         g.setColour (ink.withAlpha (0.65f));
         g.drawRoundedRectangle (st, 2.0f, 1.0f);
         g.setFont (wide (7.5f, 0.1f, true));
-        g.drawText ("ETAPA " + juce::String (i + 1), st, juce::Justification::centred, false);
+        g.drawText ("STAGE " + juce::String (i + 1), st, juce::Justification::centred, false);
     }
     g.setColour (ink.withAlpha (0.9f));
     g.setFont (wide (12.0f, 0.5f, true));
