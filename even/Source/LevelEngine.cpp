@@ -358,8 +358,36 @@ std::vector<std::uint8_t> Analysis::breathMask() const
 int Analysis::segmentAtFrame (int frame) const
 {
     for (int i = 0; i < (int) segments.size(); ++i)
-        if (frame >= segments[(size_t) i].start && frame < segments[(size_t) i].end) return i;
+        if (! segments[(size_t) i].user && frame >= segments[(size_t) i].start && frame < segments[(size_t) i].end) return i;
     return -1;
+}
+
+void phraseAround (const Analysis& a, int frame, int& start, int& end)
+{
+    const int n = (int) a.kind.size();
+    frame = juce::jlimit (0, juce::jmax (0, n - 1), frame);
+    int lo = 0, hi = n;
+    for (const auto& s : a.segments)
+        if (s.user)
+        {
+            if (s.end <= frame) lo = juce::jmax (lo, s.end);
+            if (s.start > frame) hi = juce::jmin (hi, s.start);
+        }
+    constexpr int pause = 12;
+    start = frame;
+    for (int quiet = 0; start > lo; --start)
+    {
+        quiet = a.kind[(size_t) start - 1] == silence ? quiet + 1 : 0;
+        if (quiet >= pause) { start += quiet - 1; break; }
+    }
+    end = frame + 1;
+    for (int quiet = 0; end < hi; ++end)
+    {
+        quiet = a.kind[(size_t) end] == silence ? quiet + 1 : 0;
+        if (quiet >= pause) { end -= quiet - 1; break; }
+    }
+    start = juce::jmax (lo, start);
+    end = juce::jlimit (start + 1, hi, end);
 }
 
 //==============================================================================
@@ -439,6 +467,30 @@ std::vector<float> computeCurve (const Analysis& a, const Settings& s)
         next = d[(size_t) f] - c[(size_t) f] * next;
         g[(size_t) f] = (float) next;
     }
+    // Pieces of the voice moved by hand go on top, faded in and out over 20 ms (no clicks).
+    {
+        std::vector<float> o ((size_t) n, 0.0f);
+        bool anyUser = false;
+        for (const auto& sg : a.segments)
+            if (sg.user && std::abs (sg.offsetDb) > 0.01f)
+            {
+                anyUser = true;
+                for (int f = juce::jmax (0, sg.start); f < juce::jmin (n, sg.end); ++f)
+                    o[(size_t) f] += sg.offsetDb;
+            }
+        if (anyUser)
+        {
+            std::vector<float> sm ((size_t) n, 0.0f);
+            for (int f = 0; f < n; ++f)
+            {
+                double sum = 0; int c = 0;
+                for (int j = juce::jmax (0, f - 2); j <= juce::jmin (n - 1, f + 2); ++j) { sum += o[(size_t) j]; ++c; }
+                sm[(size_t) f] = (float) (sum / c);
+            }
+            for (int f = 0; f < n; ++f)
+                if (g[(size_t) f] > -79.9f) g[(size_t) f] += sm[(size_t) f];
+        }
+    }
     for (auto& v : g)
     {
         v = juce::jlimit (-80.0f, s.maxBoostDb + 12.0f, v);
@@ -465,7 +517,7 @@ juce::MemoryBlock Analysis::toMemory() const
     {
         o.writeInt (s.start);
         o.writeInt (s.end);
-        o.writeByte ((char) ((s.breath ? 1 : 0) | (s.manual ? 2 : 0)));
+        o.writeByte ((char) ((s.breath ? 1 : 0) | (s.manual ? 2 : 0) | (s.user ? 4 : 0)));
         o.writeFloat (s.offsetDb);
     }
     const bool extra = loud.size() == envelope.size() && onset.size() == envelope.size();
@@ -506,6 +558,7 @@ Analysis Analysis::fromMemory (const juce::MemoryBlock& m)
         const auto flags = in.readByte();
         s.breath = (flags & 1) != 0;
         s.manual = (flags & 2) != 0;
+        s.user = (flags & 4) != 0;
         s.offsetDb = in.readFloat();
         a.segments.push_back (s);
     }

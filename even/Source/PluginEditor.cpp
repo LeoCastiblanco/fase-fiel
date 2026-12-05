@@ -61,8 +61,10 @@ void LabelledKnob::paint (juce::Graphics& g)
 LevelScreen::LevelScreen (LevelProcessor& p) : proc (p)
 {
     setTooltip (juce::String::fromUTF8 (
-        "Gris: tu instrumento original. Verde: tu instrumento nivelado. Línea crema: el volumen que aplica.\n"
-        "Zoom: rueda del mouse o pellizca el trackpad. Arrastra para moverte. Doble clic: zoom / ver todo."));
+        "Gris: tu instrumento original. Morado: tu instrumento nivelado. Línea crema: el volumen que aplica.\n"
+        "Alt + clic: corta ahí. Arrastra el audio (morado) arriba/abajo para subir o bajar esa frase o el pedazo cortado; "
+        "doble clic lo deja en 0; clic derecho en un pedazo quita el corte. Cmd + clic: escucha desde ahí (con Ableton en pausa); otro Cmd + clic lo para.\n"
+        "Zoom: ruedita del mouse (o pellizca el trackpad). Shift + ruedita o arrastrar: moverte a los lados. Doble clic: zoom / ver todo."));
 }
 
 juce::Rectangle<float> LevelScreen::wave() const
@@ -110,7 +112,7 @@ int LevelScreen::segmentAt (float x, bool breathsOnly) const
     for (int i = 0; i < (int) disp.segments.size(); ++i)
     {
         const auto& s = disp.segments[(size_t) i];
-        if (breathsOnly && ! s.breath) continue;
+        if (s.user || (breathsOnly && ! s.breath)) continue;
         const int d = f < s.start ? s.start - f : (f >= s.end ? f - s.end + 1 : 0);
         if (d < bestDist) { bestDist = d; best = i; }
     }
@@ -137,6 +139,11 @@ void LevelScreen::update()
     if (st == Stage::locating && proc.isHostPlaying())
     {
         const auto pos = proc.getPlayPosition();
+        if (pos != shownPos) { shownPos = pos; changed = true; }
+    }
+    else if (st == Stage::ready && proc.getPreviewPosition() >= 0)
+    {
+        const auto pos = proc.getPreviewPosition();
         if (pos != shownPos) { shownPos = pos; changed = true; }
     }
     else if (st == Stage::ready && proc.isHostPlaying())
@@ -269,6 +276,24 @@ void LevelScreen::paint (juce::Graphics& g)
             g.fillRect (juce::Rectangle<float> (x0, w.getY(), juce::jmax (1.0f, x1 - x0), w.getHeight()));
         }
 
+    // Pieces of the voice cut by hand: a thin line at each cut, a light wash if moved.
+    if (! recording)
+        for (int i = 0; i < (int) disp.segments.size(); ++i)
+        {
+            const auto& s = disp.segments[(size_t) i];
+            if (! s.user) continue;
+            const float x0 = xOfFrame (s.start), x1 = xOfFrame (s.end);
+            if (x1 < w.getX() || x0 > w.getRight()) continue;
+            if (std::abs (s.offsetDb) > 0.01f || i == selected)
+            {
+                g.setColour (cream.withAlpha (i == selected ? 0.12f : 0.06f));
+                g.fillRect (juce::Rectangle<float> (x0, w.getY(), juce::jmax (1.0f, x1 - x0), w.getHeight()));
+            }
+            g.setColour (cream.withAlpha (0.55f));
+            g.drawVerticalLine ((int) x0, w.getY(), w.getBottom());
+            g.drawVerticalLine ((int) x1, w.getY(), w.getBottom());
+        }
+
     const int cols = (int) w.getWidth();
     juce::Path origTop, origBottom;
     for (int c = 0; c < cols; ++c)
@@ -323,18 +348,30 @@ void LevelScreen::paint (juce::Graphics& g)
     {
         const auto& s = disp.segments[(size_t) selected];
         const float x0 = xOfFrame (s.start), x1 = xOfFrame (s.end);
-        g.setColour (air);
+        const auto edgeCol = s.user ? cream : air;
+        g.setColour (edgeCol);
         g.drawRect (juce::Rectangle<float> (x0, w.getY() + 1.0f, juce::jmax (2.0f, x1 - x0), w.getHeight() - 2.0f), 1.2f);
-        const auto label = s.breath ? juce::String::fromUTF8 ("RESPIRACIÓN ") + (s.offsetDb > 0.05f ? "+" : "") + juce::String (s.offsetDb, 1) + " dB"
-                                    : juce::String ("NOTA");
+        const auto dbText = juce::String (s.offsetDb > 0.05f ? "+" : "") + juce::String (s.offsetDb, 1) + " dB";
+        const auto label = s.user ? juce::String ("PEDAZO ") + dbText : juce::String ("FRASE ") + dbText;
         g.setFont (mono (11.0f));
         const auto lr = juce::Rectangle<float> (juce::jlimit (w.getX(), w.getRight() - 170.0f, (x0 + x1) * 0.5f - 85.0f), w.getY() + 6.0f, 170.0f, 18.0f);
         g.setColour (juce::Colour (0xe0141312));
         g.fillRoundedRectangle (lr, 4.0f);
-        g.setColour (air);
+        g.setColour (edgeCol);
         g.drawText (label, lr, juce::Justification::centred, false);
     }
 
+    // Preview playhead (Cmd + click).
+    if (st == Stage::ready && proc.getPreviewPosition() >= 0 && disp.hop > 0)
+    {
+        const float x = xOfFrame ((double) proc.getPreviewPosition() / disp.hop);
+        if (x >= w.getX() && x <= w.getRight())
+        {
+            g.setColour (amber);
+            g.drawVerticalLine ((int) x, w.getY(), w.getBottom());
+            g.drawVerticalLine ((int) x + 1, w.getY(), w.getBottom());
+        }
+    }
     // Playhead.
     if (st == Stage::ready && proc.isHostPlaying() && disp.hop > 0)
     {
@@ -394,9 +431,11 @@ void LevelScreen::paintOverChildren (juce::Graphics& g)
 void LevelScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d)
 {
     if (totalFrames() == 0) return;
-    if (std::abs (d.deltaX) > std::abs (d.deltaY))
+    if (std::abs (d.deltaX) > std::abs (d.deltaY) || e.mods.isShiftDown())
     {
-        viewStart -= d.deltaX * viewLen * 0.5;
+        // sideways: trackpad swipe, or Shift + mouse wheel
+        const float dx = std::abs (d.deltaX) > std::abs (d.deltaY) ? d.deltaX : d.deltaY;
+        viewStart -= dx * viewLen * 0.5;
     }
     else
     {
@@ -422,30 +461,55 @@ void LevelScreen::mouseMagnify (const juce::MouseEvent& e, float scale)
     repaint();
 }
 
+int LevelScreen::voicePieceAtX (float x) const
+{
+    const int f = frameAt (x);
+    for (int i = 0; i < (int) disp.segments.size(); ++i)
+    {
+        const auto& sg = disp.segments[(size_t) i];
+        if (sg.user && f >= sg.start && f < sg.end) return i;
+    }
+    return -1;
+}
+
 void LevelScreen::mouseDown (const juce::MouseEvent& e)
 {
     draggingBreath = false;
+    voicePending = false;
     panAnchor = -1.0;
     if (proc.getStage() != Stage::ready) return;
     if (e.mods.isPopupMenu())
     {
         const int s = segmentAt (e.position.x, false);
-        if (s >= 0) { proc.toggleBreath (s); selected = s; update(); repaint(); }
+        if (s >= 0) { proc.toggleBreath (s); selected = s; update(); repaint(); return; }
+        // right-click on a piece of the voice cut by hand: it goes away (back to normal)
+        const int v = voicePieceAtX (e.position.x);
+        if (v >= 0) { proc.removeSegment (v); selected = -1; update(); repaint(); }
+        return;
+    }
+    if (e.mods.isCommandDown())
+    {
+        // Listen from here inside the plugin (Ableton stopped), without moving Ableton.
+        if (proc.isPreviewing()) proc.stopPreview();
+        else if (! proc.isHostPlaying()) proc.startPreview (frameAt (e.position.x));
+        repaint();
         return;
     }
     if (e.mods.isAltDown())
     {
-        // Scissors: cut a blue piece in two right here, to move only one part of it.
+        // Scissors: cut right here. On a blue breath it cuts the breath; on the yellow voice
+        // it cuts the voice, so only one part of a phrase (or one "s") can be moved.
         const int f = frameAt (e.position.x);
         for (int i = 0; i < (int) disp.segments.size(); ++i)
         {
             const auto& sg = disp.segments[(size_t) i];
-            if (f > sg.start && f < sg.end)
+            if (! sg.user && sg.breath && f > sg.start && f < sg.end)
             {
                 if (proc.splitSegment (i, f)) { selected = i + 1; update(); repaint(); }
                 return;
             }
         }
+        if (proc.cutVoice (f)) { update(); selected = voicePieceAtX (e.position.x); repaint(); }
         return;
     }
     const int s = segmentAt (e.position.x, true);
@@ -457,7 +521,11 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
     }
     else
     {
-        selected = -1;
+        // On the yellow voice: drag up/down moves that piece (or the whole phrase if it
+        // was never cut), drag sideways moves the view.
+        selected = voicePieceAtX (e.position.x);
+        voicePending = true;
+        pressFrame = frameAt (e.position.x);
         panAnchor = viewStart;
     }
     repaint();
@@ -465,6 +533,24 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
 
 void LevelScreen::mouseDrag (const juce::MouseEvent& e)
 {
+    if (voicePending)
+    {
+        const int dx = std::abs (e.getDistanceFromDragStartX()), dy = std::abs (e.getDistanceFromDragStartY());
+        if (dy > 4 && dy > dx)
+        {
+            voicePending = false;
+            panAnchor = -1.0;
+            const int v = proc.voicePieceAt (pressFrame, true);
+            if (v >= 0)
+            {
+                update();
+                selected = v;
+                draggingBreath = true;
+                dragStartDb = disp.segments[(size_t) v].offsetDb + (float) e.getDistanceFromDragStartY() / 4.0f;
+            }
+        }
+        else if (dx > 4) voicePending = false;
+    }
     if (draggingBreath && juce::isPositiveAndBelow (selected, (int) disp.segments.size()))
     {
         const float db = std::round ((dragStartDb - (float) e.getDistanceFromDragStartY() / 4.0f) * 2.0f) / 2.0f;
@@ -486,6 +572,7 @@ void LevelScreen::mouseDrag (const juce::MouseEvent& e)
 void LevelScreen::mouseUp (const juce::MouseEvent&)
 {
     draggingBreath = false;
+    voicePending = false;
     panAnchor = -1.0;
 }
 
@@ -493,7 +580,8 @@ void LevelScreen::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (proc.getStage() == Stage::ready)
     {
-        const int s = segmentAt (e.position.x, true);
+        int s = segmentAt (e.position.x, true);
+        if (s < 0) s = voicePieceAtX (e.position.x);
         if (s >= 0) { proc.resetBreath (s); selected = s; update(); return; }
     }
     if (viewLen < 0.999) { viewStart = 0.0; viewLen = 1.0; }

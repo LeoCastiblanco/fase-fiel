@@ -32,7 +32,10 @@ namespace LevelEngine
         bool breath = false;      // detected (or set by hand) as a breath
         bool manual = false;      // the user changed breath/voice by hand
         float offsetDb = 0.0f;    // extra volume for this breath only (set by hand)
+        bool user = false;        // a piece of the voice cut out by hand (Alt + click): its offset
+                                  // goes on top of the leveling; not a breath nor a consonant
     };
+
 
     struct Analysis
     {
@@ -58,6 +61,10 @@ namespace LevelEngine
         juce::MemoryBlock toMemory() const;
         static Analysis fromMemory (const juce::MemoryBlock&);
     };
+
+    /** The phrase around a frame: up to a pause (60 ms of silence) or a piece already cut by
+        hand. Dragging the yellow voice without cutting moves this whole stretch. */
+    void phraseAround (const Analysis& a, int frame, int& start, int& end);
 
     struct Settings
     {

@@ -62,7 +62,20 @@ public:
     void setBreathOffset (int segment, float db);
     void toggleBreath (int segment);   // breath <-> voice, for a wrong guess
     bool splitSegment (int segment, int frame); // scissors: cut one piece in two at this frame
+    /** Pieces of the voice by hand: the piece under a frame (made from its phrase if 'create'),
+        a cut in the voice at a frame (Alt + click on the yellow), and removing a piece. */
+    int voicePieceAt (int frame, bool create);
+    bool cutVoice (int frame);
+    void removeSegment (int segment);
     void resetBreath (int segment);
+
+    /** Listening inside the plugin (Cmd + click), while Ableton is stopped: plays the voice
+        from that point, leveled and with every edit, without moving Ableton's cursor. */
+    void startPreview (int frame);
+    void stopPreview();
+    bool isPreviewing() const noexcept { return previewOn.load() || previewLoading.load(); }
+    /** Where the preview is, in samples from the start of the take (-1 when not playing). */
+    juce::int64 getPreviewPosition() const noexcept { return previewOn.load() ? previewPos.load() : -1; }
 
     /** DESHACER / REHACER: every knob move and every breath edit (message thread only). */
     bool canUndo() const noexcept { return ! undoStack.empty() || ! pendingIsCommitted(); }
@@ -179,6 +192,13 @@ private:
         juce::int64 length = 0;
     };
     std::unique_ptr<Curve> curve;
+    // Preview (Cmd + click): the take read from its WAV in Capturas, at the song's rate.
+    std::unique_ptr<juce::AudioBuffer<float>> previewBuf;
+    juce::String previewId;                  // which take previewBuf holds
+    mutable juce::SpinLock previewLock;
+    std::atomic<bool> previewOn { false }, previewLoading { false };
+    std::atomic<juce::int64> previewPos { 0 }, previewStartAt { -1 };
+    float previewFade = 0.0f;                // audio thread: 5 ms fade in/out (no clicks)
     mutable juce::SpinLock curveLock;
     std::atomic<int> generation { 0 };
 

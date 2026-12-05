@@ -15,7 +15,14 @@ Plugin (VST3 y AU) que **nivela un instrumento como si movieras el fader a mano*
 2. Pulsa **CAPTURAR**, pon el cursor al inicio y dale **PLAY**. Al final dale **STOP**.
 3. Dale **PLAY** otra vez: el instrumento suena nivelado.
 
-Más rápido: consolida el clip (Cmd+J) y **arrástralo a la pantalla** (o pulsa CARGAR AUDIO). Dale PLAY en cualquier parte y el plugin encuentra solo dónde va.
+Más rápido: consolida el clip (Cmd+J) y **arrástralo a la pantalla** (o pulsa CARGAR). Dale PLAY en cualquier parte y el plugin encuentra solo dónde va.
+
+## La pantalla
+
+- **Gris:** el contorno de tu toma original. **Morado:** tu toma nivelada. **Línea crema:** el volumen que se aplica (+12 / 0 / −12 dB).
+- **Subir o bajar un pedazo a mano:** arrastra la parte morada **arriba o abajo**: sube o baja toda esa frase. Para mover solo un pedazo (una nota, un acorde), córtalo con **Alt + clic** a cada lado y arrástralo. **Doble clic** lo deja en 0 y **clic derecho** quita el corte. Todo se puede deshacer.
+- **Escuchar desde donde estás mirando:** con Ableton en pausa, **Cmd + clic** en la onda reproduce desde ese punto, ya nivelado. Otro **Cmd + clic** lo detiene.
+- **Zoom (con mouse o trackpad):** la **ruedita** del mouse acerca o aleja donde está el cursor (también pellizcando el trackpad). **Shift + ruedita** o **arrastrar** mueve a los lados. **Doble clic** en un espacio vacío: acerca / ver todo.
 
 ## Controles
 

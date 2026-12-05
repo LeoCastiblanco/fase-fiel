@@ -52,7 +52,9 @@ private:
     int selected = -1, hovered = -1;
     float dragStartDb = 0.0f;
     double panAnchor = -1.0;
-    bool draggingBreath = false;
+    bool draggingBreath = false, voicePending = false;
+    int pressFrame = 0;
+    int voicePieceAtX (float x) const;
 
     juce::Rectangle<float> wave() const;
     void clampView();
