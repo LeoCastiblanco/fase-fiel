@@ -66,6 +66,8 @@ public:
         a cut in the voice at a frame (Alt + click on the yellow), and removing a piece. */
     int voicePieceAt (int frame, bool create);
     bool cutVoice (int frame);
+    /** Alt + drag: make [a, b) its own piece, exactly that size. Returns its index (or -1). */
+    int cutRange (int a, int b);
     void removeSegment (int segment);
     void resetBreath (int segment);
 

@@ -91,11 +91,6 @@ void drawCrtGlass (juce::Graphics& g, juce::Rectangle<float> r)
     juce::Path clip;
     clip.addRoundedRectangle (r, 14.0f);
     g.reduceClipRegion (clip);
-    for (float y = r.getY(); y < r.getBottom(); y += 3.0f)
-    {
-        g.setColour (juce::Colours::black.withAlpha (0.16f));
-        g.fillRect (r.getX(), y, r.getWidth(), 1.0f);
-    }
     juce::ColourGradient vig (juce::Colours::transparentBlack, r.getCentreX(), r.getCentreY(),
                               juce::Colours::black.withAlpha (0.55f), r.getX(), r.getY(), true);
     g.setGradientFill (vig);

@@ -490,6 +490,39 @@ int LevelProcessor::voicePieceAt (int frame, bool create)
     return idx;
 }
 
+int LevelProcessor::cutRange (int a, int b)
+{
+    if (b < a) std::swap (a, b);
+    commitPendingKnobs();
+    int index = -1;
+    {
+        const juce::ScopedLock l (analysisLock);
+        const int n = analysis.numFrames();
+        a = juce::jlimit (0, n, a);
+        b = juce::jlimit (0, n, b);
+        if (b - a < 2) return -1;
+        // The new piece keeps the volume the middle of the range already had.
+        float offset = 0.0f;
+        const int mid = (a + b) / 2;
+        std::vector<LevelEngine::Segment> keep;
+        for (const auto& s : analysis.segments)
+        {
+            if (! s.user || s.end <= a || s.start >= b) { keep.push_back (s); continue; }
+            if (mid >= s.start && mid < s.end) offset = s.offsetDb;
+            if (s.start < a) { auto l2 = s; l2.end = a; keep.push_back (l2); }
+            if (s.end > b) { auto r2 = s; r2.start = b; keep.push_back (r2); }
+        }
+        LevelEngine::Segment piece;
+        piece.start = a; piece.end = b; piece.user = piece.manual = true; piece.offsetDb = offset;
+        keep.push_back (piece);
+        analysis.segments = std::move (keep);
+        index = (int) analysis.segments.size() - 1;
+    }
+    markEdited();
+    rebuildCurve();
+    return index;
+}
+
 bool LevelProcessor::cutVoice (int frame)
 {
     const int existing = voicePieceAt (frame, false);

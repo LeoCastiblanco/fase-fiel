@@ -659,6 +659,23 @@ void testPlugin (const juce::String& screenshot)
         save (*ed, out, 2.0f);
         std::cout << "  interface picture: " << out.getFullPathName() << std::endl;
 
+        // A piece picked with Alt + drag and lowered by hand.
+        {
+            LevelProcessor::Display d;
+            int gen = -1;
+            proc.getDisplay (d, gen);
+            const int nf = (int) d.peak.size();
+            const int v = proc.cutRange (nf * 55 / 100, nf * 60 / 100);
+            proc.setBreathOffset (v, -8.0f);
+            e->getPanel().getScreen().selectSegment (v);
+            e->refreshNow();
+            check (v >= 0, "Alt + drag picks a piece of exactly that size");
+            save (*ed, out.getSiblingFile (out.getFileNameWithoutExtension() + "-pedazo.png"), 2.0f);
+            proc.undo(); proc.undo();
+            e->getPanel().getScreen().selectSegment (-1);
+            e->refreshNow();
+        }
+
         head.playing = false;
 
         // Resizing: corner drag keeps the shape, everything scales, and the size is remembered.

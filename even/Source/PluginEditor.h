@@ -52,7 +52,8 @@ private:
     int selected = -1, hovered = -1;
     float dragStartDb = 0.0f;
     double panAnchor = -1.0;
-    bool draggingBreath = false, voicePending = false;
+    bool draggingBreath = false, voicePending = false, altPending = false;
+    float altStartX = 0.0f, altCurX = 0.0f;
     int pressFrame = 0;
     int voicePieceAtX (float x) const;
 

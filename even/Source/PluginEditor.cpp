@@ -60,11 +60,7 @@ void LabelledKnob::paint (juce::Graphics& g)
 //==============================================================================
 LevelScreen::LevelScreen (LevelProcessor& p) : proc (p)
 {
-    setTooltip (juce::String::fromUTF8 (
-        "Gris: tu instrumento original. Morado: tu instrumento nivelado. Línea crema: el volumen que aplica.\n"
-        "Alt + clic: corta ahí. Arrastra el audio (morado) arriba/abajo para subir o bajar esa frase o el pedazo cortado; "
-        "doble clic lo deja en 0; clic derecho en un pedazo quita el corte. Cmd + clic: escucha desde ahí (con Ableton en pausa); otro Cmd + clic lo para.\n"
-        "Zoom: ruedita del mouse (o pellizca el trackpad). Shift + ruedita o arrastrar: moverte a los lados. Doble clic: zoom / ver todo."));
+    // (no tooltip here: it covered the wave while working)
 }
 
 juce::Rectangle<float> LevelScreen::wave() const
@@ -294,36 +290,92 @@ void LevelScreen::paint (juce::Graphics& g)
             g.drawVerticalLine ((int) x1, w.getY(), w.getBottom());
         }
 
+    // Modern wave: one smooth filled shape with a soft gradient and a bright edge; the
+    // original sits behind it as a faint ghost with a thin line.
     const int cols = (int) w.getWidth();
-    juce::Path origTop, origBottom;
+    std::vector<float> hO ((size_t) juce::jmax (1, cols), 0.0f), hL ((size_t) juce::jmax (1, cols), 0.0f);
     for (int c = 0; c < cols; ++c)
     {
         const int f0 = (int) std::floor ((viewStart + viewLen * c / cols) * n);
         const int f1 = juce::jmax (f0 + 1, (int) std::floor ((viewStart + viewLen * (c + 1) / cols) * n));
         float po = 0.0f, pl = 0.0f;
-        bool br = false, es = false;
         for (int f = juce::jmax (0, f0); f < juce::jmin (n, f1); ++f)
         {
             const float pk = LevelEngine::decodePeak (recording ? live[(size_t) f] : disp.peak[(size_t) f]);
             po = juce::jmax (po, pk);
             const float gain = lin.empty() ? 1.0f : lin[(size_t) juce::jmin (f, (int) lin.size() - 1)];
             pl = juce::jmax (pl, pk * gain);
-            if (! isBreath.empty() && isBreath[(size_t) f]) br = true;
-            if (! recording && (size_t) f < disp.ess.size() && disp.ess[(size_t) f]) es = true;
         }
-        const float x = w.getX() + (float) c + 0.5f;
-        const float hl = peakHeight (pl) * half * 0.96f;
-        g.setColour (recording ? rec.withAlpha (0.85f) : (br ? air.withAlpha (0.85f) : (es ? essPink.withAlpha (0.9f) : amber.withAlpha (0.88f))));
-        if (hl > 0.3f) g.drawVerticalLine ((int) x, mid - hl, mid + hl);
-        const float ho = peakHeight (po) * half * 0.96f;
-        if (c == 0) { origTop.startNewSubPath (x, mid - ho); origBottom.startNewSubPath (x, mid + ho); }
-        else { origTop.lineTo (x, mid - ho); origBottom.lineTo (x, mid + ho); }
+        hO[(size_t) c] = peakHeight (po) * half * 0.96f;
+        hL[(size_t) c] = peakHeight (pl) * half * 0.96f;
     }
-    if (! recording)
+    auto smooth = [cols] (std::vector<float>& v)
     {
-        g.setColour (juce::Colour (0xffb9b0a3).withAlpha (0.55f));
-        g.strokePath (origTop, juce::PathStrokeType (1.0f));
-        g.strokePath (origBottom, juce::PathStrokeType (1.0f));
+        if (cols < 3) return;
+        std::vector<float> o (v);
+        for (int c = 1; c + 1 < cols; ++c) o[(size_t) c] = 0.25f * v[(size_t) c - 1] + 0.5f * v[(size_t) c] + 0.25f * v[(size_t) c + 1];
+        v.swap (o);
+    };
+    smooth (hO); smooth (hL);
+    auto shape = [&] (const std::vector<float>& h, bool closed)
+    {
+        juce::Path p;
+        for (int c = 0; c < cols; ++c)
+        {
+            const float x = w.getX() + (float) c + 0.5f;
+            if (c == 0) p.startNewSubPath (x, mid - h[(size_t) c]); else p.lineTo (x, mid - h[(size_t) c]);
+        }
+        if (! closed) return p;
+        for (int c = cols - 1; c >= 0; --c) p.lineTo (w.getX() + (float) c + 0.5f, mid + h[(size_t) c]);
+        p.closeSubPath();
+        return p;
+    };
+    auto mirror = [&] (const std::vector<float>& h)
+    {
+        juce::Path p;
+        for (int c = 0; c < cols; ++c)
+        {
+            const float x = w.getX() + (float) c + 0.5f;
+            if (c == 0) p.startNewSubPath (x, mid + h[(size_t) c]); else p.lineTo (x, mid + h[(size_t) c]);
+        }
+        return p;
+    };
+    if (cols > 1)
+    {
+        const auto col = recording ? rec : amber;
+        if (! recording)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.05f));
+            g.fillPath (shape (hO, true));
+        }
+        const auto body = shape (hL, true);
+        g.setGradientFill (juce::ColourGradient (col.brighter (0.35f).withAlpha (0.95f), 0, mid - half, col.withAlpha (0.55f), 0, mid, false));
+        g.reduceClipRegion (juce::Rectangle<float> (w.getX(), w.getY(), w.getWidth(), mid - w.getY()).toNearestInt());
+        g.fillPath (body);
+        g.restoreState();
+        g.saveState();
+        g.reduceClipRegion (w.toNearestInt());
+        g.setGradientFill (juce::ColourGradient (col.withAlpha (0.55f), 0, mid, col.brighter (0.35f).withAlpha (0.95f), 0, mid + half, false));
+        g.reduceClipRegion (juce::Rectangle<float> (w.getX(), mid, w.getWidth(), w.getBottom() - mid).toNearestInt());
+        g.fillPath (body);
+        g.restoreState();
+        g.saveState();
+        g.reduceClipRegion (w.toNearestInt());
+        // bright edge with a soft glow
+        const auto top = shape (hL, false), bottom = mirror (hL);
+        g.setColour (col.brighter (0.6f).withAlpha (0.25f));
+        g.strokePath (top, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.strokePath (bottom, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (col.brighter (0.8f));
+        g.strokePath (top, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.strokePath (bottom, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (! recording)
+        {
+            // the original: a thin, soft line (only noticeable where the volume went down)
+            g.setColour (juce::Colours::white.withAlpha (0.38f));
+            g.strokePath (shape (hO, false), juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.strokePath (mirror (hO), juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
     }
 
     // The volume curve.
@@ -349,8 +401,11 @@ void LevelScreen::paint (juce::Graphics& g)
         const auto& s = disp.segments[(size_t) selected];
         const float x0 = xOfFrame (s.start), x1 = xOfFrame (s.end);
         const auto edgeCol = s.user ? cream : air;
-        g.setColour (edgeCol);
-        g.drawRect (juce::Rectangle<float> (x0, w.getY() + 1.0f, juce::jmax (2.0f, x1 - x0), w.getHeight() - 2.0f), 1.2f);
+        const auto sr = juce::Rectangle<float> (x0, w.getY() + 1.0f, juce::jmax (2.0f, x1 - x0), w.getHeight() - 2.0f);
+        g.setColour (edgeCol.withAlpha (0.08f));
+        g.fillRoundedRectangle (sr, 6.0f);
+        g.setColour (edgeCol.withAlpha (0.7f));
+        g.drawRoundedRectangle (sr, 6.0f, 1.0f);
         const auto dbText = juce::String (s.offsetDb > 0.05f ? "+" : "") + juce::String (s.offsetDb, 1) + " dB";
         const auto label = s.user ? juce::String ("PEDAZO ") + dbText : juce::String ("FRASE ") + dbText;
         g.setFont (mono (11.0f));
@@ -359,6 +414,18 @@ void LevelScreen::paint (juce::Graphics& g)
         g.fillRoundedRectangle (lr, 4.0f);
         g.setColour (edgeCol);
         g.drawText (label, lr, juce::Justification::centred, false);
+    }
+
+    // Alt + drag: the piece being picked.
+    if (altPending && std::abs (altCurX - altStartX) > 1.0f)
+    {
+        const auto r = juce::Rectangle<float> (juce::jmin (altStartX, altCurX), w.getY() + 1.0f, std::abs (altCurX - altStartX), w.getHeight() - 2.0f);
+        g.setColour (cream.withAlpha (0.10f));
+        g.fillRoundedRectangle (r, 4.0f);
+        g.setColour (cream.withAlpha (0.85f));
+        const float dash[] = { 4.0f, 3.0f };
+        g.drawDashedLine ({ r.getX(), r.getY(), r.getX(), r.getBottom() }, dash, 2, 1.2f);
+        g.drawDashedLine ({ r.getRight(), r.getY(), r.getRight(), r.getBottom() }, dash, 2, 1.2f);
     }
 
     // Preview playhead (Cmd + click).
@@ -497,19 +564,9 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
     }
     if (e.mods.isAltDown())
     {
-        // Scissors: cut right here. On a blue breath it cuts the breath; on the yellow voice
-        // it cuts the voice, so only one part of a phrase (or one "s") can be moved.
-        const int f = frameAt (e.position.x);
-        for (int i = 0; i < (int) disp.segments.size(); ++i)
-        {
-            const auto& sg = disp.segments[(size_t) i];
-            if (! sg.user && sg.breath && f > sg.start && f < sg.end)
-            {
-                if (proc.splitSegment (i, f)) { selected = i + 1; update(); repaint(); }
-                return;
-            }
-        }
-        if (proc.cutVoice (f)) { update(); selected = voicePieceAtX (e.position.x); repaint(); }
+        // Scissors: Alt + click cuts right here; Alt + drag picks exactly the piece you want.
+        altPending = true;
+        altStartX = altCurX = e.position.x;
         return;
     }
     const int s = segmentAt (e.position.x, true);
@@ -533,6 +590,13 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
 
 void LevelScreen::mouseDrag (const juce::MouseEvent& e)
 {
+    if (altPending)
+    {
+        const auto w = wave();
+        altCurX = juce::jlimit (w.getX(), w.getRight(), e.position.x);
+        repaint();
+        return;
+    }
     if (voicePending)
     {
         const int dx = std::abs (e.getDistanceFromDragStartX()), dy = std::abs (e.getDistanceFromDragStartY());
@@ -569,8 +633,24 @@ void LevelScreen::mouseDrag (const juce::MouseEvent& e)
     }
 }
 
-void LevelScreen::mouseUp (const juce::MouseEvent&)
+void LevelScreen::mouseUp (const juce::MouseEvent& e)
 {
+    if (altPending)
+    {
+        altPending = false;
+        if (std::abs (altCurX - altStartX) > 4.0f)
+        {
+            const int v = proc.cutRange (frameAt (juce::jmin (altStartX, altCurX)), frameAt (juce::jmax (altStartX, altCurX)));
+            update();
+            selected = v;
+        }
+        else if (proc.cutVoice (frameAt (e.position.x)))
+        {
+            update();
+            selected = voicePieceAtX (e.position.x);
+        }
+        repaint();
+    }
     draggingBreath = false;
     voicePending = false;
     panAnchor = -1.0;
