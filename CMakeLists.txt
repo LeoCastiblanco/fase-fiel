@@ -28,7 +28,7 @@ if(APPLE)
 endif()
 
 juce_add_plugin(FaseFiel
-    COMPANY_NAME "LEO"
+    COMPANY_NAME "LACH Music"
     PLUGIN_MANUFACTURER_CODE Leom
     PLUGIN_CODE Fsfl
     PRODUCT_NAME "LACH Sound Replacement"
