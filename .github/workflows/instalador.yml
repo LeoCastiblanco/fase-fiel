@@ -7,6 +7,11 @@ on:
     branches: [ 'claude/project-thread-w6velw' ]
     paths: [ 'instalador/**', '.github/workflows/instalador.yml' ]
   workflow_dispatch:
+    inputs:
+      zoom:
+        description: 'Usar las versiones con zoom de mouse (Level, Background, Drums, Drum Level, Sound Replacement)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -17,20 +22,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: sound-replacement, ref: main,                         dir: .,         target: FaseFiel }
-          - { name: background,        ref: claude/project-thread-crhbqb, dir: voxsync,   target: VoxSync }
-          - { name: drums,             ref: claude/project-thread-9f0dg7, dir: drums,     target: PimpMyDrums }
-          - { name: level,             ref: claude/project-thread-ewiyfz, dir: level,     target: PimpMyLevel }
-          - { name: drum-level,        ref: claude/project-thread-dfqoxd, dir: drumlevel, target: LACHDrumLevel }
-          - { name: chords,            ref: claude/project-thread-p48qy0, dir: chords,    target: LACHChords }
-          - { name: melou,             ref: claude/project-thread-nj1310, dir: melou,     target: LACHMelou }
-          - { name: analisis,          ref: claude/project-thread-bgycw1, dir: analisis,  target: PIAnalisis }
+          - { name: sound-replacement, ref: main,                         zref: claude/project-thread-a7q53v, dir: .,         target: FaseFiel }
+          - { name: background,        ref: claude/project-thread-crhbqb, zref: claude/project-thread-a7q53v, dir: voxsync,   target: VoxSync }
+          - { name: drums,             ref: claude/project-thread-9f0dg7, zref: claude/project-thread-a7q53v, dir: drums,     target: PimpMyDrums }
+          - { name: level,             ref: claude/project-thread-ewiyfz, zref: claude/project-thread-a7q53v, dir: level,     target: PimpMyLevel }
+          - { name: drum-level,        ref: claude/project-thread-dfqoxd, zref: claude/project-thread-a7q53v, dir: drumlevel, target: LACHDrumLevel }
+          - { name: even,              ref: claude/project-thread-9v8si7, zref: claude/project-thread-9v8si7, dir: even,      target: LACHEven }
+          - { name: chords,            ref: claude/project-thread-6siefp, zref: claude/project-thread-6siefp, dir: chords,    target: LACHChords }
+          - { name: melou,             ref: claude/project-thread-6siefp, zref: claude/project-thread-6siefp, dir: melou,     target: LACHMelou }
+          - { name: analisis,          ref: claude/project-thread-bgycw1, zref: claude/project-thread-bgycw1, dir: analisis,  target: PIAnalisis }
     name: ${{ matrix.name }}
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.ref }}
+          ref: ${{ inputs.zoom && matrix.zref || matrix.ref }}
       - name: Company name = LACH Music (plugin codes unchanged)
         working-directory: ${{ matrix.dir }}
         run: |
@@ -74,11 +80,16 @@ jobs:
           mkdir -p root/VST3 root/support
           for z in dl/vst3-*/plugin.zip; do ditto -x -k "$z" root/VST3; done
           ls root/VST3
-          test "$(ls -d root/VST3/*.vst3 | wc -l | tr -d ' ')" = 8
+          test "$(ls -d root/VST3/*.vst3 | wc -l | tr -d ' ')" = 9
+          # LACH Uninstall app (newest release build) -> /Applications
+          curl -fsSL -o uninstall.zip https://github.com/LeoCastiblanco/fase-fiel/releases/download/desinstalador-descarga/LACH-Uninstall-macOS.zip
+          mkdir -p un && ditto -x -k uninstall.zip un
+          app=$(find un -maxdepth 3 -name '*.app' -type d | head -1); echo "app: $app"; test -n "$app"
           # payload: plugins -> /Library/Audio/Plug-Ins/VST3, LACH Color -> Application Support (postinstall copies it to the user's Ableton User Library)
           mkdir -p payload/Library/Audio/Plug-Ins "payload/Library/Application Support/LACH Music"
           cp -R root/VST3 payload/Library/Audio/Plug-Ins/VST3
           cp -R instalador/LACH_Color "payload/Library/Application Support/LACH Music/LACH_Color"
+          mkdir -p payload/Applications && ditto "$app" "payload/Applications/$(basename "$app")"
           pkgbuild --analyze --root payload comp.plist
           i=0
           while /usr/libexec/PlistBuddy -c "Print :$i" comp.plist >/dev/null 2>&1; do
@@ -92,7 +103,7 @@ jobs:
           mkdir -p final
           productbuild --distribution instalador/recursos/distribution.xml --resources instalador/recursos \
                        --package-path . "final/Instalar LACH Music.pkg"
-          pkgutil --payload-files "final/Instalar LACH Music.pkg" | grep -E '\.vst3$|LACH_Color$'
+          pkgutil --payload-files "final/Instalar LACH Music.pkg" | grep -E '\.vst3$|\.app$|LACH_Color$'
           cp instalador/LEEME.txt final/LEEME.txt
           mv final "LACH Music Instalador"
           ditto -c -k --keepParent "LACH Music Instalador" LACH-Music-Instalador-macOS.zip
