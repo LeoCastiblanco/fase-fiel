@@ -117,9 +117,9 @@ jobs:
       - name: Publish release download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: instalador-descarga
+          tag_name: instalador-v${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: LACH Music - Instalador (todos los plugins)
+          name: LACH Music - Instalador (todos los plugins) v${{ github.run_number }}
           body: Descarga LACH-Music-Instalador-macOS.zip, abrelo y sigue LEEME.txt.
           make_latest: false
           files: |
