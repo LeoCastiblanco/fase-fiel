@@ -117,7 +117,7 @@ ConsoleLook::ConsoleLook()
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     setColour (juce::TextButton::textColourOffId, cream);
-    setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    setColour (juce::TextButton::textColourOnId, juce::Colour (0xff2a1a08));
     setColour (juce::TextButton::buttonOnColourId, knobRed);
     setColour (juce::ToggleButton::textColourId, cream);
 }
