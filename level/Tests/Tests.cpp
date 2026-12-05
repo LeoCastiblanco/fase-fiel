@@ -293,7 +293,7 @@ namespace
 {
     /** Like LEO's real test: a short take that is almost all singing (no real silence), a noisier
         room, louder breaths taken right between phrases with no pause on either side. */
-    Song makeTightTake (double sr, juce::int64 seed)
+    Song makeTightTake (double sr, juce::int64 seed, float breathGain = 0.11f, double breathLen = 0.30)
     {
         Song s;
         s.sr = sr;
@@ -304,7 +304,7 @@ namespace
             if (phrase > 0)
             {
                 // the breath starts as the last note ends and runs into the next note
-                s.parts.push_back ({ Part::breath, pos - 0.03, 0.30 + 0.1 * rng.nextDouble(), 0.11f, 0, 0 });
+                s.parts.push_back ({ Part::breath, pos - 0.03, breathLen + 0.1 * rng.nextDouble(), breathGain, 0, 0 });
                 pos += s.parts.back().length - 0.06;
             }
             const int syllables = 4 + rng.nextInt (3);
@@ -328,11 +328,12 @@ namespace
         return s;
     }
 
-    void testRealTake()
+    void testRealTake (bool loudBreaths = false)
     {
-        std::cout << "Short take, all singing, breaths right between phrases" << std::endl;
+        std::cout << (loudBreaths ? "Breaths close to the mic, almost as loud as the singing (LEO's 1:03)"
+                                  : "Short take, all singing, breaths right between phrases") << std::endl;
         const double sr = 48000.0;
-        const auto song = makeTightTake (sr, 3);
+        const auto song = loudBreaths ? makeTightTake (sr, 5, 0.30f, 0.50) : makeTightTake (sr, 3);
         const auto a = LevelEngine::analyse (song.audio.data(), (juce::int64) song.audio.size(), sr);
         const auto mask = a.breathMask();
         auto share = [&] (const Part& p)
@@ -451,6 +452,7 @@ int main (int argc, char** argv)
     testEngine (48000.0);
     testEngine (44100.0);
     testRealTake();
+    testRealTake (true);
     testSpeedAndEss();
 #ifndef PML_ENGINE_ONLY
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
@@ -630,6 +632,25 @@ void testPlugin (const juce::String& screenshot)
         proc.resetBreath (idx);
         amt->setValueNotifyingHost (amt->convertTo0to1 (before));
         proc.runBackgroundNow();
+
+        // Scissors (Alt + click): cut one breath in two, move only the second half, undo.
+        {
+            proc.getDisplay (d, gen);
+            const int count = (int) d.segments.size();
+            const auto sg = d.segments[(size_t) idx];
+            const int cut = (sg.start + sg.end) / 2;
+            const bool cutOk = proc.splitSegment (idx, cut);
+            proc.setBreathOffset (idx + 1, -12.0f);
+            proc.getDisplay (d, gen);
+            const bool twoPieces = (int) d.segments.size() == count + 1 && d.segments[(size_t) idx].end == cut
+                                   && d.segments[(size_t) idx + 1].start == cut && d.segments[(size_t) idx + 1].breath;
+            const float leftDb = d.curveDb[(size_t) (sg.start + cut) / 2], rightDb = d.curveDb[(size_t) (cut + sg.end) / 2];
+            proc.undo(); proc.undo();
+            proc.getDisplay (d, gen);
+            const bool back = (int) d.segments.size() == count;
+            std::cout << "         scissors: left " << leftDb << " dB, right " << rightDb << " dB, undo back " << back << std::endl;
+            check (cutOk && twoPieces && rightDb < leftDb - 6.0f && back, "Alt + click cuts a breath in two; each piece moves alone; DESHACER joins it again");
+        }
     }
 
     // Leveled WAV for drag and drop.

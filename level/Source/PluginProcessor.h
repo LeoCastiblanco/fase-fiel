@@ -61,6 +61,7 @@ public:
     // Editing breaths on the screen (message thread). index = segment index.
     void setBreathOffset (int segment, float db);
     void toggleBreath (int segment);   // breath <-> voice, for a wrong guess
+    bool splitSegment (int segment, int frame); // scissors: cut one piece in two at this frame
     void resetBreath (int segment);
 
     /** DESHACER / REHACER: every knob move and every breath edit (message thread only). */

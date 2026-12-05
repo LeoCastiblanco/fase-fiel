@@ -39,6 +39,7 @@ Si después mueves el clip, arrástralo de nuevo. **Freeze** también sirve: pul
 - **Línea crema:** el volumen que se aplica en cada momento (+12 / 0 / −12 dB).
 - **Cambiar una sola respiración:** haz clic sobre ella y arrastra arriba o abajo. **Doble clic** la deja como estaba.
 - **Si se equivocó:** **clic derecho** sobre un pedazo para decirle "esto no es respiración" (o al revés).
+- **Cortar una parte azul:** **Alt + clic** sobre ella la corta en ese punto (como unas tijeras). Así puedes mover solo el pedazo que quieras, por ejemplo la respiración y no el final de la frase. Si una respiración tiene huecos, el plugin ya la separa solo en pedazos.
 - **Zoom:** rueda del mouse o pellizca el trackpad. Arrastra para moverte. Doble clic en un espacio vacío: acerca / ver todo.
 
 ![Zoom con una respiración seleccionada](docs/interfaz-zoom.png)

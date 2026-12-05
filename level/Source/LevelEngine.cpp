@@ -182,6 +182,58 @@ bool isSibilantFrame (const Analysis& a, int f) noexcept
 }
 
 //==============================================================================
+namespace
+{
+    /** A breath run may cross short quiet holes, and then it often holds three different
+        things: the end of the phrase before, the breath, and the start of the next phrase.
+        Each piece between holes becomes its own segment, so it can be moved alone. The
+        pieces glued to the singing (the end of a phrase, the start of the next one) are
+        not the breath: they stay as recorded / ride with their words. */
+    void pushPieces (Analysis& a, Segment seg)
+    {
+        std::vector<Segment> pieces;
+        for (int f = seg.start; f < seg.end;)
+        {
+            if (a.kind[(size_t) f] != unvoiced) { ++f; continue; }
+            int e = f;
+            while (e < seg.end && a.kind[(size_t) e] != silence) ++e;
+            // a hole of only 5 ms is not a real gap
+            while (e + 1 < seg.end && a.kind[(size_t) e] == silence && a.kind[(size_t) e + 1] != silence)
+            {
+                ++e;
+                while (e < seg.end && a.kind[(size_t) e] != silence) ++e;
+            }
+            Segment p = seg;
+            p.start = f;
+            p.end = e;
+            pieces.push_back (p);
+            f = e;
+        }
+        if (pieces.size() <= 1 || ! seg.breath)
+        {
+            if (pieces.size() > 1) for (auto& p : pieces) a.segments.push_back (p);
+            else a.segments.push_back (seg);
+            return;
+        }
+        const int n = (int) a.kind.size();
+        auto& first = pieces.front();
+        auto& last = pieces.back();
+        const bool tail = first.start > 0 && a.kind[(size_t) first.start - 1] == voiced;
+        const bool onset = last.end < n && a.kind[(size_t) last.end] == voiced;
+        if (tail) first.breath = false;
+        if (onset) last.breath = false;
+        bool any = false;
+        for (auto& p : pieces) any = any || p.breath;
+        if (! any)
+        {
+            // only the two glued ends: the longer one is the breath
+            auto& longer = (first.end - first.start) >= (last.end - last.start) ? first : last;
+            longer.breath = true;
+        }
+        for (auto& p : pieces) a.segments.push_back (p);
+    }
+}
+
 Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* cancel)
 {
     Analysis a;
@@ -388,7 +440,7 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
             seg.start = f;
             seg.end = e;
             const double dur = (e - f) * hopSeconds;
-            double sumL = 0, sumH = 0, sumR = 0;
+            double sumL = 0, sumH = 0, sumR = 0, sumB = 0;
             int active = 0;
             for (int j = f; j < e; ++j)
             {
@@ -396,6 +448,7 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
                 sumL += std::pow (10.0, loud[(size_t) j] / 10.0);
                 sumH += eh[(size_t) j];
                 sumR += er[(size_t) j];
+                sumB += bright[(size_t) j];
                 ++active;
             }
             const float meanL = toDb (sumL / juce::jmax (1, active));
@@ -419,7 +472,18 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
                          && ((veryQuiet && ! (insideWord && dur < 0.12))
                              || gapBefore || gapAfter
                              || (dur >= 0.15 && ! insideWord) || dur >= 0.25);
-            a.segments.push_back (seg);
+            // Singers who breathe close to the mic, with no pause (legato), give breaths almost as
+            // loud as the singing, glued to the words on both sides. No consonant lasts this long
+            // without being a hissy "s", so a long, not hissy noise between words is a breath.
+            // A short dark one (air through the nose or mouth, no hiss) quieter than the singing
+            // is one too. Air always has some highs: a sound with none at all is a hum or a low
+            // sung bit the pitch finder missed, and must not be treated as a breath.
+            const float meanB = (float) (sumB / juce::jmax (1, active));
+            if (! seg.breath)
+                seg.breath = (dur >= 0.30 && meanB >= 0.05f && meanB < 0.45f && meanL < a.referenceDb + 1.0f)
+                             || (dur >= 0.12 && meanB >= 0.05f && meanB < 0.20f && meanL < a.referenceDb - 8.0f)
+                             || (dur >= 0.10 && meanB < 0.50f && meanL < a.referenceDb - 20.0f);
+            pushPieces (a, seg);
             f = e;
         }
     }

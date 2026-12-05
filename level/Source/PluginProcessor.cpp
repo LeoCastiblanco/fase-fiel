@@ -400,6 +400,26 @@ void LevelProcessor::toggleBreath (int segment)
     rebuildCurve();
 }
 
+bool LevelProcessor::splitSegment (int segment, int frame)
+{
+    commitPendingKnobs();
+    {
+        const juce::ScopedLock l (analysisLock);
+        if (! juce::isPositiveAndBelow (segment, (int) analysis.segments.size())) return false;
+        auto& s = analysis.segments[(size_t) segment];
+        if (frame <= s.start || frame >= s.end) return false;
+        auto right = s;
+        s.end = frame;
+        s.manual = true;
+        right.start = frame;
+        right.manual = true;
+        analysis.segments.insert (analysis.segments.begin() + segment + 1, right);
+    }
+    markEdited();
+    rebuildCurve();
+    return true;
+}
+
 void LevelProcessor::resetBreath (int segment) { setBreathOffset (segment, 0.0f); }
 
 //==============================================================================
@@ -445,7 +465,7 @@ void LevelProcessor::applyUndoState (const UndoState& u)
     {
         const juce::ScopedLock l (analysisLock);
         // Breath edits only apply to the take they were made on.
-        if (u.analysisId == analysisId && u.segments.size() == analysis.segments.size())
+        if (u.analysisId == analysisId) // a cut changes how many pieces there are: restore them all
         {
             analysis.segments = u.segments;
             segs = true;

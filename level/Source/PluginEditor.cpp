@@ -63,7 +63,7 @@ LevelScreen::LevelScreen (LevelProcessor& p) : proc (p)
     setTooltip (juce::String::fromUTF8 (
         "Gris: tu voz original. Ámbar: tu voz nivelada. Azul: respiraciones. Línea crema: el volumen que aplica.\n"
         "Arrastra una respiración arriba/abajo para cambiar solo esa. Doble clic en ella: la deja como estaba. "
-        "Clic derecho: \"esto no es respiración\" (o al revés).\n"
+        "Clic derecho: \"esto no es respiración\" (o al revés). Alt + clic: corta la parte azul en ese punto.\n"
         "Zoom: rueda del mouse o pellizca el trackpad. Arrastra para moverte. Doble clic: zoom / ver todo."));
 }
 
@@ -421,6 +421,21 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
     {
         const int s = segmentAt (e.position.x, false);
         if (s >= 0) { proc.toggleBreath (s); selected = s; update(); repaint(); }
+        return;
+    }
+    if (e.mods.isAltDown())
+    {
+        // Scissors: cut a blue piece in two right here, to move only one part of it.
+        const int f = frameAt (e.position.x);
+        for (int i = 0; i < (int) disp.segments.size(); ++i)
+        {
+            const auto& sg = disp.segments[(size_t) i];
+            if (f > sg.start && f < sg.end)
+            {
+                if (proc.splitSegment (i, f)) { selected = i + 1; update(); repaint(); }
+                return;
+            }
+        }
         return;
     }
     const int s = segmentAt (e.position.x, true);
