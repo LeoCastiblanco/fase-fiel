@@ -1,0 +1,72 @@
+name: LACH zoom con mouse (5 plugins)
+
+# Builds the 5 LACH plugins that got mouse zoom (wheel = zoom, Shift+wheel = sideways) from this branch.
+on:
+  push:
+    branches: [ 'claude/project-thread-a7q53v' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  plugin:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: sound-replacement, dir: .,         target: FaseFiel,      zip: LACHSoundReplacement }
+          - { name: background,        dir: voxsync,   target: VoxSync,       zip: LACHBackground }
+          - { name: drums,             dir: drums,     target: PimpMyDrums,   zip: LACHDrums }
+          - { name: level,             dir: level,     target: PimpMyLevel,   zip: LACHLevel }
+          - { name: drum-level,        dir: drumlevel, target: LACHDrumLevel, zip: LACHDrumLevel }
+    name: ${{ matrix.name }}
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Company name check
+        working-directory: ${{ matrix.dir }}
+        run: grep -q 'COMPANY_NAME "LACH Music"' CMakeLists.txt
+      - name: Configure
+        working-directory: ${{ matrix.dir }}
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - name: Build VST3
+        working-directory: ${{ matrix.dir }}
+        run: cmake --build build --config Release --parallel 4 --target ${{ matrix.target }}_VST3
+      - name: Sign (ad-hoc) and zip
+        working-directory: ${{ matrix.dir }}
+        run: |
+          mkdir -p out
+          cp -R build/${{ matrix.target }}_artefacts/Release/VST3/*.vst3 out/
+          for b in out/*.vst3; do
+            codesign --force --deep --sign - "$b"
+            codesign --verify --deep --strict -v "$b"
+            grep -q '"LACH Music"' "$b"/Contents/Resources/moduleinfo.json
+          done
+          ditto -c -k out ${{ matrix.zip }}-zoom-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.zip }}
+          path: ${{ matrix.dir }}/${{ matrix.zip }}-zoom-macOS.zip
+
+  publish:
+    needs: plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+      - name: Collect
+        run: |
+          mkdir -p files
+          cp dl/*/*.zip files/
+          ls -l files
+          test "$(ls files/*.zip | wc -l)" = 5
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: zoom-descarga
+          target_commitish: ${{ github.sha }}
+          name: LACH - zoom con mouse (5 plugins)
+          body: LACH Level, Background, Drums, Drum Level y Sound Replacement con zoom de rueda del mouse.
+          make_latest: false
+          files: files/*.zip

@@ -211,6 +211,25 @@ void SlotPanel::paintOverChildren (juce::Graphics& g)
     g.drawText (juce::String::fromUTF8 ("WAV  \xc2\xb7  AIFF  \xc2\xb7  FLAC  \xc2\xb7  MP3"), zone.withTrimmedTop (34.0f), juce::Justification::centred, false);
 }
 
+namespace
+{
+    // Mouse wheel: each click of the wheel is one fixed zoom step (macOS sends tiny numbers for a
+    // normal mouse, so using them directly made the zoom crawl). Trackpad / smooth wheels: continuous.
+    double wheelZoomFactor (const juce::MouseWheelDetails& d)   // > 1 = zoom in
+    {
+        if (d.isSmooth) return std::exp ((double) d.deltaY * 2.0);
+        return d.deltaY > 0.0f ? 1.3 : (d.deltaY < 0.0f ? 1.0 / 1.3 : 1.0);
+    }
+
+    // Sideways move, as a fraction of what is on screen (Shift + wheel or trackpad swipe).
+    double wheelPanAmount (const juce::MouseWheelDetails& d)
+    {
+        const float v = std::abs (d.deltaX) > std::abs (d.deltaY) ? d.deltaX : d.deltaY;
+        if (d.isSmooth) return (double) v * 0.5;
+        return v > 0.0f ? 0.15 : (v < 0.0f ? -0.15 : 0.0);
+    }
+}
+
 //==============================================================================
 WaveformDisplay::WaveformDisplay (FaseFielProcessor& p)
     : proc (p),
@@ -221,7 +240,8 @@ WaveformDisplay::WaveformDisplay (FaseFielProcessor& p)
     thresholdParam = proc.apvts.getParameter (FaseFielProcessor::slotPrefix (0) + "threshold");
     setTooltip ("UMBRAL: arrastra la linea naranja hacia arriba o abajo. Solo los golpes cuya linea blanca "
                 "pasa por encima de ella disparan el sample. Bajala para que agarre las ghost notes, "
-                "subela para ignorarlas. Doble clic: valor inicial.");
+                "subela para ignorarlas. Doble clic: valor inicial.\n"
+                "Zoom: rueda del mouse (o Cmd + rueda) donde está el cursor, o pellizca el trackpad. Shift + rueda: mirar hacia atrás / adelante.");
 }
 
 float WaveformDisplay::levelOf (float v) noexcept
@@ -286,6 +306,45 @@ void WaveformDisplay::mouseDoubleClick (const juce::MouseEvent&)
     repaint();
 }
 
+void WaveformDisplay::clampView()
+{
+    const int numCols = (int) history.size();
+    visibleCols = juce::jlimit (juce::jmin (numCols, 60), numCols, visibleCols);
+    colsBack = juce::jlimit (0, numCols - visibleCols, colsBack);
+}
+
+void WaveformDisplay::zoomAt (float x, double factor)
+{
+    const int numCols = (int) history.size();
+    const auto screen = screenArea();
+    const int start = numCols - colsBack - visibleCols;
+    const double anchor = start + (double) (x - screen.getX()) / juce::jmax (1.0f, screen.getWidth()) * visibleCols;
+    const int newVis = juce::jlimit (juce::jmin (numCols, 60), numCols, (int) std::lround (visibleCols / factor));
+    const double newStart = anchor - (anchor - start) * (double) newVis / visibleCols;
+    visibleCols = newVis;
+    colsBack = (int) std::lround (numCols - newStart - newVis);
+    clampView();
+    repaint();
+}
+
+void WaveformDisplay::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (std::abs (w.deltaX) > std::abs (w.deltaY) || e.mods.isShiftDown())
+    {
+        // Shift + wheel or trackpad swipe: look back (or forward again)
+        colsBack += (int) std::lround (wheelPanAmount (w) * visibleCols);
+        clampView();
+        repaint();
+        return;
+    }
+    zoomAt (e.position.x, wheelZoomFactor (w));   // plain wheel or Cmd + wheel
+}
+
+void WaveformDisplay::mouseMagnify (const juce::MouseEvent& e, float scale)
+{
+    zoomAt (e.position.x, juce::jmax (0.2f, scale));
+}
+
 void WaveformDisplay::update()
 {
     if (const float thr = thresholdDb(); ! juce::exactlyEqual (thr, shownThreshold))
@@ -303,6 +362,7 @@ void WaveformDisplay::update()
         history[(size_t) writePos] = incoming[(size_t) i];
         writePos = (writePos + 1) % (int) history.size();
     }
+    if (colsBack > 0) { colsBack += n; clampView(); }   // looking back: keep the same moment on screen
     repaint();
 }
 
@@ -354,15 +414,17 @@ void WaveformDisplay::paint (juce::Graphics& g)
     const auto markerPink = juce::Colour (0xffff7fc8); // pink
 
     const int numCols = (int) history.size();
-    const float colW = screen.getWidth() / (float) numCols;
+    const int visCols = juce::jlimit (1, numCols, visibleCols);
+    const int startCol = juce::jlimit (0, numCols - visCols, numCols - colsBack - visCols);
+    const float colW = screen.getWidth() / (float) visCols;
 
     g.saveState();
     g.reduceClipRegion (screen.toNearestInt());
 
     // Waveforms: oldest on the left, newest on the right.
-    for (int i = 0; i < numCols; ++i)
+    for (int i = 0; i < visCols; ++i)
     {
-        const auto& c = history[(size_t) ((writePos + i) % numCols)];
+        const auto& c = history[(size_t) ((writePos + startCol + i) % numCols)];
         const float x = screen.getX() + (float) i * colW;
 
         g.setColour (waveColour);
@@ -384,9 +446,9 @@ void WaveformDisplay::paint (juce::Graphics& g)
     // What the detector hears (after FOCO), drawn as a thin white outline.
     {
         juce::Path top, bottom;
-        for (int i = 0; i < numCols; ++i)
+        for (int i = 0; i < visCols; ++i)
         {
-            const auto& c = history[(size_t) ((writePos + i) % numCols)];
+            const auto& c = history[(size_t) ((writePos + startCol + i) % numCols)];
             const float x = screen.getX() + ((float) i + 0.5f) * colW;
             const float db = juce::Decibels::gainToDecibels (c.detector, floorDb);
             if (i == 0) { top.startNewSubPath (x, yOfDb (db, 1.0f)); bottom.startNewSubPath (x, yOfDb (db, -1.0f)); }
@@ -405,9 +467,9 @@ void WaveformDisplay::paint (juce::Graphics& g)
     }
 
     // Hit markers.
-    for (int i = 0; i < numCols; ++i)
+    for (int i = 0; i < visCols; ++i)
     {
-        const auto& c = history[(size_t) ((writePos + i) % numCols)];
+        const auto& c = history[(size_t) ((writePos + startCol + i) % numCols)];
         if (c.hits == 0)
             continue;
 
@@ -435,6 +497,16 @@ void WaveformDisplay::paint (juce::Graphics& g)
         g.setColour (juce::Colour (0xff1a1205));
         g.setFont (sans (11.0f, true));
         g.drawText ("UMBRAL " + juce::String (thrDb, 1) + " dB", tag,
+                    juce::Justification::centred, false);
+    }
+
+    if (visCols < numCols || colsBack > 0)
+    {
+        g.setFont (sans (11.0f, true));
+        g.setColour (juce::Colours::white.withAlpha (0.6f));
+        juce::String z = "ZOOM x" + juce::String ((double) numCols / visCols, 1);
+        if (colsBack > 0) z << juce::String::fromUTF8 ("  ·  ATRÁS");
+        g.drawText (z, juce::Rectangle<float> (screen.getCentreX() - 90.0f, screen.getY() + 4.0f, 180.0f, 14.0f),
                     juce::Justification::centred, false);
     }
 

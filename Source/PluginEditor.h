@@ -66,6 +66,8 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float) override;
 
     /** The screen draws levels in dB: 0 at the centre line (-60 dB) to 1 at the edge (0 dB). */
     static constexpr float floorDb = -60.0f;
@@ -83,6 +85,10 @@ private:
     int writePos = 0;
     float shownThreshold = 1.0f;
     bool dragging = false;
+    // Zoom: how many of the newest columns fill the screen, and how far back from "now" the view is.
+    int visibleCols = FaseFielProcessor::displayColumns, colsBack = 0;
+    void zoomAt (float x, double factor);
+    void clampView();
 };
 
 //==============================================================================

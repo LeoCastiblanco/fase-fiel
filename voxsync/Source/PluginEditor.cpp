@@ -1,0 +1,1239 @@
+#include "PluginEditor.h"
+#include "BinaryData.h"
+
+using namespace Neon;
+
+namespace
+{
+    using Stage = VoxSyncProcessor::Stage;
+
+    // Colours of the three voices on the screen.
+    const juce::Colour guideColour   = blue;
+    const juce::Colour alignedColour = cyan;
+    const juce::Colour dubColour     = indigo;
+    const juce::Colour offColour     { 0xffff5fa2 }; // the original take when it is out of time
+
+    /** Screen level in dB: 0 at -60 dB, 1 at 0 dB. */
+    float levelOf (float v) noexcept
+    {
+        const float db = juce::Decibels::gainToDecibels (std::abs (v), -60.0f);
+        return (db + 60.0f) / 60.0f;
+    }
+
+    juce::String timeString (double seconds)
+    {
+        const int s = juce::jmax (0, (int) seconds);
+        return juce::String (s / 60) + ":" + juce::String (s % 60).paddedLeft ('0', 2);
+    }
+
+    bool blinkPhase() { return (juce::Time::getMillisecondCounter() / 400) % 2 == 0; }
+
+    /** Segmented level meter. */
+    void drawMeter (juce::Graphics& g, juce::Rectangle<float> r, float level, juce::Colour c)
+    {
+        const int segs = 18;
+        const float gap = 2.0f, w = (r.getWidth() - gap * (segs - 1)) / segs;
+        for (int i = 0; i < segs; ++i)
+        {
+            const bool lit = (float) i / segs < level;
+            auto s = juce::Rectangle<float> (r.getX() + (float) i * (w + gap), r.getY(), w, r.getHeight());
+            g.setColour (lit ? c : line.withAlpha (0.35f));
+            g.fillRect (s);
+            if (lit)
+            {
+                g.setColour (c.withAlpha (0.25f));
+                g.fillRect (s.expanded (1.0f, 2.0f));
+            }
+        }
+    }
+}
+
+//==============================================================================
+LabelledKnob::LabelledKnob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
+                            const juce::String& t, const juce::String& tooltip, juce::Colour accent)
+    : title (t)
+{
+    slider.setSliderStyle (juce::Slider::RotaryVerticalDrag);
+    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 76, 18);
+    slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f,
+                                juce::MathConstants<float>::pi * 2.75f, true);
+    slider.setTooltip (tooltip);
+    slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
+    slider.setColour (juce::Slider::textBoxTextColourId, accent.interpolatedWith (ice, 0.5f));
+    slider.setColour (juce::Slider::textBoxOutlineColourId, line.withAlpha (0.7f));
+    slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff020812));
+    addAndMakeVisible (slider);
+    attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
+    slider.setDoubleClickReturnValue (true, state.getParameterRange (paramId).convertFrom0to1 (
+                                                state.getParameter (paramId)->getDefaultValue()));
+}
+
+void LabelledKnob::resized() { slider.setBounds (getLocalBounds().withTrimmedTop (18)); }
+
+void LabelledKnob::paint (juce::Graphics& g)
+{
+    g.setColour (textDim);
+    g.setFont (wide (10.5f, 0.22f));
+    g.drawText (title, getLocalBounds().removeFromTop (18), juce::Justification::centred, false);
+}
+
+namespace
+{
+    // Mouse wheel: each click of the wheel is one fixed zoom step (macOS sends tiny numbers for a
+    // normal mouse, so using them directly made the zoom crawl). Trackpad / smooth wheels: continuous.
+    double wheelZoomFactor (const juce::MouseWheelDetails& d)   // > 1 = zoom in
+    {
+        if (d.isSmooth) return std::exp ((double) d.deltaY * 2.0);
+        return d.deltaY > 0.0f ? 1.3 : (d.deltaY < 0.0f ? 1.0 / 1.3 : 1.0);
+    }
+
+    // Sideways move, as a fraction of what is on screen (Shift + wheel or trackpad swipe).
+    double wheelPanAmount (const juce::MouseWheelDetails& d)
+    {
+        const float v = std::abs (d.deltaX) > std::abs (d.deltaY) ? d.deltaX : d.deltaY;
+        if (d.isSmooth) return (double) v * 0.5;
+        return v > 0.0f ? 0.15 : (v < 0.0f ? -0.15 : 0.0);
+    }
+
+    /** "COMPÁS 12 · 3": where Ableton is now. */
+    void drawBarCounter (juce::Graphics& g, VoxSyncProcessor& proc, juce::Rectangle<float> r)
+    {
+        const auto mus = proc.getMusical();
+        const double barQ = mus.num * 4.0 / mus.den, beatQ = 4.0 / mus.den;
+        const int bar = (int) std::floor (mus.ppq / barQ + 1.0e-9);
+        const int beat = (int) std::floor ((mus.ppq - bar * barQ) / beatQ + 1.0e-9) + 1;
+        g.setColour (juce::Colour (0xff030a18).withAlpha (0.9f));
+        g.fillPath (chamfered (r, 5.0f));
+        g.setColour (proc.isHostPlaying() ? cyan : line.brighter (0.3f));
+        g.strokePath (chamfered (r, 5.0f), juce::PathStrokeType (1.0f));
+        g.setColour (textDim);
+        g.setFont (wide (8.5f, 0.25f));
+        g.drawText (juce::String::fromUTF8 ("COMPÁS"), r.withTrimmedLeft (8.0f), juce::Justification::centredLeft, false);
+        g.setColour (proc.isHostPlaying() ? ice : text);
+        g.setFont (mono (13.0f));
+        g.drawText (juce::String (bar + 1) + juce::String::fromUTF8 (" · ") + juce::String (beat), r.withTrimmedRight (8.0f),
+                    juce::Justification::centredRight, false);
+    }
+}
+
+//==============================================================================
+void VoxScreen::update()
+{
+    const auto st = proc.getStage();
+    const auto len = proc.getCaptureLength();
+    const auto pos = proc.getPlayPosition();
+    const auto gen = proc.getRenderGeneration();
+    const bool b = blinkPhase();
+
+    if (gen != generation || len != shownLength || st == Stage::capturing)
+    {
+        proc.copyPeaks (guide, dub, aligned);
+        generation = gen;
+    }
+    const float target = proc.apvts.getRawParameterValue ("listen")->load() > 0.5f ? 1.0f : 0.0f;
+    bool animating = false;
+    if (std::abs (listenBlend - target) > 0.001f)
+    {
+        listenBlend += (target - listenBlend) * 0.35f;
+        if (std::abs (listenBlend - target) < 0.02f) listenBlend = target;
+        animating = true;
+    }
+
+    // While playing zoomed in, turn the page when the song position leaves the view.
+    if (proc.isHostPlaying() && viewLen < 0.999 && len > 0)
+    {
+        const double rel = (double) (pos - proc.getCaptureOrigin()) / (double) len;
+        if (rel > viewStart + viewLen || (rel >= 0.0 && rel < viewStart))
+        {
+            viewStart = rel - viewLen * 0.1;
+            clampView();
+            animating = true;
+        }
+    }
+
+    if (animating || len != shownLength || pos != shownPos || st != shownStage || b != blink || st == Stage::capturing)
+    {
+        shownLength = len; shownPos = pos; shownStage = st; blink = b;
+        repaint();
+    }
+}
+
+void VoxScreen::clampView()
+{
+    viewLen = juce::jlimit (minViewLen(), 1.0, viewLen);
+    viewStart = juce::jlimit (0.0, 1.0 - viewLen, viewStart);
+}
+
+double VoxScreen::minViewLen() const
+{
+    // Zoom in down to about half a second across the screen.
+    const double secs = (double) juce::jmax ((juce::int64) 1, proc.getCaptureLength()) / juce::jmax (1.0, proc.getSampleRateUsed());
+    return juce::jlimit (0.0005, 1.0, 0.5 / secs);
+}
+
+void VoxScreen::zoomAround (double frac, double factor)
+{
+    const double newLen = juce::jlimit (minViewLen(), 1.0, viewLen / factor);
+    const double anchor = viewStart + frac * viewLen;
+    viewStart = anchor - frac * newLen;
+    viewLen = newLen;
+    clampView();
+    repaint();
+}
+
+double VoxScreen::fracAt (float x) const
+{
+    return lastLaneW > 0.0f ? juce::jlimit (0.0, 1.0, (double) ((x - lastLaneX) / lastLaneW)) : 0.5;
+}
+
+void VoxScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (proc.getCaptureLength() <= 0 || proc.isGuideRole()) return;
+    if (std::abs (w.deltaX) > std::abs (w.deltaY) || e.mods.isShiftDown())
+    {
+        viewStart -= wheelPanAmount (w) * viewLen;   // sideways: trackpad swipe or Shift + wheel
+        clampView();
+        repaint();
+        return;
+    }
+    zoomAround (fracAt (e.position.x), wheelZoomFactor (w));   // plain wheel or Cmd + wheel
+}
+
+void VoxScreen::mouseMagnify (const juce::MouseEvent& e, float scale)
+{
+    if (proc.getCaptureLength() <= 0 || proc.isGuideRole()) return;
+    zoomAround (fracAt (e.position.x), scale);
+}
+
+void VoxScreen::mouseDown (const juce::MouseEvent& e)
+{
+    dragAnchor = -1.0;
+    if (zoomInArea.contains (e.position))  { zoomAround (0.5, 2.0); return; }
+    if (zoomOutArea.contains (e.position)) { zoomAround (0.5, 0.5); return; }
+    if (zoomAllArea.contains (e.position)) { viewStart = 0.0; viewLen = 1.0; repaint(); return; }
+    dragAnchor = viewStart;
+}
+
+void VoxScreen::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragAnchor < 0.0 || lastLaneW <= 0.0f) return;
+    viewStart = dragAnchor - (double) e.getDistanceFromDragStartX() / lastLaneW * viewLen;
+    clampView();
+    repaint();
+}
+
+void VoxScreen::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (zoomInArea.contains (e.position) || zoomOutArea.contains (e.position)) return;
+    if (viewLen < 0.999) { viewStart = 0.0; viewLen = 1.0; }
+    else zoomAround (fracAt (e.position.x), 4.0);
+    repaint();
+}
+
+void VoxScreen::mouseMove (const juce::MouseEvent& e)
+{
+    const bool overButton = zoomInArea.contains (e.position) || zoomOutArea.contains (e.position) || zoomAllArea.contains (e.position);
+    setMouseCursor (overButton ? juce::MouseCursor::PointingHandCursor
+                               : viewLen < 0.999 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+void VoxScreen::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    auto frame = chamfered (bounds.reduced (1.0f), 20.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff06142c), 0, bounds.getY(),
+                                             juce::Colour (0xff020610), 0, bounds.getBottom(), false));
+    g.fillPath (frame);
+
+    g.saveState();
+    g.reduceClipRegion (frame);
+    drawGrid (g, bounds, 24.0f, 0.045f);
+    // Faint scanlines.
+    g.setColour (juce::Colours::black.withAlpha (0.18f));
+    for (float y = bounds.getY(); y < bounds.getBottom(); y += 3.0f)
+        g.drawHorizontalLine ((int) y, bounds.getX(), bounds.getRight());
+    g.restoreState();
+
+    g.setColour (line);
+    g.strokePath (frame, juce::PathStrokeType (1.0f));
+    {
+        juce::Path corners;
+        const auto r = bounds.reduced (1.0f);
+        corners.startNewSubPath (r.getX(), r.getY() + 60.0f);
+        corners.lineTo (r.getX(), r.getY() + 20.0f);
+        corners.lineTo (r.getX() + 20.0f, r.getY());
+        corners.lineTo (r.getX() + 90.0f, r.getY());
+        corners.startNewSubPath (r.getRight(), r.getBottom() - 60.0f);
+        corners.lineTo (r.getRight(), r.getBottom() - 20.0f);
+        corners.lineTo (r.getRight() - 20.0f, r.getBottom());
+        corners.lineTo (r.getRight() - 90.0f, r.getBottom());
+        drawGlowPath (g, corners, cyan, 1.5f);
+    }
+
+    const double sr = juce::jmax (1.0, proc.getSampleRateUsed());
+    const auto len = proc.getCaptureLength();
+    const int numPeaks = (int) guide.size();
+    const auto stage = proc.getStage();
+
+    auto inner = bounds.reduced (22.0f, 14.0f);
+    auto ruler = inner.removeFromBottom (16.0f);
+    auto topLane = inner.removeFromTop (inner.getHeight() * 0.5f).reduced (0.0f, 5.0f);
+    auto bottomLane = inner.reduced (0.0f, 5.0f);
+
+    for (auto lane : { topLane, bottomLane })
+    {
+        g.setColour (cyan.withAlpha (0.12f));
+        g.drawHorizontalLine ((int) lane.getCentreY(), lane.getX(), lane.getRight());
+    }
+
+    if (proc.isGuideRole())
+    {
+        // GUIA mode: show what has been recorded of the guide so far.
+        g.setColour (text);
+        g.setFont (wide (13.0f, 0.3f));
+        g.drawText (juce::String::fromUTF8 ("ESTA PISTA ES LA GUÍA"), bottomLane.withTrimmedTop (bottomLane.getHeight() * 0.25f).removeFromTop (22.0f),
+                    juce::Justification::centred, false);
+        g.setColour (textDim);
+        g.setFont (font (14.0f));
+        g.drawText (juce::String::fromUTF8 ("Las pistas con LACH Background en modo DOBLE la usan solas. No hace falta Sidechain."),
+                    bottomLane.withTrimmedTop (bottomLane.getHeight() * 0.25f + 26.0f).removeFromTop (22.0f),
+                    juce::Justification::centred, false);
+        g.setColour (cyan);
+        g.setFont (wide (10.0f, 0.22f));
+        g.drawText (proc.isGuideFileLocated() ? juce::String::fromUTF8 ("GUÍA CARGADA Y UBICADA: ") + proc.getLoadedFileName().toUpperCase()
+                                              : juce::String::fromUTF8 ("GRABA LA GUÍA AL DARLE PLAY · O ARRASTRA AQUÍ LA GUÍA CONSOLIDADA (CMD+J)"),
+                    bottomLane.withTrimmedTop (bottomLane.getHeight() * 0.25f + 52.0f).removeFromTop (18.0f),
+                    juce::Justification::centred, false);
+        if (numPeaks > 0 && len > 0)
+        {
+            const float mid = topLane.getCentreY(), half = topLane.getHeight() * 0.48f, width = topLane.getWidth();
+            juce::Path top;
+            juce::Path shape;
+            shape.startNewSubPath (topLane.getX(), mid);
+            std::vector<float> lv ((size_t) width);
+            for (int x = 0; x < (int) width; ++x)
+            {
+                const int a = (int) ((double) x / width * numPeaks);
+                const int b2 = juce::jmax (a + 1, (int) ((double) (x + 1) / width * numPeaks));
+                float p = 0.0f;
+                for (int i = a; i < b2 && i < numPeaks; ++i) p = juce::jmax (p, guide[(size_t) i]);
+                lv[(size_t) x] = levelOf (p) * half;
+                shape.lineTo (topLane.getX() + (float) x, mid - lv[(size_t) x]);
+                if (x == 0) top.startNewSubPath (topLane.getX(), mid - lv[0]); else top.lineTo (topLane.getX() + (float) x, mid - lv[(size_t) x]);
+            }
+            for (int x = (int) width - 1; x >= 0; --x) shape.lineTo (topLane.getX() + (float) x, mid + lv[(size_t) x]);
+            shape.closeSubPath();
+            g.setGradientFill (juce::ColourGradient (guideColour.withAlpha (0.6f), 0, mid - half, guideColour.withAlpha (0.15f), 0, mid, true));
+            g.fillPath (shape);
+            drawGlowPath (g, top, cyan, 1.0f);
+        }
+        g.setColour (cyan);
+        g.setFont (wide (10.0f, 0.2f));
+        g.drawText (juce::String::fromUTF8 ("GUÍA GRABADA  ") + timeString (proc.getGuideRecordedSeconds()),
+                    topLane.withHeight (16.0f).translated (6.0f, 2.0f), juce::Justification::centredLeft, false);
+        drawBarCounter (g, proc, { bounds.getRight() - 356.0f, bounds.getY() + 12.0f, 140.0f, 20.0f });
+        return;
+    }
+
+    if (numPeaks == 0 || len <= 0)
+    {
+        // Instructions, as a HUD card.
+        auto card = bounds.withSizeKeepingCentre (560.0f, 128.0f);
+        g.setColour (juce::Colour (0xff030a18).withAlpha (0.85f));
+        g.fillPath (chamfered (card, 12.0f));
+        g.setColour (line);
+        g.strokePath (chamfered (card, 12.0f), juce::PathStrokeType (1.0f));
+
+        const juce::String steps[] = {
+            juce::String::fromUTF8 ("En la pista de la VOZ GUÍA pon este plugin en modo GUÍA"),
+            juce::String::fromUTF8 ("En esta pista (el doble) deja DOBLE y pulsa CAPTURAR"),
+            juce::String::fromUTF8 ("Dale PLAY a toda la canción y al final STOP") };
+        auto rows = card.reduced (28.0f, 18.0f);
+        const float rowH = rows.getHeight() / 3.0f;
+        for (int i = 0; i < 3; ++i)
+        {
+            auto row = rows.removeFromTop (rowH);
+            auto num = row.removeFromLeft (30.0f).withSizeKeepingCentre (22.0f, 22.0f);
+            g.setColour (cyan.withAlpha (0.12f));
+            g.fillPath (chamfered (num, 5.0f));
+            g.setColour (cyan);
+            g.strokePath (chamfered (num, 5.0f), juce::PathStrokeType (1.0f));
+            g.setFont (mono (12.0f));
+            g.drawText (juce::String (i + 1), num, juce::Justification::centred, false);
+            g.setColour (text);
+            g.setFont (font (15.0f));
+            g.drawText (steps[i], row.withTrimmedLeft (10.0f), juce::Justification::centredLeft, false);
+        }
+        g.setColour (cyan);
+        g.setFont (wide (10.5f, 0.25f));
+        g.drawText (juce::String::fromUTF8 ("O ARRASTRA AQUÍ LA VOZ YA CONSOLIDADA (CMD+J) · NO HACE FALTA GRABAR"),
+                    card.translated (0.0f, card.getHeight() + 8.0f).withHeight (18.0f), juce::Justification::centred, false);
+        if (stage == Stage::armed && blink)
+        {
+            g.setColour (alert);
+            g.setFont (wide (12.0f, 0.3f));
+            g.drawText ("ESPERANDO PLAY", bounds.withTrimmedTop (bounds.getHeight() - 40.0f),
+                        juce::Justification::centred, false);
+        }
+        drawBarCounter (g, proc, { bounds.getRight() - 356.0f, bounds.getY() + 12.0f, 140.0f, 20.0f });
+        return;
+    }
+
+    const float width = topLane.getWidth();
+    clampView();
+    lastLaneX = topLane.getX();
+    lastLaneW = width;
+
+    // Zoom: which part of the capture is visible (peaks index range).
+    const double firstPeak = viewStart * numPeaks;
+    const double peaksPerPx = viewLen * numPeaks / width;
+
+    auto levelAt = [&] (const std::vector<float>& src, int x) -> float
+    {
+        if (src.empty()) return 0.0f;
+        const double a = firstPeak + x * peaksPerPx;
+        if (peaksPerPx < 1.0)
+        {
+            // Zoomed in further than the stored detail: glide between neighbouring points.
+            const int i = (int) a;
+            const float mu = (float) (a - i);
+            auto at = [&] (int k) { return (k >= 0 && k < (int) src.size()) ? levelOf (src[(size_t) k]) : 0.0f; };
+            return at (i) + mu * (at (i + 1) - at (i));
+        }
+        const int i0 = (int) a, i1 = juce::jmax (i0 + 1, (int) (a + peaksPerPx));
+        float p = 0.0f;
+        for (int i = i0; i < i1 && i < (int) src.size(); ++i) if (i >= 0) p = juce::jmax (p, src[(size_t) i]);
+        return levelOf (p);
+    };
+
+    std::vector<float> gl ((size_t) width), al ((size_t) width), ol ((size_t) width);
+    for (int x = 0; x < (int) width; ++x)
+    {
+        gl[(size_t) x] = levelAt (guide, x);
+        al[(size_t) x] = levelAt (aligned, x);
+        ol[(size_t) x] = levelAt (dub, x);
+    }
+
+    auto drawFilled = [&] (const std::vector<float>& lv, juce::Rectangle<float> lane, juce::Colour c, float alpha)
+    {
+        const float mid = lane.getCentreY(), half = lane.getHeight() * 0.46f;
+        juce::Path shape;
+        shape.startNewSubPath (lane.getX(), mid);
+        for (int x = 0; x < (int) width; ++x) shape.lineTo (lane.getX() + (float) x, mid - lv[(size_t) x] * half);
+        for (int x = (int) width - 1; x >= 0; --x) shape.lineTo (lane.getX() + (float) x, mid + lv[(size_t) x] * half);
+        shape.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (c.withAlpha (alpha), 0, mid - half, c.withAlpha (alpha * 0.35f), 0, mid, true));
+        g.fillPath (shape);
+    };
+
+    auto drawLine = [&] (const std::vector<float>& lv, juce::Rectangle<float> lane, juce::Colour c, float t, bool glow)
+    {
+        const float mid = lane.getCentreY(), half = lane.getHeight() * 0.46f;
+        juce::Path top, bottom;
+        for (int x = 0; x < (int) width; ++x)
+        {
+            const float h = lv[(size_t) x] * half;
+            const float px = lane.getX() + (float) x + 0.5f;
+            if (x == 0) { top.startNewSubPath (px, mid - h); bottom.startNewSubPath (px, mid + h); }
+            else        { top.lineTo (px, mid - h);          bottom.lineTo (px, mid + h); }
+        }
+        if (glow) { drawGlowPath (g, top, c, t); drawGlowPath (g, bottom, c, t); }
+        else
+        {
+            g.setColour (c);
+            g.strokePath (top, juce::PathStrokeType (t));
+            g.strokePath (bottom, juce::PathStrokeType (t));
+        }
+    };
+
+    g.saveState();
+    g.reduceClipRegion (frame);
+
+    // TOP: the guide (solid blue) against what you are hearing now. With ESCUCHAR ALINEADA on
+    // that is the aligned voice (cyan, sits right on the guide); off, it is your original take
+    // (pink, visibly early or late). The two cross-fade when you switch.
+    const bool hasAligned = ! aligned.empty();
+    const float t = hasAligned ? listenBlend : 0.0f;
+    std::vector<float> heard ((size_t) width);
+    for (size_t x = 0; x < heard.size(); ++x) heard[x] = ol[x] + t * (al[x] - ol[x]);
+
+    // A dragged-in voice not yet placed in the song: nothing to compare yet.
+    const bool fileWaiting = stage == Stage::locating || stage == Stage::waitingGuide;
+    if (! fileWaiting)
+    {
+        drawFilled (gl, topLane, guideColour, 0.75f);
+        if (t < 0.99f) drawLine (ol, topLane, offColour.withAlpha (1.0f - t), 1.3f, true);
+        if (t > 0.01f) drawLine (al, topLane, alignedColour.withAlpha (t), 1.3f, true);
+    }
+
+    // Sync bar under the top lane: cyan where the voice starts and stops with the guide,
+    // red where one sings and the other doesn't (out of time).
+    if (! fileWaiting)
+    {
+        auto bar = juce::Rectangle<float> (topLane.getX(), topLane.getBottom() + 1.0f, width, 4.0f);
+        g.setColour (line.withAlpha (0.4f));
+        g.fillRect (bar);
+        for (int x = 0; x < (int) width; ++x)
+        {
+            const float gv = gl[(size_t) x], hv = heard[(size_t) x];
+            if (juce::jmax (gv, hv) < 0.45f) continue;     // both silent
+            const bool off = std::abs (gv - hv) > 0.28f;
+            g.setColour (off ? alert : cyan.withAlpha (0.8f));
+            g.fillRect (bar.getX() + (float) x, bar.getY(), 1.0f, bar.getHeight());
+        }
+    }
+
+    // BOTTOM: your original take with the guide's outline, for reference.
+    drawFilled (ol, bottomLane, dubColour, 0.6f);
+    drawLine (gl, bottomLane, guideColour.withAlpha (0.8f), 1.0f, false);
+
+    // Ableton's bars along the bottom (like LACH Drums): a number on every bar line,
+    // bar.beat when zoomed in, and the bar at the left edge always visible.
+    {
+        const auto mus = proc.getMusical();
+        const double qPerSample = mus.bpm / 60.0 / sr;
+        const double barQ = mus.num * 4.0 / mus.den, beatQ = 4.0 / mus.den;
+        const double pos0 = (double) proc.getPlayPosition();
+        const double originS = (double) proc.getCaptureOrigin();
+        const double visStartS = originS + viewStart * (double) len, visLenS = viewLen * (double) len;
+        const double q0 = mus.ppq + (visStartS - pos0) * qPerSample;
+        const double q1 = q0 + visLenS * qPerSample;
+        const double visBars = (q1 - q0) / barQ;
+        auto xAtQ = [&] (double q) { return ruler.getX() + (float) ((q - q0) / (q1 - q0)) * width; };
+        int barStep = 1;
+        for (int st : { 1, 2, 4, 8, 16, 32, 64, 128 }) { barStep = st; if (visBars / st <= 12.0) break; }
+        const bool showBeats = visBars <= 4.0;
+        const float top = topLane.getY(), bottom = bottomLane.getBottom();
+        auto chip = juce::Rectangle<float> (ruler.getX() - 2.0f, ruler.getY(), 34.0f, ruler.getHeight());
+        g.setFont (mono (10.0f));
+        if (showBeats)
+            for (double q = std::ceil (q0 / beatQ - 1.0e-9) * beatQ; q <= q1; q += beatQ)
+            {
+                const int bar = (int) std::floor (q / barQ + 1.0e-9);
+                const int beat = (int) std::lround ((q - bar * barQ) / beatQ) + 1;
+                if (beat == 1) continue;
+                const float x = xAtQ (q);
+                g.setColour (cyan.withAlpha (0.05f));
+                g.drawVerticalLine ((int) x, top, bottom);
+                g.setColour (cyan.withAlpha (0.25f));
+                g.drawVerticalLine ((int) x, ruler.getY(), ruler.getY() + 3.0f);
+                g.setColour (textDim.withAlpha (0.6f));
+                if (x > chip.getRight() + 2.0f)
+                    g.drawText (juce::String (bar + 1) + "." + juce::String (beat),
+                            juce::Rectangle<float> (x + 3.0f, ruler.getY(), 48.0f, ruler.getHeight()), juce::Justification::centredLeft, false);
+            }
+        for (int bar = (int) std::ceil (q0 / barQ - 1.0e-9); bar * barQ <= q1; ++bar)
+        {
+            if (((bar % barStep) + barStep) % barStep != 0) continue;
+            const float x = xAtQ (bar * barQ);
+            g.setColour (cyan.withAlpha (0.13f));
+            g.drawVerticalLine ((int) x, top, bottom);
+            g.setColour (cyan.withAlpha (0.5f));
+            g.drawVerticalLine ((int) x, ruler.getY(), ruler.getY() + 6.0f);
+            g.setColour (text);
+            if (x > chip.getRight() + 2.0f)
+                g.drawText (juce::String (bar + 1), juce::Rectangle<float> (x + 3.0f, ruler.getY(), 48.0f, ruler.getHeight()),
+                            juce::Justification::centredLeft, false);
+        }
+        // The bar at the left edge, always shown.
+        const int leftBar = (int) std::floor (q0 / barQ) + 1;
+        g.setColour (juce::Colour (0xff030a18));
+        g.fillRect (chip);
+        g.setColour (cyan.withAlpha (0.6f));
+        g.drawRect (chip, 1.0f);
+        g.setColour (cyan);
+        g.drawText (juce::String (leftBar), chip, juce::Justification::centred, false);
+    }
+
+    // Song position: a bright scan line.
+    const auto rel = proc.getPlayPosition() - proc.getCaptureOrigin();
+    const double relFrac = (double) rel / (double) len;
+    if (rel >= 0 && rel <= len && relFrac >= viewStart && relFrac <= viewStart + viewLen)
+    {
+        const float x = topLane.getX() + (float) ((relFrac - viewStart) / viewLen) * width;
+        g.setGradientFill (juce::ColourGradient (ice.withAlpha (0.0f), x - 18.0f, 0, ice.withAlpha (0.12f), x, 0, false));
+        g.fillRect (x - 18.0f, topLane.getY(), 18.0f, bottomLane.getBottom() - topLane.getY());
+        g.setColour (ice);
+        g.fillRect (x - 0.75f, topLane.getY(), 1.5f, bottomLane.getBottom() - topLane.getY());
+    }
+
+    // Overview strip when zoomed: where the visible window is in the whole take.
+    if (viewLen < 0.999)
+    {
+        auto ov = juce::Rectangle<float> (bottomLane.getX(), bottomLane.getBottom() + 3.0f, width, 3.0f);
+        g.setColour (line.withAlpha (0.5f));
+        g.fillRect (ov);
+        g.setColour (cyan);
+        g.fillRect (ov.getX() + (float) viewStart * width, ov.getY(), juce::jmax (4.0f, (float) viewLen * width), ov.getHeight());
+    }
+    g.restoreState();
+
+    // Lane tags.
+    auto tag = [&g] (juce::Rectangle<float> lane, std::initializer_list<std::pair<juce::String, juce::Colour>> items)
+    {
+        auto r = juce::Rectangle<float> (lane.getX() + 4.0f, lane.getY() + 2.0f, 420.0f, 16.0f);
+        g.setFont (wide (10.0f, 0.18f));
+        float w = 14.0f;
+        for (auto& it : items) w += juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), it.first) + 28.0f;
+        auto box = r.withWidth (w);
+        g.setColour (juce::Colour (0xff030a18).withAlpha (0.85f));
+        g.fillPath (chamfered (box, 5.0f));
+        g.setColour (line);
+        g.strokePath (chamfered (box, 5.0f), juce::PathStrokeType (1.0f));
+        r.removeFromLeft (8.0f);
+        for (auto& it : items)
+        {
+            g.setColour (it.second);
+            g.fillEllipse (r.removeFromLeft (8.0f).withSizeKeepingCentre (6.0f, 6.0f));
+            const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), it.first) + 20.0f;
+            g.drawText (" " + it.first, r.removeFromLeft (tw), juce::Justification::centredLeft, false);
+        }
+    };
+    if (fileWaiting)
+        ;
+    else if (! aligned.empty() && listenBlend > 0.5f)
+        tag (topLane, { { juce::String::fromUTF8 ("GUÍA"), guideColour }, { "ESCUCHAS: ALINEADA", alignedColour } });
+    else
+        tag (topLane, { { juce::String::fromUTF8 ("GUÍA"), guideColour }, { "ESCUCHAS: ORIGINAL", offColour } });
+    if (fileWaiting)
+        tag (bottomLane, { { "VOZ CARGADA", dubColour } });
+    else
+        tag (bottomLane, { { "VOZ ORIGINAL", dubColour }, { juce::String::fromUTF8 ("GUÍA"), guideColour } });
+
+    // Zoom buttons (top right).
+    {
+        auto drawBtn = [&g] (juce::Rectangle<float> r, const juce::String& txt)
+        {
+            g.setColour (juce::Colour (0xff030a18).withAlpha (0.9f));
+            g.fillPath (chamfered (r, 5.0f));
+            g.setColour (cyan.withAlpha (0.7f));
+            g.strokePath (chamfered (r, 5.0f), juce::PathStrokeType (1.0f));
+            g.setColour (ice);
+            g.setFont (wide (txt.length() > 1 ? 9.5f : 14.0f, 0.15f));
+            g.drawText (txt, r, juce::Justification::centred, false);
+        };
+        zoomOutArea = { bounds.getRight() - 150.0f, bounds.getY() + 12.0f, 26.0f, 20.0f };
+        zoomInArea  = zoomOutArea.translated (30.0f, 0.0f);
+        zoomAllArea = zoomInArea.translated (30.0f, 0.0f).withWidth (60.0f);
+        drawBtn (zoomOutArea, juce::String::fromUTF8 ("−"));
+        drawBtn (zoomInArea, "+");
+        drawBtn (zoomAllArea, "TODO");
+        drawBarCounter (g, proc, { zoomOutArea.getX() - 206.0f, zoomOutArea.getY(), 140.0f, 20.0f });
+        if (viewLen < 0.999)
+        {
+            g.setColour (textDim);
+            g.setFont (mono (10.0f));
+            g.drawText ("x" + juce::String (1.0 / viewLen, viewLen > 0.1 ? 1 : 0),
+                        zoomOutArea.translated (-52.0f, 0.0f).withWidth (44.0f), juce::Justification::centredRight, false);
+        }
+    }
+
+    if (stage == Stage::locating || stage == Stage::waitingGuide)
+    {
+        // A dragged-in voice waits to be found in the song (or for the guide).
+        auto banner = bounds.withSizeKeepingCentre (600.0f, 64.0f).translated (0.0f, -bounds.getHeight() * 0.22f);
+        g.setColour (juce::Colour (0xff030a18).withAlpha (0.9f));
+        g.fillPath (chamfered (banner, 10.0f));
+        g.setColour (stage == Stage::waitingGuide ? alert : cyan);
+        g.strokePath (chamfered (banner, 10.0f), juce::PathStrokeType (1.2f));
+        juce::String title, sub;
+        if (stage == Stage::locating)
+        {
+            const double heard = proc.getLocateHeardSeconds();
+            title = heard > 0.5 ? juce::String::fromUTF8 ("ESCUCHANDO DÓNDE VA LA VOZ... ") + juce::String ((int) heard) + " s"
+                                : juce::String::fromUTF8 ("VOZ CARGADA · DALE PLAY EN CUALQUIER PARTE DE LA CANCIÓN");
+            sub = juce::String::fromUTF8 ("Archivo: ") + proc.getLoadedFileName();
+        }
+        else
+        {
+            title = juce::String::fromUTF8 ("VOZ UBICADA · FALTA LA GUÍA COMPLETA");
+            sub = juce::String::fromUTF8 ("Arrastra la guía consolidada al plugin en modo GUÍA, o dale PLAY a toda la canción.");
+        }
+        g.setColour (text);
+        g.setFont (wide (12.0f, 0.2f));
+        g.drawText (title, banner.withTrimmedBottom (26.0f).withTrimmedTop (8.0f), juce::Justification::centred, false);
+        g.setColour (textDim);
+        g.setFont (font (13.5f));
+        g.drawText (sub, banner.withTrimmedTop (34.0f).withTrimmedBottom (8.0f), juce::Justification::centred, true);
+    }
+
+    if (stage == Stage::capturing)
+    {
+        auto rec = juce::Rectangle<float> (bounds.getRight() - 290.0f, bounds.getY() + 14.0f, 96.0f, 18.0f);
+        g.setColour (alert.withAlpha (blink ? 1.0f : 0.35f));
+        g.fillEllipse (rec.removeFromLeft (10.0f).withSizeKeepingCentre (8.0f, 8.0f));
+        g.setFont (wide (10.5f, 0.25f));
+        g.drawText (" GRABANDO", rec, juce::Justification::centredLeft, false);
+    }
+    else if (stage == Stage::analysing)
+    {
+        g.setColour (juce::Colour (0xff020610).withAlpha (0.6f));
+        g.fillPath (frame);
+        // Spinning arc.
+        const auto c = bounds.getCentre().translated (0.0f, -14.0f);
+        const float ang = (float) (juce::Time::getMillisecondCounter() % 1200) / 1200.0f * juce::MathConstants<float>::twoPi;
+        juce::Path arc;
+        arc.addCentredArc (c.x, c.y, 20.0f, 20.0f, 0.0f, ang, ang + 4.2f, true);
+        drawGlowPath (g, arc, cyan, 2.0f);
+        g.setColour (cyan);
+        g.setFont (wide (14.0f, 0.4f));
+        g.drawText ("ALINEANDO", bounds.withTrimmedTop (bounds.getHeight() * 0.5f + 16.0f).removeFromTop (24.0f),
+                    juce::Justification::centred, false);
+    }
+}
+
+//==============================================================================
+DragTile::DragTile (VoxSyncProcessor& p) : proc (p)
+{
+    setTooltip (juce::String::fromUTF8 ("Arrastra esto a una pista de audio de Ableton y suéltalo en el compás 1: "
+                                        "es la voz alineada ya grabada en un WAV. Clic: la muestra en Finder."));
+    setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+}
+
+void DragTile::update()
+{
+    const bool r = proc.isExportReady() && proc.getStage() == Stage::ready;
+    if (r != ready) { ready = r; repaint(); }
+}
+
+void DragTile::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.5f);
+    auto shape = chamfered (r, 10.0f);
+    const auto c = ready ? cyan : textDim.withAlpha (0.45f);
+    g.setColour (c.withAlpha (ready ? 0.10f : 0.03f));
+    g.fillPath (shape);
+    if (ready) drawGlowPath (g, shape, cyan, 1.0f);
+    else
+    {
+        juce::Path dashed;
+        const float dashes[] = { 4.0f, 4.0f };
+        juce::PathStrokeType (1.0f).createDashedStroke (dashed, shape, dashes, 2);
+        g.setColour (c);
+        g.fillPath (dashed);
+    }
+
+    // Arrow-out icon.
+    auto icon = r.removeFromLeft (46.0f).withSizeKeepingCentre (22.0f, 22.0f);
+    juce::Path arrow;
+    arrow.startNewSubPath (icon.getCentreX(), icon.getY());
+    arrow.lineTo (icon.getCentreX(), icon.getBottom() - 6.0f);
+    arrow.startNewSubPath (icon.getCentreX() - 6.0f, icon.getBottom() - 12.0f);
+    arrow.lineTo (icon.getCentreX(), icon.getBottom() - 6.0f);
+    arrow.lineTo (icon.getCentreX() + 6.0f, icon.getBottom() - 12.0f);
+    arrow.startNewSubPath (icon.getX(), icon.getBottom());
+    arrow.lineTo (icon.getRight(), icon.getBottom());
+    g.setColour (c);
+    g.strokePath (arrow, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    g.setFont (wide (11.0f, 0.2f));
+    g.drawText (ready ? "ARRASTRA LA VOZ" : "VOZ ALINEADA", r.removeFromTop (r.getHeight() * 0.55f),
+                juce::Justification::bottomLeft, false);
+    g.setFont (font (10.5f));
+    g.setColour (c.withAlpha (0.75f));
+    g.drawText (ready ? "a tu proyecto (WAV)" : "aparece al alinear", r, juce::Justification::topLeft, false);
+}
+
+void DragTile::mouseDown (const juce::MouseEvent&) { dragged = false; }
+
+void DragTile::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! ready || dragged || e.getDistanceFromDragStart() < 6) return;
+    dragged = true;
+    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ proc.getExportFile().getFullPathName() }, false, this);
+}
+
+void DragTile::mouseUp (const juce::MouseEvent&)
+{
+    if (ready && ! dragged) proc.getExportFile().revealToUser();
+}
+
+//==============================================================================
+VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
+    : AudioProcessorEditor (p), proc (p), screen (p), dragTile (p),
+      strength (p.apvts, "strength", "FUERZA",
+                juce::String::fromUTF8 ("Cuánto se acerca la voz a la guía. 100 %: igualita. 70-90 %: más natural, conserva un poco de tu interpretación."),
+                cyan),
+      flex (p.apvts, "flex", "FLEXIBILIDAD",
+            juce::String::fromUTF8 ("Alto: sigue cada detalle de la guía (sílabas, consonantes). Bajo: solo mueve las palabras enteras, suena más natural."),
+            indigo),
+      output (p.apvts, "output", "VOLUMEN", "Volumen final del plugin.", blue)
+{
+    setLookAndFeel (&lnf);
+    brandLogo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
+
+    captureButton.setTooltip (juce::String::fromUTF8 ("Prepara la grabación: al darle PLAY el plugin graba la guía y tu voz. Al darle STOP las alinea."));
+    alignButton.setTooltip (juce::String::fromUTF8 ("Vuelve a analizar lo que ya está grabado."));
+    clearButton.setTooltip (juce::String::fromUTF8 ("Borra la captura. La pista vuelve a sonar como siempre."));
+    loadButton.setTooltip (juce::String::fromUTF8 ("En vez de capturar: elige el audio de esta pista ya consolidado (Cmd+J en Ableton). "
+                                                   "También puedes arrastrarlo encima del plugin. Al darle PLAY el plugin encuentra solo dónde va."));
+    loadButton.setColour (juce::TextButton::buttonOnColourId, cyan);
+    loadButton.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("Elige el audio consolidado de esta pista"),
+                                                       juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                       "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.caf;*.ogg");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  if (fc.getResult().existsAsFile()) loadFile (fc.getResult());
+                              });
+    };
+    listen.setTooltip (juce::String::fromUTF8 ("Encendido: escuchas la voz alineada. Apagado: escuchas tu voz original para comparar."));
+
+    captureButton.setColour (juce::TextButton::buttonOnColourId, cyan);
+    alignButton.setColour (juce::TextButton::buttonOnColourId, blue);
+    clearButton.setColour (juce::TextButton::buttonOnColourId, indigo);
+
+    captureButton.onClick = [this]
+    {
+        const auto st = proc.getStage();
+        if (st == Stage::armed || st == Stage::capturing) proc.stopCapture();
+        else proc.startCapture();
+        timerCallback();
+    };
+    alignButton.onClick = [this] { proc.realign(); timerCallback(); };
+    clearButton.onClick = [this] { proc.clearAllUndoable(); timerCallback(); };
+
+    undoButton.setTooltip (juce::String::fromUTF8 ("Deshacer (Cmd+Z): vuelve atrás el último cambio de perillas, ESCUCHAR, rol o BORRAR."));
+    redoButton.setTooltip (juce::String::fromUTF8 ("Rehacer (Cmd+Shift+Z)."));
+    undoButton.onClick = [this] { proc.undoManager.undo(); proc.runBackgroundNow(); timerCallback(); repaint(); };
+    redoButton.onClick = [this] { proc.undoManager.redo(); proc.runBackgroundNow(); timerCallback(); repaint(); };
+    addAndMakeVisible (undoButton);
+    addAndMakeVisible (redoButton);
+    addMouseListener (this, true);
+    setWantsKeyboardFocus (true);
+    listenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "listen", listen);
+
+    roleParameter = p.apvts.getParameter ("role");
+    roleDub.setColour (juce::TextButton::buttonOnColourId, cyan);
+    roleGuide.setColour (juce::TextButton::buttonOnColourId, cyan);
+    roleDub.setTooltip (juce::String::fromUTF8 ("DOBLE: esta pista se alinea con la guía."));
+    roleGuide.setTooltip (juce::String::fromUTF8 ("GUÍA: esta es la voz principal. Las pistas en modo DOBLE la siguen, sin Sidechain."));
+    auto setRole = [this] (float v)
+    {
+        if (roleParameter == nullptr) return;
+        roleParameter->beginChangeGesture();
+        roleParameter->setValueNotifyingHost (v);
+        roleParameter->endChangeGesture();
+        proc.runBackgroundNow();
+        timerCallback();
+        repaint();
+    };
+    roleDub.onClick = [setRole] { setRole (0.0f); };
+    roleGuide.onClick = [setRole] { setRole (1.0f); };
+    addAndMakeVisible (roleDub);
+    addAndMakeVisible (roleGuide);
+
+    for (juce::Component* c : std::initializer_list<juce::Component*> {
+             &screen, &dragTile, &captureButton, &alignButton, &clearButton, &loadButton, &listen, &strength, &flex, &output })
+        addAndMakeVisible (c);
+
+    // Resizable by dragging the corner. The whole interface is scaled with a transform,
+    // so the layout never changes and there is no extra CPU cost while it sits open.
+    const int savedWidth = juce::jlimit (baseWidth / 2, baseWidth * 2,
+                                         (int) proc.apvts.state.getProperty ("uiWidth", baseWidth));
+    setResizable (true, true);
+    setResizeLimits (baseWidth / 2, baseHeight / 2, baseWidth * 2, baseHeight * 2);
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) baseWidth / (double) baseHeight);
+    setSize (savedWidth, juce::roundToInt (savedWidth * (double) baseHeight / baseWidth));
+    startTimerHz (30);
+}
+
+VoxSyncEditor::~VoxSyncEditor() { setLookAndFeel (nullptr); }
+
+juce::String VoxSyncEditor::statusText() const
+{
+    const double sr = juce::jmax (1.0, proc.getSampleRateUsed());
+    const auto secs = (double) proc.getCaptureLength() / sr;
+    if (loadErrorTicks > 0) return loadError;
+    if (proc.isGuideRole() && proc.isLocatingFile())
+        return proc.getLocateHeardSeconds() > 0.5
+                   ? juce::String::fromUTF8 ("BUSCANDO DÓNDE VA LA GUÍA... ") + juce::String ((int) proc.getLocateHeardSeconds()) + " s"
+                   : juce::String::fromUTF8 ("GUÍA CARGADA · DALE PLAY");
+    if (proc.isGuideRole() && proc.isGuideFileLocated())
+        return juce::String::fromUTF8 ("GUÍA UBICADA · LISTA PARA LOS DOBLES");
+    if (proc.isGuideRole())
+        return juce::String::fromUTF8 ("MODO GUÍA · ") + (proc.getGuideRecordedSeconds() > 0.0
+                   ? timeString (proc.getGuideRecordedSeconds()) + " GRABADOS" : juce::String ("GRABA AL DAR PLAY"));
+
+    switch (proc.getStage())
+    {
+        case Stage::empty:     return juce::String::fromUTF8 ("PULSA CAPTURAR PARA EMPEZAR");
+        case Stage::armed:     return juce::String::fromUTF8 ("LISTO · DALE PLAY A LA SECCIÓN");
+        case Stage::capturing: return proc.guideWasMissingDuringCapture()
+                                      ? juce::String::fromUTF8 ("NO HAY GUÍA · PON UNA PISTA EN MODO GUÍA")
+                                      : "GRABANDO " + timeString (secs) + " · STOP AL TERMINAR";
+        case Stage::locating:  return proc.getLocateHeardSeconds() > 0.5
+                                      ? juce::String::fromUTF8 ("BUSCANDO DÓNDE VA LA VOZ... ") + juce::String ((int) proc.getLocateHeardSeconds()) + " s"
+                                      : juce::String::fromUTF8 ("VOZ CARGADA · DALE PLAY");
+        case Stage::waitingGuide: return juce::String::fromUTF8 ("FALTA LA GUÍA · CÁRGALA EN LA PISTA GUÍA");
+        case Stage::analysing: return "ALINEANDO " + timeString (secs) + "...";
+        case Stage::ready:     return "ALINEADA " + timeString (secs) + " · DALE PLAY";
+        case Stage::failed:    return proc.getFailReason() == 1
+                                      ? juce::String::fromUTF8 ("NO SONÓ LA GUÍA · ¿HAY UNA PISTA EN MODO GUÍA?")
+                                      : juce::String::fromUTF8 ("NO SE PUDO ALINEAR · CAPTURA OTRA VEZ");
+    }
+    return {};
+}
+
+void VoxSyncEditor::timerCallback()
+{
+    screen.update();
+    dragTile.update();
+
+    const auto st = proc.getStage();
+    const bool recording = st == Stage::armed || st == Stage::capturing;
+    captureButton.setButtonText (recording ? "DETENER" : "CAPTURAR");
+    captureButton.setColour (juce::TextButton::buttonOnColourId, recording ? alert : cyan);
+    captureButton.setToggleState (recording, juce::dontSendNotification);
+    const bool guideRole = proc.isGuideRole();
+    alignButton.setEnabled (! guideRole && (st == Stage::ready || st == Stage::failed));
+    clearButton.setEnabled (! guideRole && st != Stage::empty);
+    captureButton.setEnabled (! guideRole);
+    loadButton.setEnabled (true);
+    undoButton.setEnabled (proc.undoManager.canUndo());
+    redoButton.setEnabled (proc.undoManager.canRedo());
+    if (loadErrorTicks > 0) --loadErrorTicks;
+    roleGuide.setColour (juce::TextButton::buttonOnColourId, guideRole ? cyan : textDim);
+    roleDub.setColour (juce::TextButton::buttonOnColourId, guideRole ? textDim : cyan);
+    for (auto* c : std::initializer_list<juce::Component*> { &strength, &flex, &listen, &dragTile })
+    {
+        c->setEnabled (! guideRole);
+        c->setAlpha (guideRole ? 0.3f : 1.0f);
+    }
+    roleGuide.setToggleState (guideRole, juce::dontSendNotification);
+    roleDub.setToggleState (! guideRole, juce::dontSendNotification);
+    if (guideRole != shownGuideRole) { shownGuideRole = guideRole; repaint(); }
+
+    // Output meter (top-right).
+    {
+        const float l = proc.getOutputLevel (0), r = proc.getOutputLevel (1);
+        const bool clipped = proc.takeOutputClip();
+        const int hold = clipped ? 60 : juce::jmax (0, clipHold - 1);
+        const bool holdChanged = (hold > 0) != (clipHold > 0);
+        clipHold = hold;
+        if (std::abs (l - meterL) > 0.003f || std::abs (r - meterR) > 0.003f || holdChanged || clipped)
+        {
+            meterL = l; meterR = r;
+            repaintMeter();
+        }
+    }
+
+    ++ticks;
+    const float g = juce::jlimit (0.0f, 1.0f, levelOf (guideRole ? proc.getDubLevel()
+                                                     : juce::jmax (proc.getGuideLevel(), VoxSyncProcessor::sharedGuideLevel())) * 1.3f);
+    const float d = juce::jlimit (0.0f, 1.0f, levelOf (proc.getDubLevel()) * 1.3f);
+    const auto status = statusText();
+    if (std::abs (g - guideLed) > 0.02f || std::abs (d - dubLed) > 0.02f || status != shownStatus
+        || st != shownStage || recording)
+    {
+        guideLed = g; dubLed = d; shownStatus = status; shownStage = st;
+        repaint (juce::Rectangle<int> (24, 396, 330, 214).transformedBy (juce::AffineTransform::scale (uiScale()))
+                     .expanded (2));
+    }
+}
+
+juce::Colour VoxSyncEditor::meterColour (float db)
+{
+    if (db >= -1.0f) return alert;                       // red: about to clip
+    if (db >= -6.0f) return juce::Colour (0xffffd23f);  // yellow: hot
+    return juce::Colour (0xff39e07a);                   // green: fine
+}
+
+void VoxSyncEditor::drawOutputMeter (juce::Graphics& g)
+{
+    const auto box = meterArea.toFloat();
+    g.setColour (glass.withAlpha (0.75f));
+    g.fillPath (chamfered (box, 7.0f));
+    g.setColour ((clipHold > 0 ? alert : line).withAlpha (0.9f));
+    g.strokePath (chamfered (box, 7.0f), juce::PathStrokeType (1.0f));
+
+    g.setColour (textDim);
+    g.setFont (wide (8.5f, 0.3f));
+    g.drawText ("NIVEL DE SALIDA", box.getX() + 12, box.getY() + 7, 110, 12, juce::Justification::centredLeft, false);
+    const float peakDb = juce::Decibels::gainToDecibels (juce::jmax (meterL, meterR), -60.0f);
+    g.setColour (meterColour (peakDb));
+    g.setFont (mono (11.0f));
+    g.drawText (peakDb <= -59.9f ? juce::String ("-inf") : (peakDb > 0.0f ? "+" : "") + juce::String (peakDb, 1),
+                box.getRight() - 64, box.getY() + 6, 52, 14, juce::Justification::centredRight, false);
+
+    // Two segmented bars, -48 dB to 0 dB.
+    constexpr int segments = 24;
+    const float barX = box.getX() + 26, barW = box.getWidth() - 26 - 50;
+    const float segW = barW / (float) segments;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const float y = box.getY() + 26 + (float) ch * 13;
+        g.setColour (textDim);
+        g.setFont (mono (9.5f));
+        g.drawText (ch == 0 ? "L" : "R", box.getX() + 10, y - 1.5f, 12, 11, juce::Justification::centred, false);
+        const float db = juce::Decibels::gainToDecibels (ch == 0 ? meterL : meterR, -60.0f);
+        for (int i = 0; i < segments; ++i)
+        {
+            const float segDb = -48.0f + 48.0f * (float) (i + 1) / (float) segments;
+            const bool lit = db >= segDb - 48.0f / (float) segments;
+            g.setColour (meterColour (segDb).withAlpha (lit ? 1.0f : 0.13f));
+            g.fillRect (barX + (float) i * segW, y, segW - 1.5f, 9.0f);
+        }
+    }
+
+    // Clip light: stays red for 2 seconds after the output goes over 0 dB (click to clear).
+    const auto led = juce::Rectangle<float> (box.getRight() - 42, box.getY() + 25, 32, 22);
+    g.setColour (clipHold > 0 ? alert : alert.withAlpha (0.12f));
+    g.fillRoundedRectangle (led, 3.0f);
+    if (clipHold > 0)
+    {
+        g.setColour (alert.withAlpha (0.35f));
+        g.drawRoundedRectangle (led.expanded (2.0f), 4.0f, 2.0f);
+    }
+    g.setColour (clipHold > 0 ? juce::Colours::white : alert.withAlpha (0.6f));
+    g.setFont (wide (8.5f, 0.15f));
+    g.drawText ("CLIP", led, juce::Justification::centred, false);
+}
+
+void VoxSyncEditor::mouseDown (const juce::MouseEvent& event)
+{
+    // Every click on a knob, switch or button starts a new undo step.
+    if (event.eventComponent != &undoButton && event.eventComponent != &redoButton)
+        proc.undoManager.beginNewTransaction();
+
+    const auto e = event.getEventRelativeTo (this);
+    const auto p = e.position / uiScale();
+    if (meterArea.toFloat().contains (p) && clipHold > 0) { clipHold = 0; repaintMeter(); }
+}
+
+void VoxSyncEditor::repaintMeter()
+{
+    repaint (meterArea.transformedBy (juce::AffineTransform::scale (uiScale())).expanded (3));
+}
+
+float VoxSyncEditor::uiScale() const
+{
+    return juce::jmax (0.1f, (float) getWidth() / (float) baseWidth);
+}
+
+void VoxSyncEditor::resized()
+{
+    const float s = uiScale();
+    if (getWidth() > 0)
+        proc.apvts.state.setProperty ("uiWidth", getWidth(), nullptr);
+    screen.setBounds (24, 96, 892, 288);
+
+    // CAPTURA panel.
+    roleDub.setBounds (560, 34, 80, 30);
+    undoButton.setBounds (436, 22, 40, 28);
+    redoButton.setBounds (480, 22, 40, 28);
+    roleGuide.setBounds (642, 34, 80, 30);
+    captureButton.setBounds (44, 504, 84, 34);
+    alignButton.setBounds (132, 504, 68, 34);
+    clearButton.setBounds (204, 504, 62, 34);
+    loadButton.setBounds (270, 504, 64, 34);
+
+    // ALINEACION panel.
+    strength.setBounds (380, 434, 120, 126);
+    flex.setBounds (516, 434, 120, 126);
+    listen.setBounds (418, 568, 200, 24);
+
+    // SALIDA panel.
+    output.setBounds (676, 434, 96, 108);
+    dragTile.setBounds (684, 548, 218, 46);
+
+    // Lay out at the original size, then scale everything together.
+    const auto t = juce::AffineTransform::scale (s);
+    for (juce::Component* c : std::initializer_list<juce::Component*> {
+             &screen, &dragTile, &captureButton, &alignButton, &clearButton, &loadButton, &listen,
+             &strength, &flex, &output, &roleDub, &roleGuide, &undoButton, &redoButton })
+        c->setTransform (t);
+}
+
+bool VoxSyncEditor::keyPressed (const juce::KeyPress& k)
+{
+    if (k.getKeyCode() == 'Z' && k.getModifiers().isCommandDown())
+    {
+        if (k.getModifiers().isShiftDown()) redoButton.triggerClick(); else undoButton.triggerClick();
+        return true;
+    }
+    return false;
+}
+
+void UndoButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    const auto b = getLocalBounds().toFloat().reduced (1.0f);
+    const bool on = isEnabled();
+    g.setColour (glass.withAlpha (down ? 0.95f : 0.7f));
+    g.fillPath (chamfered (b, 6.0f));
+    g.setColour ((on ? (highlighted ? cyan : line.brighter (0.4f)) : line).withAlpha (on ? 1.0f : 0.5f));
+    g.strokePath (chamfered (b, 6.0f), juce::PathStrokeType (1.0f));
+
+    // Curved arrow.
+    const auto c = b.getCentre().translated (0.0f, 2.0f);
+    const float r = 7.0f;
+    juce::Path arc;
+    const float a0 = redo ? -2.4f : 2.4f, a1 = redo ? 0.9f : -0.9f;
+    arc.addCentredArc (c.x, c.y, r, r, 0.0f, a0, a1, true);
+    const auto tip = arc.getCurrentPosition();
+    const auto col = on ? cyan.interpolatedWith (ice, highlighted ? 0.5f : 0.2f) : textDim.withAlpha (0.4f);
+    g.setColour (col);
+    g.strokePath (arc, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    juce::Path head;
+    const float dir = redo ? 1.0f : -1.0f;
+    head.addTriangle (tip.x + dir * 4.5f, tip.y + 1.5f, tip.x - dir * 2.0f, tip.y - 3.5f, tip.x - dir * 1.0f, tip.y + 4.5f);
+    g.fillPath (head);
+}
+
+bool VoxSyncEditor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (auto& f : files)
+        if (VoxSyncProcessor::isAudioFileName (f) && juce::File (f) != proc.getExportFile()) return true;
+    return false;
+}
+
+void VoxSyncEditor::fileDragEnter (const juce::StringArray&, int, int) { dragHover = true; repaint(); }
+void VoxSyncEditor::fileDragExit (const juce::StringArray&) { dragHover = false; repaint(); }
+
+void VoxSyncEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    dragHover = false;
+    repaint();
+    for (auto& f : files)
+        if (VoxSyncProcessor::isAudioFileName (f) && juce::File (f) != proc.getExportFile())
+        {
+            loadFile (juce::File (f));
+            return;
+        }
+}
+
+void VoxSyncEditor::loadFile (const juce::File& f)
+{
+    const auto err = proc.loadAudioFile (f);
+    loadError = err;
+    loadErrorTicks = err.isEmpty() ? 0 : 120;   // show the problem for 4 seconds
+    timerCallback();
+    repaint();
+}
+
+void VoxSyncEditor::paintOverChildren (juce::Graphics& g)
+{
+    if (! dragHover) return;
+    g.addTransform (juce::AffineTransform::scale (uiScale()));
+    const auto area = juce::Rectangle<float> (12.0f, 12.0f, (float) baseWidth - 24.0f, (float) baseHeight - 24.0f);
+    g.setColour (juce::Colour (0xff020814).withAlpha (0.82f));
+    g.fillRect (area);
+    juce::Path border;
+    border.addRoundedRectangle (area.reduced (6.0f), 14.0f);
+    juce::Path dashed;
+    const float dashes[] = { 14.0f, 9.0f };
+    juce::PathStrokeType (2.0f).createDashedStroke (dashed, border, dashes, 2);
+    g.setColour (cyan);
+    g.fillPath (dashed);
+    g.setFont (wide (26.0f, 0.3f));
+    g.drawText (proc.isGuideRole() ? juce::String::fromUTF8 ("SUELTA LA GUÍA AQUÍ") : juce::String::fromUTF8 ("SUELTA LA VOZ AQUÍ"),
+                area.withTrimmedBottom (40.0f), juce::Justification::centred, false);
+    g.setColour (textDim);
+    g.setFont (font (15.0f));
+    g.drawText (juce::String::fromUTF8 ("Audio consolidado de esta pista (Cmd+J). Al darle PLAY el plugin encuentra solo dónde va."),
+                area.withTrimmedTop (60.0f), juce::Justification::centred, false);
+}
+
+void VoxSyncEditor::paint (juce::Graphics& g)
+{
+    g.addTransform (juce::AffineTransform::scale (uiScale()));
+    const auto b = juce::Rectangle<float> (0.0f, 0.0f, (float) baseWidth, (float) baseHeight);
+
+    // Deep navy background with a soft blue glow and a fine grid.
+    g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bgBottom, 0, b.getBottom(), false));
+    g.fillAll();
+    g.setGradientFill (juce::ColourGradient (blue.withAlpha (0.16f), b.getCentreX(), 230.0f,
+                                             blue.withAlpha (0.0f), b.getCentreX() + 520.0f, 230.0f, true));
+    g.fillRect (b);
+    drawGrid (g, b, 20.0f, 0.025f);
+
+    // Header: the LACH brand at the top-left, then the plugin's name.
+    g.setOpacity (1.0f);   // images are drawn with the current colour's alpha
+    if (brandLogo.isValid())
+        g.drawImage (brandLogo, juce::Rectangle<float> (24, 15, 136, 48),
+                     juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid | juce::RectanglePlacement::onlyReduceInSize);
+    g.setColour (line);
+    g.fillRect (174.0f, 20.0f, 1.0f, 44.0f);
+    g.setColour (text);
+    g.setFont (wide (28.0f, 0.16f));
+    g.drawText ("BACKGROUND", juce::Rectangle<float> (190, 18, 360, 36), juce::Justification::centredLeft, false);
+    g.setColour (cyan);
+    g.setFont (wide (10.5f, 0.35f));
+    g.drawText (juce::String::fromUTF8 ("ALINEADOR DE VOCES AUTOMÁTICO"), juce::Rectangle<float> (192, 54, 360, 16),
+                juce::Justification::centredLeft, false);
+
+    g.setColour (textDim);
+    g.setFont (wide (8.5f, 0.3f));
+    g.drawText ("ROL DE ESTA PISTA", juce::Rectangle<float> (560, 18, 162, 14), juce::Justification::centred, false);
+
+    // HUD line under the header.
+    {
+        juce::Path hud;
+        hud.startNewSubPath (24.0f, 82.0f);
+        hud.lineTo (380.0f, 82.0f);
+        hud.lineTo (392.0f, 76.0f);
+        hud.lineTo (b.getRight() - 300.0f, 76.0f);
+        hud.lineTo (b.getRight() - 288.0f, 82.0f);
+        hud.lineTo (b.getRight() - 24.0f, 82.0f);
+        g.setColour (line);
+        g.strokePath (hud, juce::PathStrokeType (1.0f));
+        for (int i = 0; i < 12; ++i)
+        {
+            g.setColour (cyan.withAlpha (i % 4 == 0 ? 0.8f : 0.3f));
+            g.fillRect (404.0f + (float) i * 8.0f, 72.0f, 4.0f, 2.0f);
+        }
+    }
+
+    drawOutputMeter (g);
+
+    // Panels.
+    const auto st = proc.getStage();
+    drawPanel (g, { 24, 398, 330, 208 }, "CAPTURA", st == Stage::capturing || st == Stage::armed ? alert : cyan);
+    drawPanel (g, { 366, 398, 290, 208 }, juce::String::fromUTF8 ("ALINEACIÓN"), cyan);
+    drawPanel (g, { 668, 398, 248, 208 }, "SALIDA", blue);
+
+    // Input meters: does the guide arrive on the sidechain? Does the vocal arrive?
+    {
+        auto meterRow = [&] (float y, const juce::String& name, const juce::String& sub, float level, juce::Colour c)
+        {
+            g.setColour (text);
+            g.setFont (wide (10.5f, 0.2f));
+            g.drawText (name, juce::Rectangle<float> (44, y, 80, 14), juce::Justification::centredLeft, false);
+            g.setColour (textDim);
+            g.setFont (font (9.5f));
+            g.drawText (sub, juce::Rectangle<float> (44, y + 13, 120, 12), juce::Justification::centredLeft, false);
+            drawMeter (g, { 168, y + 4, 166, 12 }, level, c);
+        };
+        if (proc.isGuideRole())
+        {
+            meterRow (436.0f, juce::String::fromUTF8 ("GUÍA"), "esta pista", guideLed, blue);
+        }
+        else
+        {
+            const bool linked = VoxSyncProcessor::sharedGuideAvailable();
+            meterRow (436.0f, juce::String::fromUTF8 ("GUÍA"), linked ? juce::String::fromUTF8 ("conectada sola") : juce::String::fromUTF8 ("falta pista GUÍA"),
+                      guideLed, linked ? blue : alert);
+            meterRow (468.0f, "TU VOZ", "entra por la pista", dubLed, indigo);
+        }
+    }
+
+    // Digital status readout.
+    {
+        auto lcd = juce::Rectangle<float> (44, 548, 290, 44);
+        g.setColour (juce::Colour (0xff020812));
+        g.fillPath (chamfered (lcd, 8.0f));
+        g.setColour (line);
+        g.strokePath (chamfered (lcd, 8.0f), juce::PathStrokeType (1.0f));
+        g.setColour (textDim);
+        g.setFont (wide (8.5f, 0.3f));
+        g.drawText ("ESTADO", lcd.reduced (10.0f, 5.0f), juce::Justification::topLeft, false);
+        const bool warn = st == Stage::failed || (st == Stage::capturing && proc.guideWasMissingDuringCapture());
+        const auto colour = warn ? alert : (st == Stage::capturing ? alert.interpolatedWith (ice, 0.3f) : cyan);
+        g.setColour (colour);
+        g.setFont (mono (13.0f));
+        g.drawFittedText (shownStatus, lcd.reduced (10.0f, 2.0f).withTrimmedTop (13.0f).toNearestInt(),
+                          juce::Justification::centredLeft, 1, 0.6f);
+    }
+}

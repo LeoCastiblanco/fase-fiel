@@ -1,0 +1,151 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "PluginProcessor.h"
+#include "NeonLookAndFeel.h"
+
+//==============================================================================
+/** A labelled knob attached to a parameter. */
+struct LabelledKnob : public juce::Component
+{
+    LabelledKnob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
+                  const juce::String& title, const juce::String& tooltip, juce::Colour accent);
+    void resized() override;
+    void paint (juce::Graphics&) override;
+
+    juce::Slider slider;
+    juce::String title;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+};
+
+//==============================================================================
+/** The big screen. Top: the guide against what you hear (aligned voice, or your original
+    take when ESCUCHAR ALINEADA is off) with a sync bar. Bottom: the original take.
+    Zoom with the mouse wheel / trackpad pinch or the + and - buttons, drag to move. */
+class VoxScreen : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit VoxScreen (VoxSyncProcessor& p) : proc (p)
+    {
+        setTooltip (juce::String::fromUTF8 ("Zoom: rueda del mouse (o Cmd + rueda) donde está el cursor, pellizca el trackpad, o + y −. Shift + rueda: moverte a los lados. Arrastra para moverte. Doble clic: zoom / ver todo."));
+    }
+    void update();
+    void paint (juce::Graphics&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float scale) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+
+    /** For the tests: show a zoomed-in part. */
+    void setView (double start, double length) { viewStart = start; viewLen = length; clampView(); repaint(); }
+    void setListenBlendNow (float b) { listenBlend = b; }
+
+private:
+    VoxSyncProcessor& proc;
+    std::vector<float> guide, dub, aligned;
+    int generation = -1;
+    juce::int64 shownLength = -1, shownPos = -1;
+    VoxSyncProcessor::Stage shownStage = VoxSyncProcessor::Stage::empty;
+    bool blink = false;
+
+    void clampView();
+    double minViewLen() const;
+    void zoomAround (double frac, double factor);
+    double fracAt (float x) const;
+    double viewStart = 0.0, viewLen = 1.0, dragAnchor = -1.0;
+    float listenBlend = 1.0f, lastLaneX = 0.0f, lastLaneW = 0.0f;
+    juce::Rectangle<float> zoomInArea, zoomOutArea, zoomAllArea;
+};
+
+//==============================================================================
+/** Drag the aligned vocal from here into the song (or click to show it in Finder). */
+class DragTile : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit DragTile (VoxSyncProcessor& p);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void update();
+
+private:
+    VoxSyncProcessor& proc;
+    bool ready = false, dragged = false;
+};
+
+//==============================================================================
+/** Small HUD button with a curved arrow: undo (left) or redo (right). */
+class UndoButton : public juce::Button
+{
+public:
+    explicit UndoButton (bool redoArrow) : juce::Button (redoArrow ? "REHACER" : "DESHACER"), redo (redoArrow) {}
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+private:
+    bool redo;
+};
+
+//==============================================================================
+class VoxSyncEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
+{
+public:
+    explicit VoxSyncEditor (VoxSyncProcessor&);
+    ~VoxSyncEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
+    void resized() override;
+
+    // Drag a consolidated clip (Cmd+J) onto the plugin instead of capturing.
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override;
+    void fileDragExit (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray& files, int, int) override;
+    void loadFile (const juce::File&);
+
+    void refreshNow() { timerCallback(); }
+    static constexpr int baseWidth = 940, baseHeight = 620;
+    float uiScale() const;
+    VoxScreen& getScreen() { return screen; }
+
+private:
+    void timerCallback() override;
+    juce::String statusText() const;
+    void mouseDown (const juce::MouseEvent&) override;
+    void drawOutputMeter (juce::Graphics&);
+    void repaintMeter();
+    static juce::Colour meterColour (float db);
+
+    const juce::Rectangle<int> meterArea { 740, 12, 176, 58 };
+    float meterL = 0.0f, meterR = 0.0f;
+    int clipHold = 0;
+
+    NeonLookAndFeel lnf;
+    juce::Image brandLogo;
+    VoxSyncProcessor& proc;
+    VoxScreen screen;
+    DragTile dragTile;
+    juce::TextButton captureButton { "CAPTURAR" }, alignButton { "ALINEAR" }, clearButton { "BORRAR" }, loadButton { "CARGAR" };
+    std::unique_ptr<juce::FileChooser> chooser;
+    bool dragHover = false;
+    UndoButton undoButton { false }, redoButton { true };
+    bool keyPressed (const juce::KeyPress&) override;
+    juce::String loadError;
+    int loadErrorTicks = 0;
+    juce::ToggleButton listen { "ESCUCHAR ALINEADA" };
+    juce::TextButton roleDub { "DOBLE" }, roleGuide { juce::String::fromUTF8 ("GUÍA") };
+    juce::RangedAudioParameter* roleParameter = nullptr;
+    bool shownGuideRole = false;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt;
+    LabelledKnob strength, flex, output;
+    juce::TooltipWindow tooltips { this, 600 };
+
+    float guideLed = 0.0f, dubLed = 0.0f;
+    int ticks = 0;
+    juce::String shownStatus;
+    VoxSyncProcessor::Stage shownStage = VoxSyncProcessor::Stage::empty;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoxSyncEditor)
+};
