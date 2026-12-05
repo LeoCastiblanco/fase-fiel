@@ -1,0 +1,50 @@
+Nube Tibia: arpegio 2.0 dB vs acorde, bajo -9.0 dB vs arpegio
+Atardecer: arpegio 2.7 dB vs acorde, bajo -4.4 dB vs arpegio
+Seda: arpegio 2.3 dB vs acorde, bajo -104.2 dB vs arpegio
+Cristal Lento: arpegio 3.5 dB vs acorde, bajo -7.8 dB vs arpegio
+NeÃ³n Suave: arpegio 1.7 dB vs acorde, bajo -3.9 dB vs arpegio
+Polvo de Estrellas: arpegio 3.1 dB vs acorde, bajo -27.2 dB vs arpegio
+Calidez 70: arpegio 2.6 dB vs acorde, bajo -7.6 dB vs arpegio
+OcÃ©ano: arpegio 2.8 dB vs acorde, bajo -5.7 dB vs arpegio
+Coro SintÃ©tico: arpegio 3.2 dB vs acorde, bajo -5.7 dB vs arpegio
+Vapor: arpegio 2.6 dB vs acorde, bajo -7.5 dB vs arpegio
+Rhodes de Domingo: arpegio 2.3 dB vs acorde, bajo -12.9 dB vs arpegio
+Wurli CÃ¡lido: arpegio 1.8 dB vs acorde, bajo -13.8 dB vs arpegio
+EP SoÃ±ador: arpegio 2.8 dB vs acorde, bajo -9.7 dB vs arpegio
+Piano de Vidrio: arpegio 3.6 dB vs acorde, bajo -12.6 dB vs arpegio
+Keys Lo-Fi: arpegio 2.0 dB vs acorde, bajo -10.9 dB vs arpegio
+Maleta: arpegio 2.6 dB vs acorde, bajo -11.1 dB vs arpegio
+Tine Brillante: arpegio 2.9 dB vs acorde, bajo -12.2 dB vs arpegio
+Noche de R&B: arpegio 2.8 dB vs acorde, bajo -106.0 dB vs arpegio
+FM Piano: arpegio 2.7 dB vs acorde, bajo -19.9 dB vs arpegio
+DX Keys: arpegio 2.1 dB vs acorde, bajo -12.1 dB vs arpegio
+Pluck Tropical: arpegio -0.0 dB vs acorde, bajo -102.7 dB vs arpegio
+Marimba Dulce: arpegio -3.4 dB vs acorde, bajo -5.2 dB vs arpegio
+Kalimba: arpegio -1.9 dB vs acorde, bajo -5.9 dB vs arpegio
+Guitarra Nylon: arpegio -2.5 dB vs acorde, bajo -0.5 dB vs arpegio
+Arpa SintÃ©tica: arpegio -2.0 dB vs acorde, bajo -0.9 dB vs arpegio
+Pluck Afro: arpegio 1.4 dB vs acorde, bajo -7.3 dB vs arpegio
+Gotas: arpegio -1.5 dB vs acorde, bajo -5.1 dB vs arpegio
+Campana Trap: arpegio -3.4 dB vs acorde, bajo -11.7 dB vs arpegio
+Ãrgano Pop: arpegio -2.6 dB vs acorde, bajo -7.2 dB vs arpegio
+Ãrgano Gospel: arpegio -2.6 dB vs acorde, bajo -8.4 dB vs arpegio
+Combo 60s: arpegio -2.5 dB vs acorde, bajo -10.1 dB vs arpegio
+Ãrgano PsicodÃ©lico: arpegio -2.2 dB vs acorde, bajo -4.0 dB vs arpegio
+Armonio: arpegio -1.1 dB vs acorde, bajo -103.4 dB vs arpegio
+Cuerdas Vintage: arpegio 2.3 dB vs acorde, bajo -4.5 dB vs arpegio
+Cuerdas Cine: arpegio 3.9 dB vs acorde, bajo -5.6 dB vs arpegio
+Metales Suaves: arpegio -0.9 dB vs acorde, bajo -2.9 dB vs arpegio
+Brass 80s: arpegio 0.4 dB vs acorde, bajo -6.5 dB vs arpegio
+SecciÃ³n Soul: arpegio -1.0 dB vs acorde, bajo -12.3 dB vs arpegio
+Campanas de Cristal: arpegio -3.7 dB vs acorde, bajo -4.9 dB vs arpegio
+Caja de MÃºsica: arpegio -2.9 dB vs acorde, bajo -5.2 dB vs arpegio
+VibrÃ¡fono: arpegio -2.9 dB vs acorde, bajo -6.7 dB vs arpegio
+Glockenspiel: arpegio -3.3 dB vs acorde, bajo -5.3 dB vs arpegio
+Celesta Nocturna: arpegio -2.3 dB vs acorde, bajo -7.1 dB vs arpegio
+Viaje Lunar: arpegio 2.8 dB vs acorde, bajo -8.0 dB vs arpegio
+Cinta Vieja: arpegio 1.0 dB vs acorde, bajo -106.1 dB vs arpegio
+Caleidoscopio: arpegio 3.1 dB vs acorde, bajo -16.6 dB vs arpegio
+Sol de MediodÃ­a: arpegio 2.3 dB vs acorde, bajo -6.4 dB vs arpegio
+Fantasma: arpegio 4.8 dB vs acorde, bajo -9.2 dB vs arpegio
+Cassette Keys: arpegio 1.4 dB vs acorde, bajo -18.6 dB vs arpegio
+Flor de NeÃ³n: arpegio 2.5 dB vs acorde, bajo -9.9 dB vs arpegio
