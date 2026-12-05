@@ -2,20 +2,23 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-/** The look of LACH Even: a 1960s British studio desk. Grey-green enamel with a hammertone
-    finish, cream engraved lettering, black bakelite knobs with a silver skirt, ivory push
-    buttons and an amber-phosphor CRT screen. ("amber" = the accent colour.) */
+/** The look of LACH Even: a classic British channel strip of the 70s. Blue-grey hammertone
+    enamel, white engraved lettering, red / blue / grey plastic knobs with a grey skirt, ivory
+    push buttons and an amber-phosphor CRT screen. ("amber" = the screen colour.) */
 namespace Console
 {
-    const juce::Colour bgTop    { 0xff6c7a70 };
-    const juce::Colour bgBottom { 0xff4f5b53 };
-    const juce::Colour panel    { 0xff3c463f };
+    const juce::Colour bgTop    { 0xff6b7888 };
+    const juce::Colour bgBottom { 0xff515d6c };
+    const juce::Colour panel    { 0xff434e5b };
     const juce::Colour screen   { 0xff120f09 };
-    const juce::Colour edge     { 0xff27302a };
+    const juce::Colour edge     { 0xff262d36 };
+    const juce::Colour knobRed  { 0xffb3302a };
+    const juce::Colour knobBlue { 0xff3b5d8f };
+    const juce::Colour knobGrey { 0xff8c9196 };
     const juce::Colour amber    { 0xffffb648 };
     const juce::Colour amberDim { 0xff8a5a1c };
-    const juce::Colour cream    { 0xfff1e8d0 };
-    const juce::Colour textDim  { 0xffc4bea6 };
+    const juce::Colour cream    { 0xfff4f1e8 };
+    const juce::Colour textDim  { 0xffc3c9d0 };
     const juce::Colour ivory    { 0xffe6dcc2 };
     const juce::Colour air      { 0xff6cc6e8 };   // breaths
     const juce::Colour rec      { 0xffff5a4a };

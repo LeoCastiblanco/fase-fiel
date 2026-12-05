@@ -114,8 +114,8 @@ ConsoleLook::ConsoleLook()
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     setColour (juce::TextButton::textColourOffId, cream);
-    setColour (juce::TextButton::textColourOnId, juce::Colour (0xff1a1206));
-    setColour (juce::TextButton::buttonOnColourId, amber);
+    setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    setColour (juce::TextButton::buttonOnColourId, knobRed);
     setColour (juce::ToggleButton::textColourId, cream);
 }
 
@@ -145,46 +145,30 @@ void ConsoleLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int 
         }
     }
 
-    // Amber arc from the knob's centre value.
-    const double centreValue = s.getDoubleClickReturnValue();
-    const float centrePos = (float) s.valueToProportionOfLength (centreValue);
-    const float from = a0 + juce::jlimit (0.0f, 1.0f, centrePos) * (a1 - a0);
-    juce::Path track, arc;
-    track.addCentredArc (c.x, c.y, r - 3.0f, r - 3.0f, 0.0f, a0, a1, true);
-    g.setColour (juce::Colours::black.withAlpha (0.55f));
-    g.strokePath (track, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    if (std::abs (angle - from) > 0.01f)
-    {
-        arc.addCentredArc (c.x, c.y, r - 3.0f, r - 3.0f, 0.0f, juce::jmin (from, angle), juce::jmax (from, angle), true);
-        g.setColour (accent.withAlpha (0.25f));
-        g.strokePath (arc, juce::PathStrokeType (8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour (accent);
-        g.strokePath (arc, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
-
-    // Bakelite knob: silver skirt, knurled black body, glossy cap, cream pointer line.
-    const float kr = r - 8.0f;
+    // Plastic knob in its colour (red / blue / grey) over a grey fluted skirt, white line.
+    const float kr = r - 6.0f;
     g.setColour (juce::Colours::black.withAlpha (0.45f));
     g.fillEllipse (c.x - kr, c.y - kr + 3.0f, kr * 2.0f, kr * 2.0f);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe4e4dc), c.x - kr, c.y - kr, juce::Colour (0xff6d706b), c.x + kr, c.y + kr, false));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffb9bdc1), c.x - kr, c.y - kr, juce::Colour (0xff4d5257), c.x + kr, c.y + kr, false));
     g.fillEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f);
-    const float kb = kr * 0.80f;
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3632), c.x, c.y - kb, juce::Colour (0xff0b0a09), c.x, c.y + kb, false));
-    g.fillEllipse (c.x - kb, c.y - kb, kb * 2.0f, kb * 2.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.10f));
-    for (int i = 0; i < 36; ++i)
+    g.setColour (juce::Colours::black.withAlpha (0.18f));
+    for (int i = 0; i < 24; ++i)
     {
-        const float a = angle + juce::MathConstants<float>::twoPi * (float) i / 36.0f;
-        g.drawLine (c.x + (kb - 3.0f) * std::sin (a), c.y - (kb - 3.0f) * std::cos (a), c.x + kb * std::sin (a), c.y - kb * std::cos (a), 1.0f);
+        const float a = angle + juce::MathConstants<float>::twoPi * (float) i / 24.0f;
+        g.drawLine (c.x + (kr - 4.0f) * std::sin (a), c.y - (kr - 4.0f) * std::cos (a), c.x + kr * std::sin (a), c.y - kr * std::cos (a), 1.2f);
     }
-    const float ki = kb * 0.70f;
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a4540), c.x - ki * 0.4f, c.y - ki, juce::Colour (0xff151311), c.x, c.y + ki, false));
-    g.fillEllipse (c.x - ki, c.y - ki, ki * 2.0f, ki * 2.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.12f));
-    g.fillEllipse (c.x - ki * 0.6f, c.y - ki * 0.85f, ki * 0.9f, ki * 0.45f);
+    const float kb = kr * 0.74f;
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.fillEllipse (c.x - kb, c.y - kb + 2.0f, kb * 2.0f, kb * 2.0f);
+    g.setGradientFill (juce::ColourGradient (accent.brighter (0.35f), c.x - kb * 0.5f, c.y - kb, accent.darker (0.45f), c.x + kb * 0.3f, c.y + kb, false));
+    g.fillEllipse (c.x - kb, c.y - kb, kb * 2.0f, kb * 2.0f);
+    g.setColour (accent.darker (0.6f));
+    g.drawEllipse (c.x - kb, c.y - kb, kb * 2.0f, kb * 2.0f, 1.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.18f));
+    g.fillEllipse (c.x - kb * 0.55f, c.y - kb * 0.85f, kb * 0.9f, kb * 0.45f);
     juce::Path pointer;
-    pointer.addRoundedRectangle (-1.5f, -kb + 2.0f, 3.0f, kb * 0.62f, 1.2f);
-    g.setColour (cream);
+    pointer.addRoundedRectangle (-1.4f, -kr + 1.0f, 2.8f, kr * 0.62f, 1.2f);
+    g.setColour (juce::Colours::white);
     g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (c.x, c.y));
 }
 
@@ -193,7 +177,7 @@ void ConsoleLook::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bo
     auto r = b.getLocalBounds().toFloat();
     const bool on = b.getToggleState();
     auto sw = r.removeFromLeft (40.0f).withSizeKeepingCentre (36.0f, 18.0f);
-    g.setColour (on ? amber.withAlpha (0.9f) : juce::Colour (0xff222824));
+    g.setColour (on ? knobRed.withAlpha (0.95f) : juce::Colour (0xff222831));
     g.fillRoundedRectangle (sw, 9.0f);
     g.setColour (edge.brighter (highlighted ? 0.4f : 0.1f));
     g.drawRoundedRectangle (sw, 9.0f, 1.0f);
@@ -270,7 +254,7 @@ juce::Rectangle<int> ConsoleLook::getTooltipBounds (const juce::String& text, ju
 void ConsoleLook::drawTooltip (juce::Graphics& g, const juce::String& text, int w, int h)
 {
     const auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h);
-    g.setColour (juce::Colour (0xf0262d28));
+    g.setColour (juce::Colour (0xf0262d36));
     g.fillRoundedRectangle (r, 6.0f);
     g.setColour (amber.withAlpha (0.6f));
     g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);

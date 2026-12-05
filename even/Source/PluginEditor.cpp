@@ -679,17 +679,17 @@ LevelPanel::LevelPanel (LevelProcessor& p)
     : proc (p), screen (p), dragTile (p), meter (p),
       amount (p.apvts, "amount", juce::String::fromUTF8 ("CUÁNTO"),
               juce::String::fromUTF8 ("Qué tan parejo queda. 100 %: todo al mismo volumen. 60-80 %: más parejo pero conserva algo de tu dinámica. 0 %: sin cambios."),
-              amber),
+              knobRed),
       level (p.apvts, "level", "NIVEL",
              juce::String::fromUTF8 ("A qué volumen queda el instrumento. 0 dB: el volumen típico de tu toma. Súbelo o bájalo para que siente en la mezcla."),
-             amber),
+             knobGrey),
       speed (p.apvts, "speed", "VELOCIDAD",
              juce::String::fromUTF8 ("Qué tan rápido mueve el volumen. LENTO: por frase, más suave. AUTO: cada nota queda pareja y conserva su caída natural. RÁPIDO: nota por nota, lo más parejo posible."),
-             amber),
+             knobBlue),
       trans (p.apvts, "trans", "TRANSIENTES",
              juce::String::fromUTF8 ("El golpe del inicio de cada nota (la púa, el martillo del piano, el ataque de la trompeta). "
                                      "Derecha: más golpe, más presente. Izquierda: más suave, más redondo. 0 %: no lo toca. Solo cambia el volumen, en vivo."),
-             air)
+             knobGrey)
 {
     brandLogo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
 
@@ -759,7 +759,7 @@ void LevelPanel::timerCallback()
     const auto st = proc.getStage();
     const bool recording = st == Stage::armed || st == Stage::capturing;
     captureButton.setButtonText (recording ? "DETENER" : "CAPTURAR");
-    captureButton.setColour (juce::TextButton::buttonOnColourId, recording ? rec : amber);
+    captureButton.setColour (juce::TextButton::buttonOnColourId, recording ? rec : knobRed);
     captureButton.setToggleState (true, juce::dontSendNotification);
     clearButton.setEnabled (st != Stage::empty);
     undoButton.setEnabled (proc.canUndo());
@@ -820,7 +820,7 @@ void LevelPanel::paint (juce::Graphics& g)
         const float w2 = juce::GlyphArrangement::getStringWidth (f, second);
         g.setColour (cream);
         g.drawText (first, juce::Rectangle<float> (x, 18.0f, w1 + 4.0f, 40.0f), juce::Justification::centredLeft, false);
-        g.setColour (amber);
+        g.setColour (juce::Colours::white);
         g.drawText (second, juce::Rectangle<float> (x + w1, 18.0f, w2 + 8.0f, 40.0f), juce::Justification::centredLeft, false);
         g.setFont (font (12.0f));
         g.setColour (textDim);
