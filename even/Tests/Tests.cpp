@@ -1,0 +1,618 @@
+// Test program for LACH Even (natural instrument leveler).
+//  1. Engine: synthetic instrument takes (plucked notes with a natural decay, held horn-like
+//     notes, chords), from soft to loud, with pauses. Checks: every note ends up at the same
+//     level, each note keeps its own decay, pauses stay untouched, CUANTO 0 % = same audio,
+//     and the TRANSIENTES shaper changes the attacks only.
+//  2. Plugin: simulated host: capture with the transport, stop, play back, save/restore.
+//  3. Renders pictures of the interface (optional argument: output PNG path).
+
+#include <juce_audio_utils/juce_audio_utils.h>
+#include "../Source/LevelEngine.h"
+#ifndef PML_ENGINE_ONLY
+ #include "../Source/PluginProcessor.h"
+ #include "../Source/PluginEditor.h"
+#endif
+
+namespace
+{
+    int failures = 0;
+
+    void check (bool ok, const juce::String& what)
+    {
+        std::cout << (ok ? "  [OK]   " : "  [FAIL] ") << what << std::endl;
+        if (! ok) ++failures;
+    }
+
+    struct Note { enum Type { pluck, held, chord } type; double start, length; float gainDb; double pitch; };
+
+    struct Song
+    {
+        std::vector<Note> parts;
+        std::vector<float> audio;
+        double sr = 48000.0;
+    };
+
+    /** A take: phrases of notes from soft to loud with pauses between phrases. */
+    Song makeSong (double sr, double seconds, int seed)
+    {
+        Song s;
+        s.sr = sr;
+        juce::Random rng (seed);
+        double t = 0.5;
+        int phrase = 0;
+        while (t < seconds - 2.0)
+        {
+            const auto type = (Note::Type) (phrase % 3);
+            const int count = 4 + rng.nextInt (4);
+            for (int i = 0; i < count && t < seconds - 1.5; ++i)
+            {
+                Note n;
+                n.type = type;
+                n.start = t;
+                n.length = type == Note::held ? 0.45 + 0.3 * rng.nextDouble() : 0.9 + 0.5 * rng.nextDouble();
+                n.gainDb = -20.0f + 18.0f * rng.nextFloat();
+                n.pitch = 110.0 * std::pow (2.0, rng.nextInt (24) / 12.0);
+                s.parts.push_back (n);
+                t += n.length;
+            }
+            t += 1.0 + rng.nextDouble(); // pause
+            ++phrase;
+        }
+        s.audio.assign ((size_t) (seconds * sr), 0.0f);
+        for (const auto& n : s.parts)
+        {
+            const int st = (int) (n.start * sr), len = (int) (n.length * sr);
+            const float g = juce::Decibels::decibelsToGain (n.gainDb);
+            const double pitches[3] = { n.pitch, n.pitch * 1.26, n.pitch * 1.5 };
+            const int voices = n.type == Note::chord ? 3 : 1;
+            for (int i = 0; i < len && st + i < (int) s.audio.size(); ++i)
+            {
+                const double tt = i / sr;
+                double env = juce::jmin (1.0, tt / (n.type == Note::held ? 0.03 : 0.003));
+                if (n.type == Note::held) env *= 0.85 + 0.15 * (1.0 - juce::jmin (1.0, tt / 0.1));
+                else env *= std::exp (-tt * 2.3); // ~20 dB per second decay
+                const double release = juce::jmin (1.0, (len - i) / (0.01 * sr));
+                double v = 0;
+                for (int k = 0; k < voices; ++k)
+                    for (int h = 1; h <= 6; ++h)
+                        v += std::sin (juce::MathConstants<double>::twoPi * pitches[k] * h * tt) / (h * voices);
+                s.audio[(size_t) (st + i)] += (float) (0.3 * g * env * release * v);
+            }
+        }
+        // a little noise floor (amp hiss)
+        for (auto& v : s.audio) v += 1.0e-5f * (rng.nextFloat() - 0.5f);
+        return s;
+    }
+
+    double rmsDb (const std::vector<float>& x, double t0, double t1, double sr)
+    {
+        const int a = juce::jmax (0, (int) (t0 * sr)), b = juce::jmin ((int) x.size(), (int) (t1 * sr));
+        double e = 0;
+        for (int i = a; i < b; ++i) e += (double) x[(size_t) i] * x[(size_t) i];
+        return 10.0 * std::log10 (e / juce::jmax (1, b - a) + 1.0e-20);
+    }
+
+    std::vector<float> applyCurve (const std::vector<float>& x, const std::vector<float>& db, int hop)
+    {
+        std::vector<float> lin (db.size());
+        for (size_t i = 0; i < db.size(); ++i)
+            lin[i] = db[i] == 0.0f ? 1.0f : (db[i] <= -79.9f ? 0.0f : juce::Decibels::decibelsToGain (db[i], -200.0f));
+        std::vector<float> y (x.size());
+        for (size_t i = 0; i < x.size(); ++i)
+        {
+            const float g = LevelEngine::gainAt (lin, hop, (juce::int64) i);
+            y[i] = g == 1.0f ? x[i] : x[i] * g;
+        }
+        return y;
+    }
+
+    double spread (const std::vector<double>& v)
+    {
+        double m = 0; for (auto x : v) m += x; m /= (double) v.size();
+        double sd = 0; for (auto x : v) sd += (x - m) * (x - m);
+        return std::sqrt (sd / (double) v.size());
+    }
+
+    void testEngine (double sr)
+    {
+        std::cout << "Engine at " << sr << " Hz" << std::endl;
+        const auto song = makeSong (sr, 30.0, 7);
+        const auto a = LevelEngine::analyse (song.audio.data(), (juce::int64) song.audio.size(), sr);
+        check (a.isValid(), "analysis works");
+        const auto on = LevelEngine::findOnsets (a);
+        int found = 0;
+        for (const auto& n : song.parts)
+        {
+            const int f = (int) (n.start * sr / a.hop);
+            bool hit = false;
+            for (int j = juce::jmax (0, f - 3); j <= juce::jmin ((int) on.size() - 1, f + 8); ++j) hit = hit || on[(size_t) j];
+            found += hit ? 1 : 0;
+        }
+        int total = 0; for (auto o : on) total += o;
+        std::cout << "         notes found: " << found << " of " << song.parts.size() << " (onsets marked: " << total << ")" << std::endl;
+        if (std::getenv ("EVEN_DEBUG"))
+        {
+            for (const auto& nn : song.parts) std::cout << "  note " << nn.start << " type " << nn.type << " gain " << nn.gainDb << std::endl;
+            for (size_t f = 0; f < on.size(); ++f) if (on[f]) std::cout << "  onset " << f * a.hop / sr << std::endl;
+        }
+        check (found >= (int) song.parts.size() * 9 / 10, "finds the start of (nearly) every note, chords included");
+
+        for (int speed = 0; speed < 3; ++speed)
+        {
+            LevelEngine::Settings s;
+            s.speed = speed;
+            const auto curve = LevelEngine::computeCurve (a, s);
+            const auto out = applyCurve (song.audio, curve, a.hop);
+            std::vector<double> before, after, decayIn, decayOut;
+            for (const auto& n : song.parts)
+            {
+                before.push_back (rmsDb (song.audio, n.start + 0.01, n.start + 0.08, sr));
+                after.push_back (rmsDb (out, n.start + 0.01, n.start + 0.08, sr));
+                if (n.type != Note::held && n.length > 0.8)
+                {
+                    decayIn.push_back (rmsDb (song.audio, n.start + 0.05, n.start + 0.15, sr) - rmsDb (song.audio, n.start + 0.6, n.start + 0.7, sr));
+                    decayOut.push_back (rmsDb (out, n.start + 0.05, n.start + 0.15, sr) - rmsDb (out, n.start + 0.6, n.start + 0.7, sr));
+                }
+            }
+            double decayErr = 0;
+            for (size_t i = 0; i < decayIn.size(); ++i) decayErr += std::abs (decayIn[i] - decayOut[i]);
+            decayErr /= (double) juce::jmax ((size_t) 1, decayIn.size());
+            const char* names[] = { "LENTO", "AUTO", "RAPIDO" };
+            std::cout << "         " << names[speed] << ": note spread " << spread (before) << " -> " << spread (after)
+                      << " dB, decay kept within " << decayErr << " dB (natural decay " << (decayIn.empty() ? 0.0 : decayIn[0]) << " dB)" << std::endl;
+            if (speed == 1)
+            {
+                check (spread (after) < 1.5 && spread (before) > 4.0, "AUTO: soft and loud notes end up at the same level");
+                check (decayErr < 3.0, "AUTO: each note keeps its natural decay (no pumping)");
+            }
+            if (speed == 0) check (spread (after) < spread (before) * 0.6, "LENTO levels more gently");
+            if (speed == 2) check (spread (after) < 1.5, "RAPIDO levels note by note");
+
+            if (speed == 1)
+            {
+                // pauses untouched
+                double worst = 0;
+                for (size_t i = 0; i + 1 < song.parts.size(); ++i)
+                {
+                    const double endT = song.parts[i].start + song.parts[i].length, next = song.parts[i + 1].start;
+                    if (next - endT < 0.9) continue;
+                    const int f = (int) ((0.5 * (endT + next)) * sr / a.hop);
+                    if (f < (int) curve.size()) worst = juce::jmax (worst, (double) std::abs (curve[(size_t) f]));
+                }
+                check (worst < 0.5, "pauses stay as recorded (no hiss pumped up)");
+                double jump = 0;
+                for (size_t f = 1; f < curve.size(); ++f) jump = juce::jmax (jump, (double) std::abs (curve[f] - curve[f - 1]));
+                std::cout << "         biggest move in 5 ms: " << jump << " dB" << std::endl;
+                check (jump < 6.0, "the volume moves smoothly (no jumps, no clicks)");
+            }
+        }
+        LevelEngine::Settings zero;
+        zero.amount = 0.0f;
+        const auto c0 = LevelEngine::computeCurve (a, zero);
+        bool flat = true;
+        for (auto v : c0) flat = flat && v == 0.0f;
+        check (flat, "CUANTO 0 %: the curve is exactly 0 dB everywhere");
+    }
+
+    void testTransients()
+    {
+        std::cout << "TRANSIENTES" << std::endl;
+        const double sr = 48000.0;
+        const auto song = makeSong (sr, 12.0, 3);
+        auto run = [&] (float amount)
+        {
+            std::vector<float> l (song.audio), r (song.audio);
+            LevelEngine::TransientShaper ts;
+            ts.prepare (sr);
+            for (size_t s = 0; s < l.size(); s += 512)
+            {
+                float* ch[2] = { l.data() + s, r.data() + s };
+                ts.process (ch, 2, (int) juce::jmin ((size_t) 512, l.size() - s), amount);
+            }
+            return l;
+        };
+        const auto off = run (0.0f);
+        check (off == song.audio, "0 %: exactly the original");
+        const auto up = run (1.0f), down = run (-1.0f);
+        double atkUp = 0, atkDown = 0, susUp = 0;
+        int c = 0;
+        for (const auto& n : song.parts)
+        {
+            if (n.type == Note::held) continue;
+            const double a0 = rmsDb (song.audio, n.start, n.start + 0.008, sr);
+            atkUp += rmsDb (up, n.start, n.start + 0.008, sr) - a0;
+            atkDown += rmsDb (down, n.start, n.start + 0.008, sr) - a0;
+            susUp += rmsDb (up, n.start + 0.3, n.start + 0.4, sr) - rmsDb (song.audio, n.start + 0.3, n.start + 0.4, sr);
+            ++c;
+        }
+        atkUp /= c; atkDown /= c; susUp /= c;
+        std::cout << "         +100 %: attack " << atkUp << " dB, body " << susUp << " dB;  -100 %: attack " << atkDown << " dB" << std::endl;
+        check (atkUp > 3.0 && atkDown < -3.0 && std::abs (susUp) < 1.0, "it makes attacks stronger or softer and leaves the body of the note alone");
+    }
+}
+
+#ifndef PML_ENGINE_ONLY
+void testPlugin (const juce::String& screenshot);
+#endif
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    testEngine (48000.0);
+    testEngine (44100.0);
+    testTransients();
+#ifndef PML_ENGINE_ONLY
+    testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
+#else
+    juce::ignoreUnused (argc, argv);
+#endif
+    std::cout << (failures == 0 ? "ALL TESTS PASSED" : juce::String (failures) + " TEST(S) FAILED") << std::endl;
+    return failures == 0 ? 0 : 1;
+}
+
+#ifndef PML_ENGINE_ONLY
+//==============================================================================
+void testPlugin (const juce::String& screenshot)
+{
+    std::cout << "Plugin (simulated Ableton)" << std::endl;
+    const double sr = 48000.0;
+    const int block = 512;
+    const auto song = makeSong (sr, 24.0, 11);
+    const int length = (int) song.audio.size();
+
+    struct Head : juce::AudioPlayHead
+    {
+        juce::int64 pos = 0; bool playing = false;
+        juce::Optional<PositionInfo> getPosition() const override
+        {
+            PositionInfo p;
+            p.setIsPlaying (playing);
+            p.setTimeInSamples (pos);
+            p.setBpm (120.0);
+            return p;
+        }
+    } head;
+
+    LevelProcessor proc;
+    juce::AudioProcessor::BusesLayout layout;
+    layout.inputBuses.add (juce::AudioChannelSet::stereo());
+    layout.outputBuses.add (juce::AudioChannelSet::stereo());
+    check (proc.setBusesLayout (layout), "accepts stereo in/out");
+    proc.setPlayHead (&head);
+    proc.setRateAndBufferSizeDetails (sr, block);
+    proc.prepareToPlay (sr, block);
+
+    const juce::int64 songOffset = (juce::int64) (2.0 * sr); // the vocal starts 2 s into the song
+    juce::AudioBuffer<float> buf (2, block);
+    juce::MidiBuffer midi;
+    std::vector<float> outL ((size_t) length), outR ((size_t) length);
+    auto inL = [&] (int i) { return song.audio[(size_t) i]; };
+    auto inR = [&] (int i) { return 0.8f * song.audio[(size_t) i]; };
+
+    auto runPass = [&] (LevelProcessor& p, bool tick)
+    {
+        head.playing = true;
+        for (int s = 0; s < length; s += block)
+        {
+            head.pos = songOffset + s;
+            const int n = juce::jmin (block, length - s);
+            buf.setSize (2, n, false, false, true);
+            for (int i = 0; i < n; ++i) { buf.setSample (0, i, inL (s + i)); buf.setSample (1, i, inR (s + i)); }
+            p.processBlock (buf, midi);
+            for (int i = 0; i < n; ++i) { outL[(size_t) (s + i)] = buf.getSample (0, i); outR[(size_t) (s + i)] = buf.getSample (1, i); }
+            if (tick && (s / block) % 16 == 0) p.runBackgroundNow(); // the message thread keeps up
+        }
+        head.playing = false;
+        buf.setSize (2, block, false, false, true);
+        buf.clear();
+        p.processBlock (buf, midi); // the host stops
+    };
+    auto untouched = [&]
+    {
+        for (int i = 0; i < length; ++i)
+            if (outL[(size_t) i] != inL (i) || outR[(size_t) i] != inR (i)) return false;
+        return true;
+    };
+
+    proc.startCapture();
+    check (proc.getStage() == LevelProcessor::Stage::armed, "CAPTURAR arms the capture");
+    runPass (proc, true);
+    check (untouched(), "while recording, the track sounds exactly as it is");
+    check (proc.getStage() == LevelProcessor::Stage::analysing, "STOP starts the analysis");
+    check (proc.getCaptureOrigin() == songOffset && proc.getCaptureLength() == length, "the capture knows where it sits in the song");
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    check (proc.waitUntilIdle (60000) && proc.getStage() == LevelProcessor::Stage::ready, "analysis finishes");
+    std::cout << "         24 s analysed in " << (int) (juce::Time::getMillisecondCounterHiRes() - t0) << " ms" << std::endl;
+
+    // Playback = the input times the engine's curve.
+    runPass (proc, false);
+    std::vector<float> mono ((size_t) length);
+    for (int i = 0; i < length; ++i) mono[(size_t) i] = 0.5f * (inL (i) + inR (i));
+    const auto a = LevelEngine::analyse (mono.data(), length, sr);
+    const auto expect = applyCurve (song.audio, LevelEngine::computeCurve (a, {}), a.hop);
+    double maxErr = 0, ratioErr = 0;
+    for (int i = 0; i < length; ++i)
+    {
+        maxErr = juce::jmax (maxErr, (double) std::abs (outL[(size_t) i] - expect[(size_t) i]));
+        ratioErr = juce::jmax (ratioErr, (double) std::abs (outR[(size_t) i] - 0.8f * outL[(size_t) i]));
+    }
+    check (maxErr < 1.0e-5, "playback applies the leveling curve at the right spot of the song");
+    check (ratioErr < 1.0e-6, "left and right get the same volume (stereo image untouched)");
+    {
+        std::vector<double> lv;
+        for (const auto& p : song.parts)
+        {
+            std::vector<float> o (outL.begin(), outL.end());
+            lv.push_back (rmsDb (o, p.start + 0.01, p.start + 0.08, sr));
+        }
+        double mean = 0; for (auto v : lv) mean += v; mean /= (double) lv.size();
+        double sd = 0; for (auto v : lv) sd += (v - mean) * (v - mean);
+        sd = std::sqrt (sd / (double) lv.size());
+        std::cout << "         note spread in the plugin's output: " << sd << " dB" << std::endl;
+        check (sd < 1.5, "in the song, every note comes out at the same level");
+    }
+
+    // ESCUCHAR NIVELADA off, and CUANTO 0 %: bit for bit the original.
+    proc.apvts.getParameter ("listen")->setValueNotifyingHost (0.0f);
+    runPass (proc, false); // (the switch fades over 30 ms)
+    runPass (proc, false);
+    check (untouched(), "ESCUCHAR NIVELADA off: exactly the original");
+    proc.apvts.getParameter ("listen")->setValueNotifyingHost (1.0f);
+    proc.apvts.getParameter ("amount")->setValueNotifyingHost (0.0f);
+    proc.waitUntilIdle (5000);
+    runPass (proc, false);
+    check (untouched(), "CUANTO 0 %: exactly the original, bit for bit");
+    proc.apvts.getParameter ("amount")->setValueNotifyingHost (1.0f);
+    proc.waitUntilIdle (5000);
+
+    // Outside the captured part, untouched.
+    {
+        head.playing = true;
+        head.pos = 0; // before the vocal starts
+        buf.setSize (2, block, false, false, true);
+        for (int i = 0; i < block; ++i) { buf.setSample (0, i, 0.3f); buf.setSample (1, i, 0.3f); }
+        proc.processBlock (buf, midi);
+        bool same = true;
+        for (int i = 0; i < block; ++i) same = same && buf.getSample (0, i) == 0.3f;
+        head.playing = false;
+        check (same, "before the captured part, the track is untouched");
+    }
+
+    // DESHACER / REHACER on a knob.
+    {
+        auto* prm = proc.apvts.getParameter ("level");
+        proc.runBackgroundNow();
+        for (int i = 0; i < 5; ++i) { proc.runBackgroundNow(); juce::Thread::sleep (100); }
+        prm->setValueNotifyingHost (prm->convertTo0to1 (4.0f));
+        for (int i = 0; i < 5; ++i) { proc.runBackgroundNow(); juce::Thread::sleep (100); }
+        proc.undo();
+        const bool back = std::abs (prm->convertFrom0to1 (prm->getValue())) < 0.05f;
+        proc.redo();
+        const bool again = std::abs (prm->convertFrom0to1 (prm->getValue()) - 4.0f) < 0.05f;
+        proc.undo();
+        proc.waitUntilIdle (5000);
+        proc.runBackgroundNow();
+        check (back && again, "DESHACER and REHACER step back and forth through knob moves");
+    }
+
+    // TRANSIENTES at 0 % is off; moved, it changes only the attacks.
+    {
+        auto* prm = proc.apvts.getParameter ("trans");
+        prm->setValueNotifyingHost (prm->convertTo0to1 (60.0f));
+        runPass (proc, false);
+        double diff = 0;
+        for (int i = 0; i < length; ++i) diff = juce::jmax (diff, (double) std::abs (outL[(size_t) i] - expect[(size_t) i]));
+        prm->setValueNotifyingHost (prm->convertTo0to1 (0.0f));
+        runPass (proc, false);
+        double same = 0;
+        for (int i = 0; i < length; ++i) same = juce::jmax (same, (double) std::abs (outL[(size_t) i] - expect[(size_t) i]));
+        check (diff > 1.0e-3 && same < 1.0e-5, "TRANSIENTES changes the sound when moved and nothing at 0 %");
+        proc.waitUntilIdle (5000);
+    }
+
+    // Leveled WAV for drag and drop.
+    {
+        const auto end = juce::Time::getMillisecondCounter() + 20000;
+        while (! proc.isExportReady() && juce::Time::getMillisecondCounter() < end) { proc.runBackgroundNow(); juce::Thread::sleep (50); }
+        proc.waitUntilIdle (10000);
+        bool ok = proc.isExportReady();
+        if (ok)
+        {
+            runPass (proc, false);
+            juce::AudioFormatManager fm;
+            fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (proc.getExportFile()));
+            ok = r != nullptr && r->numChannels == 2 && r->lengthInSamples == songOffset + length && r->bitsPerSample == 32;
+            if (ok)
+            {
+                juce::AudioBuffer<float> f (2, length);
+                r->read (&f, 0, length, songOffset, true, true);
+                double err = 0;
+                for (int i = 0; i < length; ++i)
+                    err = juce::jmax (err, (double) std::abs (f.getSample (0, i) - outL[(size_t) i]) + std::abs (f.getSample (1, i) - outR[(size_t) i]));
+                ok = err < 1.0e-6;
+            }
+        }
+        check (ok, "the leveled WAV (32-bit, stereo, starts at bar 1) matches what you hear");
+    }
+
+    // Saved with the song and brought back.
+    {
+        juce::MemoryBlock state;
+        proc.getStateInformation (state);
+        std::cout << "         saved state: " << state.getSize() / 1024 << " KB for 24 s" << std::endl;
+        LevelProcessor restored;
+        restored.setBusesLayout (layout);
+        restored.setPlayHead (&head);
+        restored.setRateAndBufferSizeDetails (sr, block);
+        restored.prepareToPlay (sr, block);
+        restored.setStateInformation (state.getData(), (int) state.getSize());
+        const auto before = outL;
+        runPass (restored, false);
+        double err = 0;
+        for (size_t i = 0; i < before.size(); ++i) err = juce::jmax (err, (double) std::abs (outL[i] - before[i]));
+        std::cout << "         after reopening, biggest difference: " << err << std::endl;
+        check (restored.getStage() == LevelProcessor::Stage::ready && err < 1.0e-3, "reopening the song brings the leveling back");
+    }
+
+    // Freeze in Ableton: rendered faster than real time, with no time for the message thread.
+    {
+        LevelProcessor frozen;
+        frozen.setBusesLayout (layout);
+        frozen.setPlayHead (&head);
+        frozen.setRateAndBufferSizeDetails (sr, block);
+        frozen.setNonRealtime (true);
+        frozen.prepareToPlay (sr, block);
+        frozen.startCapture();
+        runPass (frozen, false); // no timer ticks at all
+        const bool full = frozen.getCaptureLength() == length;
+        frozen.waitUntilIdle (60000);
+        frozen.setNonRealtime (false);
+        const auto before = outL;
+        runPass (frozen, false);
+        double err = 0;
+        for (int i = 0; i < length; ++i) err = juce::jmax (err, (double) std::abs (outL[(size_t) i] - expect[(size_t) i]));
+        std::cout << "         freeze capture: " << frozen.getCaptureLength() << " of " << length << " samples, difference " << err << std::endl;
+        check (full && frozen.getStage() == LevelProcessor::Stage::ready && err < 1.0e-4, "Freeze (faster than real time) captures the whole take with no gaps");
+    }
+
+    // Drag the vocal file in: analysed at once, then it finds its own place in the song.
+    {
+        const auto wavFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("lach-even-test.wav");
+        wavFile.deleteFile();
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> os (wavFile.createOutputStream().release());
+            std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), sr, 2, 32, {}, 0));
+            os.release();
+            juce::AudioBuffer<float> b (2, length);
+            for (int i = 0; i < length; ++i) { b.setSample (0, i, inL (i)); b.setSample (1, i, inR (i)); }
+            w->writeFromAudioSampleBuffer (b, 0, length);
+        }
+        LevelProcessor dropped;
+        dropped.setBusesLayout (layout);
+        dropped.setPlayHead (&head);
+        dropped.setRateAndBufferSizeDetails (sr, block);
+        dropped.prepareToPlay (sr, block);
+        const auto t1 = juce::Time::getMillisecondCounterHiRes();
+        dropped.loadFile (wavFile);
+        dropped.waitUntilIdle (60000);
+        const auto loadMs = juce::Time::getMillisecondCounterHiRes() - t1;
+        check (dropped.getStage() == LevelProcessor::Stage::locating, "a dropped file is analysed and waits for PLAY");
+        std::cout << "         24 s file loaded and analysed in " << (int) loadMs << " ms" << std::endl;
+
+        // Press play 8 s into the vocal, like jumping into the middle of the song.
+        head.playing = true;
+        const int from = (int) (8.0 * sr);
+        double heard = 0.0;
+        for (int s = from; s < length && dropped.getStage() == LevelProcessor::Stage::locating; s += block)
+        {
+            head.pos = songOffset + s;
+            const int nn = juce::jmin (block, length - s);
+            buf.setSize (2, nn, false, false, true);
+            for (int i = 0; i < nn; ++i) { buf.setSample (0, i, inL (s + i)); buf.setSample (1, i, inR (s + i)); }
+            dropped.processBlock (buf, midi);
+            if ((s / block) % 4 == 0) { dropped.runBackgroundNow(); juce::Thread::sleep (2); }
+            heard = (s - from) / sr;
+        }
+        head.playing = false;
+        dropped.waitUntilIdle (10000);
+        const auto origin = dropped.getCaptureOrigin();
+        std::cout << "         found its place after " << heard << " s of playing; start " << origin << " (real " << songOffset << ")" << std::endl;
+        check (dropped.getStage() == LevelProcessor::Stage::ready && std::abs (origin - songOffset) <= 120,
+               "it finds where the take sits in the song by itself (within 2.5 ms)");
+
+        runPass (dropped, false);
+        double err = 0;
+        for (int i = 0; i < length; ++i) err = juce::jmax (err, (double) std::abs (outL[(size_t) i] - expect[(size_t) i]));
+        std::cout << "         biggest difference vs capturing: " << err << std::endl;
+        check (err < 0.01, "a dropped file levels the same as a capture");
+
+        // The clip placed off the 5 ms grid (any spot in the song), started near the end.
+        {
+            dropped.loadFile (wavFile);
+            dropped.waitUntilIdle (60000);
+            const juce::int64 off2 = (juce::int64) (31.7 * sr) + 77;
+            head.playing = true;
+            for (int s2 = (int) (15.0 * sr); s2 < length && dropped.getStage() == LevelProcessor::Stage::locating; s2 += block)
+            {
+                head.pos = off2 + s2;
+                const int nn = juce::jmin (block, length - s2);
+                buf.setSize (2, nn, false, false, true);
+                for (int i = 0; i < nn; ++i) { buf.setSample (0, i, inL (s2 + i)); buf.setSample (1, i, inR (s2 + i)); }
+                dropped.processBlock (buf, midi);
+                if ((s2 / block) % 4 == 0) { dropped.runBackgroundNow(); juce::Thread::sleep (2); }
+            }
+            head.playing = false;
+            dropped.waitUntilIdle (10000);
+            std::cout << "         off-grid clip: found start " << dropped.getCaptureOrigin() << " (real " << off2 << ")" << std::endl;
+            check (dropped.getStage() == LevelProcessor::Stage::ready && std::abs (dropped.getCaptureOrigin() - off2) <= 120,
+                   "it also finds a clip placed anywhere, starting play near the end");
+        }
+        wavFile.deleteFile();
+    }
+
+    // BORRAR: back to the original.
+    {
+        LevelProcessor other;
+        other.setBusesLayout (layout);
+        other.setPlayHead (&head);
+        other.setRateAndBufferSizeDetails (sr, block);
+        other.prepareToPlay (sr, block);
+        other.startCapture();
+        runPass (other, true);
+        other.waitUntilIdle (60000);
+        other.clearAll();
+        runPass (other, false);
+        check (untouched(), "BORRAR: the track sounds as recorded again");
+    }
+
+    if (screenshot.isNotEmpty())
+    {
+        juce::PNGImageFormat png;
+        const juce::File out (juce::File::getCurrentWorkingDirectory().getChildFile (screenshot));
+        auto save = [&] (juce::Component& c, const juce::File& f, float scale)
+        {
+            auto img = c.createComponentSnapshot (c.getLocalBounds(), true, scale);
+            f.deleteFile();
+            if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
+        };
+        // Playing, somewhere in the middle.
+        head.playing = true;
+        head.pos = songOffset + (juce::int64) (9.3 * sr);
+        buf.setSize (2, block, false, false, true);
+        for (int i = 0; i < block; ++i) { buf.setSample (0, i, inL ((int) (9.3 * sr) + i)); buf.setSample (1, i, inR ((int) (9.3 * sr) + i)); }
+        proc.processBlock (buf, midi);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        auto* e = dynamic_cast<LevelEditor*> (ed.get());
+        e->refreshNow();
+        save (*ed, out, 2.0f);
+        std::cout << "  interface picture: " << out.getFullPathName() << std::endl;
+
+        head.playing = false;
+
+        // Resizing: corner drag keeps the shape, everything scales, and the size is remembered.
+        {
+            const bool resizable = ed->isResizable();
+            ed->setSize (1620, 900);
+            const auto t = e->getPanel().getTransform();
+            const bool scaled = std::abs (t.mat00 - 1.5f) < 0.01f;
+            save (*ed, out.getSiblingFile (out.getFileNameWithoutExtension() + "-grande.png"), 1.0f);
+            ed.reset();
+            std::unique_ptr<juce::AudioProcessorEditor> again (proc.createEditor());
+            const bool remembered = again->getWidth() == 1620 && again->getHeight() == 900;
+            again->setSize (540, 300);
+            const bool small = again->getWidth() == 540;
+            again.reset();
+            check (resizable && scaled && remembered && small, "plugin window resizes (50-200 %) and remembers its size");
+            proc.apvts.state.setProperty ("uiWidth", LevelEditor::baseWidth, nullptr);
+        }
+
+        // Empty.
+        proc.clearAll();
+        std::unique_ptr<juce::AudioProcessorEditor> empty (proc.createEditor());
+        dynamic_cast<LevelEditor*> (empty.get())->refreshNow();
+        save (*empty, out.getSiblingFile (out.getFileNameWithoutExtension() + "-vacio.png"), 2.0f);
+    }
+}
+#endif
