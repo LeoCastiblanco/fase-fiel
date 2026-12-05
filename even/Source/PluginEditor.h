@@ -122,7 +122,7 @@ private:
     LevelScreen screen;
     DragTile dragTile;
     OutputMeter meter;
-    juce::TextButton captureButton { "CAPTURAR" }, loadButton { "CARGAR AUDIO" }, clearButton { "BORRAR" };
+    juce::TextButton captureButton { "CAPTURAR" }, loadButton { "CARGAR" }, clearButton { "BORRAR" };
     juce::TextButton undoButton { "DESHACER" }, redoButton { "REHACER" };
     bool keyPressed (const juce::KeyPress&) override;
     std::unique_ptr<juce::FileChooser> chooser;

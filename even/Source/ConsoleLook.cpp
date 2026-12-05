@@ -80,17 +80,20 @@ void drawCrtGlass (juce::Graphics& g, juce::Rectangle<float> r)
 
 void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& title)
 {
-    // A recessed enamel plate with a bevelled edge.
-    g.setColour (juce::Colours::black.withAlpha (0.35f));
-    g.fillRoundedRectangle (r.expanded (2.0f).translated (0.0f, 1.5f), 6.0f);
-    g.setGradientFill (juce::ColourGradient (panel.brighter (0.08f), 0, r.getY(), panel.darker (0.15f), 0, r.getBottom(), false));
-    g.fillRoundedRectangle (r, 5.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.10f));
-    g.drawLine (r.getX() + 6.0f, r.getBottom() - 0.5f, r.getRight() - 6.0f, r.getBottom() - 0.5f, 1.0f);
-    g.setColour (juce::Colours::black.withAlpha (0.45f));
-    g.drawLine (r.getX() + 6.0f, r.getY() + 0.5f, r.getRight() - 6.0f, r.getY() + 0.5f, 1.2f);
+    // A raised enamel plate: soft shadow under it, light top edge, dark bottom edge.
+    {
+        juce::Path p;
+        p.addRoundedRectangle (r, 6.0f);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.55f), 14, { 0, 6 }).drawForPath (g, p);
+    }
+    g.setGradientFill (juce::ColourGradient (panel.brighter (0.22f), 0, r.getY(), panel.darker (0.25f), 0, r.getBottom(), false));
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.35f), 0, r.getY(), juce::Colours::transparentWhite, 0, r.getY() + 5.0f, false));
+    g.drawRoundedRectangle (r.reduced (1.0f), 5.0f, 2.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.5f));
+    g.drawLine (r.getX() + 6.0f, r.getBottom() - 1.0f, r.getRight() - 6.0f, r.getBottom() - 1.0f, 2.0f);
     g.setColour (edge);
-    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    g.drawRoundedRectangle (r, 6.0f, 1.0f);
     if (title.isNotEmpty())
     {
         // engraved label: dark cut with a light lip below
@@ -147,9 +150,12 @@ void ConsoleLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int 
 
     // Plastic knob in its colour (red / blue / grey) over a grey fluted skirt, white line.
     const float kr = r - 6.0f;
-    g.setColour (juce::Colours::black.withAlpha (0.45f));
-    g.fillEllipse (c.x - kr, c.y - kr + 3.0f, kr * 2.0f, kr * 2.0f);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffb9bdc1), c.x - kr, c.y - kr, juce::Colour (0xff4d5257), c.x + kr, c.y + kr, false));
+    {
+        juce::Path sh;
+        sh.addEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.7f), 12, { 3, 7 }).drawForPath (g, sh);
+    }
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe2e5e8), c.x - kr * 0.7f, c.y - kr * 0.7f, juce::Colour (0xff3e4348), c.x + kr * 0.7f, c.y + kr * 0.8f, false));
     g.fillEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f);
     g.setColour (juce::Colours::black.withAlpha (0.18f));
     for (int i = 0; i < 24; ++i)
@@ -158,14 +164,21 @@ void ConsoleLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int 
         g.drawLine (c.x + (kr - 4.0f) * std::sin (a), c.y - (kr - 4.0f) * std::cos (a), c.x + kr * std::sin (a), c.y - kr * std::cos (a), 1.2f);
     }
     const float kb = kr * 0.74f;
-    g.setColour (juce::Colours::black.withAlpha (0.35f));
-    g.fillEllipse (c.x - kb, c.y - kb + 2.0f, kb * 2.0f, kb * 2.0f);
-    g.setGradientFill (juce::ColourGradient (accent.brighter (0.35f), c.x - kb * 0.5f, c.y - kb, accent.darker (0.45f), c.x + kb * 0.3f, c.y + kb, false));
+    {
+        juce::Path sh;
+        sh.addEllipse (c.x - kb, c.y - kb, kb * 2.0f, kb * 2.0f);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 6, { 2, 4 }).drawForPath (g, sh);
+    }
+    // side of the cap (darker ring) then its domed top, lit from the upper left
+    g.setColour (accent.darker (0.65f));
     g.fillEllipse (c.x - kb, c.y - kb, kb * 2.0f, kb * 2.0f);
-    g.setColour (accent.darker (0.6f));
-    g.drawEllipse (c.x - kb, c.y - kb, kb * 2.0f, kb * 2.0f, 1.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.18f));
-    g.fillEllipse (c.x - kb * 0.55f, c.y - kb * 0.85f, kb * 0.9f, kb * 0.45f);
+    const float kt = kb * 0.86f;
+    g.setGradientFill (juce::ColourGradient (accent.brighter (0.55f), c.x - kt * 0.45f, c.y - kt * 0.55f, accent.darker (0.35f), c.x + kt * 0.8f, c.y + kt * 0.9f, true));
+    g.fillEllipse (c.x - kt, c.y - kt - 1.5f, kt * 2.0f, kt * 2.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.55f), c.x - kt * 0.35f, c.y - kt * 0.6f, juce::Colours::transparentWhite, c.x - kt * 0.35f + kt * 0.55f, c.y - kt * 0.6f, true));
+    g.fillEllipse (c.x - kt * 0.85f, c.y - kt * 1.0f, kt * 1.1f, kt * 0.8f);
+    g.setColour (juce::Colours::black.withAlpha (0.25f));
+    g.drawEllipse (c.x - kt, c.y - kt - 1.5f, kt * 2.0f, kt * 2.0f, 1.0f);
     juce::Path pointer;
     pointer.addRoundedRectangle (-1.4f, -kr + 1.0f, 2.8f, kr * 0.62f, 1.2f);
     g.setColour (juce::Colours::white);
@@ -191,7 +204,7 @@ void ConsoleLook::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bo
 
 void ConsoleLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool highlighted, bool down)
 {
-    auto r = b.getLocalBounds().toFloat().reduced (1.0f);
+    auto r = b.getLocalBounds().toFloat().reduced (3.0f, 1.0f).withTrimmedBottom (3.0f);
     const bool on = b.getToggleState();
     const auto accent = b.findColour (juce::TextButton::buttonOnColourId);
     if (on)
@@ -202,8 +215,16 @@ void ConsoleLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, cons
     }
     else
         g.setGradientFill (juce::ColourGradient (ivory.brighter (highlighted ? 0.12f : 0.05f), 0, r.getY(), ivory.darker (0.28f), 0, r.getBottom(), false));
-    g.setColour (juce::Colours::black.withAlpha (0.4f));
-    g.fillRoundedRectangle (r.translated (0.0f, 2.0f), 4.0f);
+    {
+        juce::Path sh;
+        sh.addRoundedRectangle (r, 4.0f);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 8, { 0, down ? 1 : 4 }).drawForPath (g, sh);
+    }
+    // the side of the key, then its face (pressed keys sink)
+    g.setColour ((on ? accent : ivory).darker (0.7f));
+    g.fillRoundedRectangle (r, 4.0f);
+    if (! down) r = r.withTrimmedBottom (3.0f);
+    else r = r.withTrimmedTop (2.0f);
     if (on) g.setGradientFill (juce::ColourGradient (accent.brighter (0.25f), 0, r.getY(), accent.darker (0.2f), 0, r.getBottom(), false));
     else g.setGradientFill (juce::ColourGradient (ivory.brighter (highlighted ? 0.12f : 0.05f), 0, r.getY(), ivory.darker (0.28f), 0, r.getBottom(), false));
     g.fillRoundedRectangle (r, 4.0f);

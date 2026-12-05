@@ -384,6 +384,9 @@ void LevelScreen::paintOverChildren (juce::Graphics& g)
     drawCrtGlass (g, b);
     g.setColour (juce::Colour (0xff0a0b0a));
     g.drawRoundedRectangle (b.reduced (1.5f), 12.0f, 3.0f);
+    // inner shadow: the tube sits deep inside the panel
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.6f), 0, b.getY(), juce::Colours::transparentBlack, 0, b.getY() + 22.0f, false));
+    g.fillRoundedRectangle (b.reduced (3.0f).withHeight (22.0f), 10.0f);
     g.setColour (juce::Colours::white.withAlpha (0.12f));
     g.drawRoundedRectangle (b.reduced (0.5f), 13.0f, 1.0f);
 }
@@ -682,14 +685,14 @@ LevelPanel::LevelPanel (LevelProcessor& p)
               knobRed),
       level (p.apvts, "level", "NIVEL",
              juce::String::fromUTF8 ("A qué volumen queda el instrumento. 0 dB: el volumen típico de tu toma. Súbelo o bájalo para que siente en la mezcla."),
-             knobGrey),
+             knobGreen),
       speed (p.apvts, "speed", "VELOCIDAD",
              juce::String::fromUTF8 ("Qué tan rápido mueve el volumen. LENTO: por frase, más suave. AUTO: cada nota queda pareja y conserva su caída natural. RÁPIDO: nota por nota, lo más parejo posible."),
              knobBlue),
       trans (p.apvts, "trans", "TRANSIENTES",
              juce::String::fromUTF8 ("El golpe del inicio de cada nota (la púa, el martillo del piano, el ataque de la trompeta). "
                                      "Derecha: más golpe, más presente. Izquierda: más suave, más redondo. 0 %: no lo toca. Solo cambia el volumen, en vivo."),
-             knobGrey)
+             knobGreen)
 {
     brandLogo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
 
@@ -828,6 +831,11 @@ void LevelPanel::paint (juce::Graphics& g)
     }
 
     // Panels.
+    {
+        juce::Path sp;
+        sp.addRoundedRectangle (screen.getBounds().toFloat(), 12.0f);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 16, { 0, 7 }).drawForPath (g, sp);
+    }
     drawPanel (g, { 24.0f, 394.0f, 236.0f, 184.0f }, "CAPTURA");
     drawPanel (g, { 274.0f, 394.0f, 560.0f, 184.0f }, juce::String::fromUTF8 ("NIVELACIÓN"));
     drawPanel (g, { 848.0f, 394.0f, 208.0f, 184.0f }, "SALIDA");
