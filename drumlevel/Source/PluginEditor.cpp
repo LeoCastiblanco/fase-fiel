@@ -5,6 +5,22 @@ using namespace Gold;
 
 namespace
 {
+    // Mouse wheel: each click of the wheel is one fixed zoom step (macOS sends tiny numbers for a
+    // normal mouse, so using them directly made the zoom crawl). Trackpad / smooth wheels: continuous.
+    double wheelZoomFactor (const juce::MouseWheelDetails& d)   // > 1 = zoom in
+    {
+        if (d.isSmooth) return std::exp ((double) d.deltaY * 2.0);
+        return d.deltaY > 0.0f ? 1.3 : (d.deltaY < 0.0f ? 1.0 / 1.3 : 1.0);
+    }
+
+    // Sideways move, as a fraction of what is on screen (Shift + wheel or trackpad swipe).
+    double wheelPanAmount (const juce::MouseWheelDetails& d)
+    {
+        const float v = std::abs (d.deltaX) > std::abs (d.deltaY) ? d.deltaX : d.deltaY;
+        if (d.isSmooth) return (double) v * 0.5;
+        return v > 0.0f ? 0.15 : (v < 0.0f ? -0.15 : 0.0);
+    }
+
     juce::Font bold (float h, float kern = 0.0f) { return Gold::wide (h, kern, true); }
     juce::Font plain (float h) { return Gold::font (h); }
 
@@ -45,7 +61,9 @@ HitScreen::HitScreen (DrumLevelProcessor& p) : proc (p)
     setTooltip (juce::String::fromUTF8 (
         "Línea blanca: la batería como entra. Azul: como sale, con cada golpe al mismo nivel. "
         "Línea verde = NIVEL (adonde llegan los golpes). Línea rosada = UMBRAL (los golpes más suaves, "
-        "como ghost notes, se dejan igual). Arrastra las líneas hacia arriba o abajo."));
+        "como ghost notes, se dejan igual). Arrastra las líneas hacia arriba o abajo.\n"
+        "Zoom: rueda del mouse (o Cmd + rueda) donde está el cursor, o pellizca el trackpad. Shift + rueda o arrastrar a los lados: moverte por la canción. "
+        "Doble clic: zoom; otro doble clic: vista normal siguiendo la canción. Al darle PLAY vuelve a seguir la canción."));
 }
 
 juce::Rectangle<float> HitScreen::area() const
@@ -101,15 +119,31 @@ void HitScreen::mouseMove (const juce::MouseEvent& e)
 void HitScreen::mouseDown (const juce::MouseEvent& e)
 {
     dragging = lineAt (e.position.y);
+    panning = false;
     if (dragging != nullptr)
     {
         proc.undoManager.beginNewTransaction();
         dragging->beginChangeGesture();
     }
+    else
+    {
+        panning = true;   // drag sideways on the screen: move through the song
+        panAnchor = shownFirst;
+    }
 }
 
 void HitScreen::mouseDrag (const juce::MouseEvent& e)
 {
+    if (panning)
+    {
+        const float dx = (float) e.getDistanceFromDragStartX();
+        if (follow && std::abs (dx) < 4.0f) return;
+        follow = false;
+        viewFirst = panAnchor - (double) dx / juce::jmax (1.0f, area().getWidth()) * entriesShown;
+        clampView();
+        repaint();
+        return;
+    }
     if (dragging == nullptr) return;
     dragging->setValueNotifyingHost (dragging->convertTo0to1 (dbOfY (e.position.y)));
     repaint();
@@ -119,6 +153,61 @@ void HitScreen::mouseUp (const juce::MouseEvent&)
 {
     if (dragging != nullptr) dragging->endChangeGesture();
     dragging = nullptr;
+    panning = false;
+}
+
+void HitScreen::clampView()
+{
+    entriesShown = juce::jlimit (minEntries, maxEntries, entriesShown);
+    viewFirst = juce::jlimit (-0.75 * entriesShown, (double) (DrumLevelEngine::Timeline::maxBlocks - entriesShown), viewFirst);
+}
+
+void HitScreen::zoomAt (float x, double factor)
+{
+    const int newEntries = juce::jlimit (minEntries, maxEntries, (int) std::lround (entriesShown / factor));
+    if (newEntries == entriesShown) return;
+    if (! (follow && proc.isHostPlaying()))
+    {
+        // stopped (or scrolled away): zoom around the mouse and stay there
+        const auto a = area();
+        const double anchor = shownFirst + (double) (x - a.getX()) / juce::jmax (1.0f, a.getWidth()) * entriesShown;
+        viewFirst = anchor - (anchor - shownFirst) * (double) newEntries / entriesShown;
+        follow = false;
+    }
+    entriesShown = newEntries;   // playing and following: the play line stays where it is
+    clampView();
+    repaint();
+}
+
+void HitScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (std::abs (w.deltaX) > std::abs (w.deltaY) || e.mods.isShiftDown())
+    {
+        // Shift + wheel or trackpad swipe: move through the song
+        follow = false;
+        viewFirst = shownFirst - wheelPanAmount (w) * entriesShown;
+        clampView();
+        repaint();
+        return;
+    }
+    zoomAt (e.position.x, wheelZoomFactor (w));   // plain wheel or Cmd + wheel
+}
+
+void HitScreen::mouseMagnify (const juce::MouseEvent& e, float scale)
+{
+    zoomAt (e.position.x, juce::jmax (0.2f, scale));
+}
+
+void HitScreen::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (lineAt (e.position.y) != nullptr) return;   // on the NIVEL/UMBRAL lines: nothing
+    if (! follow || entriesShown != secondsShown * 1000)
+    {
+        entriesShown = secondsShown * 1000;   // back to the normal view, following the song
+        follow = true;
+        repaint();
+    }
+    else zoomAt (e.position.x, 4.0);
 }
 
 bool HitScreen::update()
@@ -127,6 +216,9 @@ bool HitScreen::update()
 
     // Smooth play position: between Ableton's updates, glide at the song's speed so the screen
     // moves continuously instead of in little jumps.
+    const bool playingNow = proc.isHostPlaying();
+    if (playingNow && ! wasPlaying) follow = true;   // PLAY: the view follows the song again
+    wasPlaying = playingNow;
     const auto hostPos = proc.getPlayPosition();
     const double now = juce::Time::getMillisecondCounterHiRes();
     if (hostPos != lastHostPos) { lastHostPos = hostPos; lastHostMs = now; }
@@ -154,10 +246,11 @@ void HitScreen::paint (juce::Graphics& g)
     const int blockLen = juce::jmax (1, proc.getEngine().getBlockSamples());
     const double playBlkExact = smoothPos / blockLen;
     const std::int64_t playBlk = (std::int64_t) std::floor (playBlkExact);
-    const int entries = secondsShown * 1000;
-    const int cols = (int) a.getWidth();
+    const int entries = entriesShown;
+    const int cols = juce::jmax (1, (int) a.getWidth());
     const double perCol = (double) entries / cols;
-    const double firstExact = playBlkExact - entries * 0.75;
+    const double firstExact = follow ? playBlkExact - entries * 0.75 : viewFirst;
+    shownFirst = firstExact;
     const std::int64_t first = (std::int64_t) std::floor (firstExact);
     auto xOfBlock = [&] (double blk) { return a.getX() + (float) ((blk - firstExact) / perCol); };
     bool anyData = false;
@@ -193,6 +286,11 @@ void HitScreen::paint (juce::Graphics& g)
         const double q0 = proc.ppqAt (t0), q1 = proc.ppqAt (t1);
         const auto lane = gainLane();
         g.setFont (mono (11.0f));
+        // Zoomed out: fewer numbers so they don't pile up (beats first, then every 2/4/8... bars).
+        const double pxPerBeat = (double) (proc.timeAtPpq (q0 + beatQ) - proc.timeAtPpq (q0)) / blockLen / perCol;
+        const bool showBeats = pxPerBeat >= 34.0;
+        int barStep = 1;
+        while (pxPerBeat * proc.getBeatsPerBar() * barStep < 34.0 && barStep < 256) barStep *= 2;
         for (double q = std::floor (q0 / beatQ) * beatQ; q <= q1; q += beatQ)
         {
             if (q < -1.0e-6) continue;
@@ -205,6 +303,8 @@ void HitScreen::paint (juce::Graphics& g)
                 g.drawVerticalLine ((int) x, a.getY(), lane.getBottom());
             }
             const int barNo = (int) std::floor (q / barQ + 1.0e-6) + 1;
+            if (! isBar && ! showBeats) continue;
+            if (isBar && (barNo - 1) % barStep != 0) continue;
             const int beatNo = (int) std::floor (std::fmod (q + 1.0e-6, barQ) / beatQ) + 1;
             const auto label = isBar ? juce::String (barNo) : juce::String (barNo) + "." + juce::String (beatNo);
             g.setColour (isBar ? Gold::text : Gold::textDim.withAlpha (0.7f));
@@ -365,10 +465,13 @@ void HitScreen::paint (juce::Graphics& g)
     {
         const float px = xOfBlock (playBlkExact);
         const auto lane = gainLane();
+        if (px >= a.getX() - 3.0f && px <= a.getRight() + 3.0f)
+        {
         g.setColour (Gold::cyan.withAlpha (0.25f));
         g.fillRect (px - 2.5f, a.getY(), 5.0f, lane.getBottom() - a.getY());
         g.setColour (Gold::ice);
         g.fillRect (px - 0.75f, a.getY(), 1.5f, lane.getBottom() - a.getY());
+        }
     }
 
     if (! anyData)

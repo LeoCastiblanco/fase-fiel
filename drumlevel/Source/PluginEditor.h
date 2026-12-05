@@ -32,8 +32,12 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float) override;
 
-    static constexpr int secondsShown = 4;
+    static constexpr int secondsShown = 4;          // normal view
+    static constexpr int minEntries = 500, maxEntries = 30000;   // zoom: 0.5 s .. 30 s on screen
 
 private:
     DrumLevelProcessor& proc;
@@ -42,6 +46,13 @@ private:
     juce::int64 shownPos = -1, lastHostPos = -1;
     double lastHostMs = 0.0, smoothPos = 0.0;
     juce::RangedAudioParameter* dragging = nullptr;
+    // Zoom / scroll: how many 1 ms blocks are on screen, and where the view starts when it is not
+    // following Ableton (after a zoom or drag with the song stopped; PLAY follows again).
+    int entriesShown = secondsShown * 1000;
+    bool follow = true, wasPlaying = false, panning = false;
+    double viewFirst = 0.0, shownFirst = 0.0, panAnchor = 0.0;
+    void zoomAt (float x, double factor);
+    void clampView();
 
     juce::Rectangle<float> area() const;
     juce::Rectangle<float> gainLane() const;
