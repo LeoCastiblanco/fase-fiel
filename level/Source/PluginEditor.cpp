@@ -6,6 +6,22 @@ using Stage = LevelProcessor::Stage;
 
 namespace
 {
+
+    // Mouse wheel: each click of the wheel is one fixed zoom step (macOS sends tiny numbers for a
+    // normal mouse, so using them directly made the zoom crawl). Trackpad / smooth wheels: continuous.
+    double wheelZoomFactor (const juce::MouseWheelDetails& d)   // > 1 = zoom in
+    {
+        if (d.isSmooth) return std::exp ((double) d.deltaY * 2.0);
+        return d.deltaY > 0.0f ? 1.3 : (d.deltaY < 0.0f ? 1.0 / 1.3 : 1.0);
+    }
+
+    // Sideways move, as a fraction of what is on screen (Shift + wheel or trackpad swipe).
+    double wheelPanAmount (const juce::MouseWheelDetails& d)
+    {
+        const float v = std::abs (d.deltaX) > std::abs (d.deltaY) ? d.deltaX : d.deltaY;
+        if (d.isSmooth) return (double) v * 0.5;
+        return v > 0.0f ? 0.15 : (v < 0.0f ? -0.15 : 0.0);
+    }
     juce::String timeString (double seconds)
     {
         const int s = juce::jmax (0, (int) seconds);
@@ -64,7 +80,7 @@ LevelScreen::LevelScreen (LevelProcessor& p) : proc (p)
         "Gris: tu voz original. Ámbar: tu voz nivelada. Azul: respiraciones. Línea crema: el volumen que aplica.\n"
         "Arrastra una respiración arriba/abajo para cambiar solo esa. Doble clic en ella: la deja como estaba. "
         "Clic derecho: \"esto no es respiración\" (o al revés). Alt + clic: corta ahí (respiración o voz). Arrastra la voz (amarillo) arriba/abajo para subir o bajar esa frase o el pedazo cortado; clic derecho en un pedazo lo quita. Cmd + clic: escucha la voz desde ahí (con Ableton en pausa); otro Cmd + clic la para.\n"
-        "Zoom: rueda del mouse o pellizca el trackpad. Arrastra para moverte. Doble clic: zoom / ver todo."));
+        "Zoom: rueda del mouse (o Cmd + rueda) donde está el cursor, o pellizca el trackpad. Shift + rueda: moverte a los lados. Arrastra a los lados para moverte. Doble clic en un espacio vacío: zoom / ver todo."));
 }
 
 juce::Rectangle<float> LevelScreen::wave() const
@@ -420,16 +436,17 @@ void LevelScreen::paint (juce::Graphics& g)
 void LevelScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d)
 {
     if (totalFrames() == 0) return;
-    if (std::abs (d.deltaX) > std::abs (d.deltaY))
+    if (std::abs (d.deltaX) > std::abs (d.deltaY) || e.mods.isShiftDown())
     {
-        viewStart -= d.deltaX * viewLen * 0.5;
+        // sideways: trackpad swipe, or Shift + mouse wheel
+        viewStart -= wheelPanAmount (d) * viewLen;
     }
     else
     {
+        // plain wheel (or Cmd + wheel): zoom where the mouse is
         const auto w = wave();
         const double frac = viewStart + viewLen * (double) (e.position.x - w.getX()) / w.getWidth();
-        const double factor = std::exp (-d.deltaY * 1.2);
-        const double newLen = viewLen * factor;
+        const double newLen = viewLen / wheelZoomFactor (d);
         viewStart = frac - (frac - viewStart) * (newLen / viewLen);
         viewLen = newLen;
     }
