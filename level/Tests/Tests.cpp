@@ -677,8 +677,15 @@ void testPlugin (const juce::String& screenshot)
                       << " dB, biggest step " << worstStep << " dB per 5 ms" << std::endl;
             check (phraseUp && cut && std::abs (leftNow - 4.0f) < 0.3f && std::abs (rightNow + 3.0f) < 0.3f && worstStep < 2.0f,
                    "dragging the yellow moves its phrase; Alt + click cuts the voice so one piece moves alone, with no jump");
-            proc.removeSegment (right);
-            proc.removeSegment (v);
+            // dragging sideways: exactly the chosen frames, trimming the pieces it overlaps
+            const int sel = proc.addVoicePiece (f + 5, f + 25);
+            proc.getDisplay (d, gen);
+            int users = 0; bool overlap = false;
+            for (const auto& sg : d.segments) if (sg.user) { ++users; if (sg.start < f + 25 && sg.end > f + 5 && ! (sg.start == f + 5 && sg.end == f + 25)) overlap = true; }
+            check (sel >= 0 && d.segments[(size_t) sel].start == f + 5 && d.segments[(size_t) sel].end == f + 25 && ! overlap,
+                   "dragging sideways chooses exactly that piece (no automatic choice)");
+            for (int i = (int) d.segments.size() - 1; i >= 0; --i) if (d.segments[(size_t) i].user) proc.removeSegment (i);
+            juce::ignoreUnused (users, right, v);
             proc.getDisplay (d, gen);
             check ((int) d.segments.size() == count && std::abs (d.curveDb[(size_t) f] - before[(size_t) f]) < 0.01f, "right-click removes the pieces again");
         }

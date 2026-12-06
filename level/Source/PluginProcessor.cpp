@@ -510,6 +510,44 @@ bool LevelProcessor::cutVoice (int frame)
     return true;
 }
 
+int LevelProcessor::addVoicePiece (int start, int end)
+{
+    commitPendingKnobs();
+    int idx = -1;
+    {
+        const juce::ScopedLock l (analysisLock);
+        const int n = analysis.numFrames();
+        start = juce::jlimit (0, n, start);
+        end = juce::jlimit (0, n, end);
+        if (end - start < 2) return -1;
+        auto& segs = analysis.segments;
+        std::vector<LevelEngine::Segment> extra;
+        for (int i = (int) segs.size() - 1; i >= 0; --i)
+        {
+            auto& sg = segs[(size_t) i];
+            if (! sg.user || sg.end <= start || sg.start >= end) continue;
+            if (sg.start < start && sg.end > end)       // the new piece sits inside: split it
+            {
+                auto right = sg;
+                right.start = end;
+                sg.end = start;
+                extra.push_back (right);
+            }
+            else if (sg.start < start) sg.end = start;
+            else if (sg.end > end) sg.start = end;
+            else segs.erase (segs.begin() + i);
+        }
+        for (auto& e : extra) segs.push_back (e);
+        LevelEngine::Segment sg;
+        sg.start = start; sg.end = end; sg.user = true; sg.manual = true;
+        segs.push_back (sg);
+        idx = (int) segs.size() - 1;
+    }
+    markEdited();
+    rebuildCurve();
+    return idx;
+}
+
 void LevelProcessor::removeSegment (int segment)
 {
     commitPendingKnobs();

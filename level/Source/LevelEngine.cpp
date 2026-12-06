@@ -692,7 +692,7 @@ std::vector<float> computeCurve (const Analysis& a, const Settings& s)
             {
                 anyUser = true;
                 for (int f = juce::jmax (0, sg.start); f < juce::jmin (n, sg.end); ++f)
-                    if (segOf[(size_t) f] < 0) o[(size_t) f] += sg.offsetDb;
+                    o[(size_t) f] += sg.offsetDb; // breaths and "s" inside the piece too
             }
         if (anyUser)
         {

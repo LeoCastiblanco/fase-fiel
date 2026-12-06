@@ -60,11 +60,8 @@ void LabelledKnob::paint (juce::Graphics& g)
 //==============================================================================
 LevelScreen::LevelScreen (LevelProcessor& p) : proc (p)
 {
-    setTooltip (juce::String::fromUTF8 (
-        "Gris: tu voz original. Ámbar: tu voz nivelada. Azul: respiraciones. Línea crema: el volumen que aplica.\n"
-        "Arrastra una respiración arriba/abajo para cambiar solo esa. Doble clic en ella: la deja como estaba. "
-        "Clic derecho: \"esto no es respiración\" (o al revés). Alt + clic: corta ahí (respiración o voz). Arrastra la voz (amarillo) arriba/abajo para subir o bajar esa frase o el pedazo cortado; clic derecho en un pedazo lo quita. Cmd + clic: escucha la voz desde ahí (con Ableton en pausa); otro Cmd + clic la para.\n"
-        "Zoom: rueda del mouse o pellizca el trackpad. Arrastra para moverte. Doble clic: zoom / ver todo."));
+    // No help box over the wave: it hid what LEO was editing (the help is in the README).
+
 }
 
 juce::Rectangle<float> LevelScreen::wave() const
@@ -296,6 +293,17 @@ void LevelScreen::paint (juce::Graphics& g)
             g.drawVerticalLine ((int) x1, w.getY(), w.getBottom());
         }
 
+    // The piece being chosen right now (drag sideways).
+    if (selecting && selB > selA)
+    {
+        const float x0 = xOfFrame (selA), x1 = xOfFrame (selB);
+        g.setColour (cream.withAlpha (0.16f));
+        g.fillRect (juce::Rectangle<float> (x0, w.getY(), juce::jmax (1.0f, x1 - x0), w.getHeight()));
+        g.setColour (cream.withAlpha (0.8f));
+        g.drawVerticalLine ((int) x0, w.getY(), w.getBottom());
+        g.drawVerticalLine ((int) x1, w.getY(), w.getBottom());
+    }
+
     const int cols = (int) w.getWidth();
     juce::Path origTop, origBottom;
     for (int c = 0; c < cols; ++c)
@@ -420,15 +428,16 @@ void LevelScreen::paint (juce::Graphics& g)
 void LevelScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d)
 {
     if (totalFrames() == 0) return;
-    if (std::abs (d.deltaX) > std::abs (d.deltaY))
+    if (std::abs (d.deltaX) > std::abs (d.deltaY) || e.mods.isShiftDown())
     {
-        viewStart -= d.deltaX * viewLen * 0.5;
+        const float dx = std::abs (d.deltaX) > std::abs (d.deltaY) ? d.deltaX : d.deltaY;
+        viewStart -= dx * viewLen * 0.5;
     }
     else
     {
         const auto w = wave();
         const double frac = viewStart + viewLen * (double) (e.position.x - w.getX()) / w.getWidth();
-        const double factor = std::exp (-d.deltaY * 1.2);
+        const double factor = std::exp (d.deltaY * 1.2); // wheel forward zooms out (LEO's wheel)
         const double newLen = viewLen * factor;
         viewStart = frac - (frac - viewStart) * (newLen / viewLen);
         viewLen = newLen;
@@ -499,22 +508,16 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
         if (proc.cutVoice (f)) { update(); selected = voicePieceAtX (e.position.x); repaint(); }
         return;
     }
-    const int s = segmentAt (e.position.x, true);
-    if (s >= 0)
-    {
-        selected = s;
-        draggingBreath = true;
-        dragStartDb = disp.segments[(size_t) s].offsetDb;
-    }
-    else
-    {
-        // On the yellow voice: drag up/down moves that piece (or the whole phrase if it
-        // was never cut), drag sideways moves the view.
-        selected = voicePieceAtX (e.position.x);
-        voicePending = true;
-        pressFrame = frameAt (e.position.x);
-        panAnchor = viewStart;
-    }
+    // Press on the wave: dragging sideways chooses the exact piece (from here to there);
+    // dragging up/down changes the volume of the piece under the mouse (a piece already
+    // chosen, or a blue breath). Nothing is chosen for you.
+    if (e.mods.isShiftDown()) { panAnchor = viewStart; voicePending = false; candidate = -1; return; }
+    candidate = voicePieceAtX (e.position.x);
+    if (candidate < 0) candidate = segmentAt (e.position.x, true);
+    pressFrame = frameAt (e.position.x);
+    voicePending = true;
+    selecting = false;
+    selA = selB = -1;
     repaint();
 }
 
@@ -523,20 +526,26 @@ void LevelScreen::mouseDrag (const juce::MouseEvent& e)
     if (voicePending)
     {
         const int dx = std::abs (e.getDistanceFromDragStartX()), dy = std::abs (e.getDistanceFromDragStartY());
-        if (dy > 4 && dy > dx)
+        if (dy > 4 && dy > dx && candidate >= 0)
         {
             voicePending = false;
-            panAnchor = -1.0;
-            const int v = proc.voicePieceAt (pressFrame, true);
-            if (v >= 0)
-            {
-                update();
-                selected = v;
-                draggingBreath = true;
-                dragStartDb = disp.segments[(size_t) v].offsetDb + (float) e.getDistanceFromDragStartY() / 4.0f;
-            }
+            selected = candidate;
+            draggingBreath = true;
+            dragStartDb = disp.segments[(size_t) candidate].offsetDb + (float) e.getDistanceFromDragStartY() / 4.0f;
         }
-        else if (dx > 4) voicePending = false;
+        else if (dx > 3 && dx >= dy)
+        {
+            voicePending = false;
+            selecting = true;
+        }
+    }
+    if (selecting)
+    {
+        const int f = juce::jlimit (0, juce::jmax (0, totalFrames()), frameAt (e.position.x));
+        selA = juce::jmin (pressFrame, f);
+        selB = juce::jmax (pressFrame, f);
+        repaint();
+        return;
     }
     if (draggingBreath && juce::isPositiveAndBelow (selected, (int) disp.segments.size()))
     {
@@ -548,7 +557,7 @@ void LevelScreen::mouseDrag (const juce::MouseEvent& e)
         }
         return;
     }
-    if (panAnchor >= 0.0 && viewLen < 0.999)
+    if (panAnchor >= 0.0 && viewLen < 0.999) // Shift + drag moves the view
     {
         viewStart = panAnchor - viewLen * e.getDistanceFromDragStartX() / wave().getWidth();
         clampView();
@@ -558,9 +567,20 @@ void LevelScreen::mouseDrag (const juce::MouseEvent& e)
 
 void LevelScreen::mouseUp (const juce::MouseEvent&)
 {
+    if (selecting && selB - selA >= 2)
+    {
+        const int idx = proc.addVoicePiece (selA, selB);
+        update();
+        selected = idx;
+    }
+    else if (voicePending)
+        selected = candidate; // a plain click picks (or un-picks) the piece under the mouse
+    selecting = false;
+    selA = selB = -1;
     draggingBreath = false;
     voicePending = false;
     panAnchor = -1.0;
+    repaint();
 }
 
 void LevelScreen::mouseDoubleClick (const juce::MouseEvent& e)

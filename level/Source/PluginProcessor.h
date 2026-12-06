@@ -66,6 +66,8 @@ public:
         a cut in the voice at a frame (Alt + click on the yellow), and removing a piece. */
     int voicePieceAt (int frame, bool create);
     bool cutVoice (int frame);
+    /** A piece chosen by dragging across the wave: exactly [start, end). Pieces it overlaps are trimmed. */
+    int addVoicePiece (int start, int end);
     void removeSegment (int segment);
     void resetBreath (int segment);
 
