@@ -1,0 +1,107 @@
+name: Build LACH Mirror
+
+on:
+  push:
+    branches: [ main, 'claude/**' ]
+    paths: [ 'mirror/**', '.github/workflows/mirror.yml' ]
+  pull_request:
+    paths: [ 'mirror/**', '.github/workflows/mirror.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # lets the build publish the download
+
+defaults:
+  run:
+    working-directory: mirror
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-15-intel
+            cmake_extra: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          - name: Windows
+            os: windows-latest
+            cmake_extra: ""
+          - name: Linux
+            os: ubuntu-24.04
+            cmake_extra: ""
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_extra }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Run tests
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a ./build/LACHMirrorTests_artefacts/Release/LACHMirrorTests interfaz.png
+          elif [ -f build/LACHMirrorTests_artefacts/Release/LACHMirrorTests.exe ]; then
+            build/LACHMirrorTests_artefacts/Release/LACHMirrorTests.exe
+          else
+            build/LACHMirrorTests_artefacts/Release/LACHMirrorTests
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p LACHMirror
+          cp -R "build/LACHMirror_artefacts/Release/VST3/LACH Mirror.vst3" LACHMirror/
+          if [ -d "build/LACHMirror_artefacts/Release/AU/LACH Mirror.component" ]; then
+            cp -R "build/LACHMirror_artefacts/Release/AU/LACH Mirror.component" LACHMirror/
+          fi
+          cp README.md LACHMirror/LEEME.md
+          case "${{ runner.os }}" in
+            macOS)
+              # Sign (ad-hoc) after everything is inside the bundle, so macOS and Ableton accept it.
+              for b in LACHMirror/*.vst3 LACHMirror/*.component; do
+                [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
+              done
+              ditto -c -k --keepParent LACHMirror "LACHMirror-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path LACHMirror -DestinationPath LACHMirror-Windows.zip" ;;
+            *)       zip -qr "LACHMirror-Linux.zip" LACHMirror ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LACHMirror-${{ matrix.name }}
+          path: mirror/LACHMirror-${{ matrix.name }}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: interfaz
+          path: mirror/interfaz*.png
+
+      # Every push refreshes one Release, so the newest build is always at
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/mirror-descarga/LACHMirror-macOS.zip
+      - name: Publish release download
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mirror-descarga
+          target_commitish: ${{ github.sha }}
+          name: LACH Mirror (ultima version)
+          body: |
+            Descarga el zip de tu sistema (Mac: LACHMirror-macOS.zip), abrelo y sigue LEEME.md.
+          make_latest: false
+          files: mirror/LACHMirror-${{ matrix.name }}.zip
