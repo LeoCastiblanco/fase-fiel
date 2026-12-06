@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "HelpText.h"
 #include "ChromeLook.h"
 
 //==============================================================================
@@ -126,6 +127,7 @@ private:
     juce::Image brandLogo;
     MirrorScreen screen;
     DragTile dragTile;
+    lach::HelpHotspot help; // click the plugin's name: what every control does
     OutputMeter meter;
     juce::TextButton captureButton { "CAPTURAR" }, loadButton { "CARGAR" }, clearButton { "BORRAR" };
     juce::TextButton newTakeButton { juce::String::fromUTF8 ("NUEVA TOMA") };

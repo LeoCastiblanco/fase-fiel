@@ -826,6 +826,8 @@ MirrorPanel::MirrorPanel (MirrorProcessor& p)
              &voz, &guitarra, &v1, &v2, &v4, &outputBox, &dubVol,
              &timing, &pitch, &vibrato, &vari, &formant, &ess, &breath, &width })
         addAndMakeVisible (c);
+    help.setContent (mirrorHelp(), juce::Colour (0xff2cc6dc));
+    addAndMakeVisible (help);
     setSize (MirrorEditor::baseWidth, MirrorEditor::baseHeight);
     startTimerHz (30);
 }
@@ -921,6 +923,14 @@ void MirrorPanel::resized()
     loadButton.setBounds (950, 486, 62, 28);
     clearButton.setBounds (1016, 486, 62, 28);
     dragTile.setBounds (950, 522, 128, 46);
+
+    // Help hotspot over "MIRROR" (drawn in paint, right after the LACH logo).
+    float x = 24.0f;
+    if (brandLogo.isValid())
+        x += 26.0f * (float) brandLogo.getWidth() / (float) juce::jmax (1, brandLogo.getHeight()) + 26.0f;
+    const float w = juce::GlyphArrangement::getStringWidth (font (28.0f).withExtraKerningFactor (0.35f), "MIRROR");
+    help.setBounds (juce::Rectangle<float> (x - 4.0f, 20.0f, w + 24.0f, 36.0f).toNearestInt());
+    help.setBadgeSize (14.0f);
 }
 
 void MirrorPanel::paint (juce::Graphics& g)

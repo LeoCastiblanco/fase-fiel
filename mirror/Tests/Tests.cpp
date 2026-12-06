@@ -235,6 +235,7 @@ namespace
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (lach::helpShotRequested<MirrorProcessor>()) return 0; // LACH_HELP_SHOT=picture.png: just the help panel
     if (argc >= 3 && juce::String (argv[1]) == "--render")
     {
         // LACHMirrorTests --render take.wav out.wav [guitar]: doubles of a real take, for listening.
