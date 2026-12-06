@@ -6,6 +6,22 @@ using Stage = LevelProcessor::Stage;
 
 namespace
 {
+
+    // Mouse wheel: each click of the wheel is one fixed zoom step (macOS sends tiny numbers for a
+    // normal mouse, so using them directly made the zoom crawl). Trackpad / smooth wheels: continuous.
+    double wheelZoomFactor (const juce::MouseWheelDetails& d)   // > 1 = zoom in
+    {
+        if (d.isSmooth) return std::exp ((double) d.deltaY * 2.0);
+        return d.deltaY > 0.0f ? 1.3 : (d.deltaY < 0.0f ? 1.0 / 1.3 : 1.0);
+    }
+
+    // Sideways move, as a fraction of what is on screen (Shift + wheel or trackpad swipe).
+    double wheelPanAmount (const juce::MouseWheelDetails& d)
+    {
+        const float v = std::abs (d.deltaX) > std::abs (d.deltaY) ? d.deltaX : d.deltaY;
+        if (d.isSmooth) return (double) v * 0.5;
+        return v > 0.0f ? 0.15 : (v < 0.0f ? -0.15 : 0.0);
+    }
     juce::String timeString (double seconds)
     {
         const int s = juce::jmax (0, (int) seconds);
@@ -430,15 +446,15 @@ void LevelScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWh
     if (totalFrames() == 0) return;
     if (std::abs (d.deltaX) > std::abs (d.deltaY) || e.mods.isShiftDown())
     {
-        const float dx = std::abs (d.deltaX) > std::abs (d.deltaY) ? d.deltaX : d.deltaY;
-        viewStart -= dx * viewLen * 0.5;
+        // sideways: trackpad swipe, or Shift + mouse wheel
+        viewStart -= wheelPanAmount (d) * viewLen;
     }
     else
     {
+        // plain wheel (or Cmd + wheel): zoom where the mouse is
         const auto w = wave();
         const double frac = viewStart + viewLen * (double) (e.position.x - w.getX()) / w.getWidth();
-        const double factor = std::exp (d.deltaY * 1.2); // wheel forward zooms out (LEO's wheel)
-        const double newLen = viewLen * factor;
+        const double newLen = viewLen * wheelZoomFactor (d); // reversed for LEO: wheel forward zooms out
         viewStart = frac - (frac - viewStart) * (newLen / viewLen);
         viewLen = newLen;
     }
