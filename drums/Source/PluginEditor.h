@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "DrumGroup.h"
 #include "SunburstLook.h"
+#include "HelpText.h"
 
 //==============================================================================
 /** A row of choices like GUÍA | SIGUE. */
@@ -133,6 +134,7 @@ private:
     TrackList tracks;
     juce::Slider amount;
     AlignButton alignButton;
+    lach::HelpHotspot help; // click the plugin's name: what every control does
     Segmented role { { juce::String::fromUTF8 ("GUÍA"), "SIGUE" } };
     Segmented grid { { "1/4", "1/8", "1/16", "1/32" } };
     Segmented feel { { "RECTO", "TRESILLO", "AUTO" } };

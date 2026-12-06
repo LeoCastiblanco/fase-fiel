@@ -913,6 +913,8 @@ DrumsEditor::DrumsEditor (DrumsProcessor& p)
     exportButton.onClick = [this] { group.exportWavs(); };
     exportButton.setTooltip (fromUtf8 ("Guarda cada pista ya alineada como WAV (empiezan en el compás 1) en Música/LACH Drums."));
     addAndMakeVisible (exportButton);
+    help.setContent (drumsHelp(), juce::Colour (0xffffb347));
+    addAndMakeVisible (help);
 
     // Drag the corner to make the whole window bigger or smaller (same proportions).
     // Everything is drawn scaled; nothing extra runs while you are not resizing.
@@ -1029,8 +1031,15 @@ void DrumsEditor::resized()
     exportButton.setBounds (806, 710, 290, 32);
     undoButton.setBounds (552, 44, 140, 28);
     redoButton.setBounds (700, 44, 140, 28);
+    {
+        // Help hotspot over "DRUMS" (drawn in paint, right after the LACH logo).
+        float x = 142.0f;
+        if (logo.isValid()) x += 40.0f * (float) logo.getWidth() / (float) logo.getHeight() + 18.0f;
+        const float w = lach::textWidth (Sun::wide (40.0f, 0.2f), "DRUMS");
+        help.setBounds (juce::Rectangle<float> (x - 6.0f, 40.0f, juce::jmin (w + 30.0f, 546.0f - x), 46.0f).toNearestInt());
+    }
     const auto t = juce::AffineTransform::scale (scale);
-    for (auto* c : std::initializer_list<juce::Component*> { &tracks, &amount, &alignButton, &role, &grid, &feel, &exportButton, &undoButton, &redoButton })
+    for (auto* c : std::initializer_list<juce::Component*> { &tracks, &amount, &alignButton, &role, &grid, &feel, &exportButton, &undoButton, &redoButton, &help })
         c->setTransform (t);
     buildBackground();
 }

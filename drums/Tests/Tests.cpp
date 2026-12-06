@@ -854,6 +854,7 @@ namespace
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (lach::helpShotRequested<DrumsProcessor>()) return 0; // LACH_HELP_SHOT=picture.png: just the help panel
     std::cout << "Pimp My Drums tests" << std::endl;
     testEngine();
     testTriplets();
