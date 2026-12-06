@@ -157,6 +157,7 @@ namespace
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (lach::helpShotRequested<PiProcessor>()) return 0; // LACH_HELP_SHOT=picture.png: just the help panel
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
 
     std::cout << "Bypass (does nothing)" << std::endl;

@@ -706,6 +706,9 @@ PiPanel::PiPanel (PiProcessor& p) : proc (p), meter (p)
                                                              &analyseButton, &listen, &autoButton, &level })
         addAndMakeVisible (c);
 
+    help.setContent (analisisHelp(), lab::accent);
+    addAndMakeVisible (help);
+
     browser.onPick = [this] (const juce::File& f) { closeBrowser(); load (f); };
     browser.onBrowseFile = [this] { browseForFile(); };
     browser.onClose = [this] { closeBrowser(); };
@@ -749,6 +752,15 @@ void PiPanel::showTab (GraphView::Mode m)
 void PiPanel::resized()
 {
     meter.setBounds (676, 16, 300, 40);
+    {
+        // Help hotspot over "P.I ANÁLISIS" (drawn in paint, right after the LACH logo).
+        float x = 24.0f;
+        if (logo.isValid())
+            x += 26.0f * (float) logo.getWidth() / (float) juce::jmax (1, logo.getHeight()) + 16.0f;
+        const float w = lach::textWidth (lab::font (22.0f, true), juce::String::fromUTF8 ("P.I ANÁLISIS"));
+        help.setBounds (juce::Rectangle<float> (x - 4.0f, 16.0f, w + 24.0f, 26.0f).toNearestInt());
+        help.setBadgeSize (14.0f);
+    }
     undoButton.setBounds (568, 18, 44, 34);
     redoButton.setBounds (618, 18, 44, 34);
     loadButton.setBounds (24, 76, 180, 40);

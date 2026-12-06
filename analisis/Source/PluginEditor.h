@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "PluginProcessor.h"
+#include "HelpText.h"
 #include "PluginBrowser.h"
 
 //==============================================================================
@@ -181,6 +182,7 @@ private:
     GraphView graph;
     BandStrip bands;
     OutputMeter meter;
+    lach::HelpHotspot help; // click the plugin's name: what every control does
     juce::TextButton loadButton { juce::String::fromUTF8 ("CARGAR PLUGIN  ▾") }, openButton { "VER PLUGIN" },
                      removeButton { "QUITAR" }, analyseButton { "ANALIZAR" };
     juce::TextButton sweepButton { "BARRIDO" }, clickButton { "CLIC" };
