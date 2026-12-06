@@ -16,6 +16,8 @@ LACH MUSIC · INSTALADOR DE TODOS LOS PLUGINS
 
 5. LACH Color: Ableton > Ajustes > Link, Tempo y MIDI > Superficie de control > LACH_Color.
 
+Dentro de cada plugin, haz clic en su nombre (arriba a la izquierda) para ver qué hace cada botón.
+
 LACH Uninstall queda en la carpeta Aplicaciones.
 
 Las versiones viejas que hubiera se guardan (no se borran) en:
