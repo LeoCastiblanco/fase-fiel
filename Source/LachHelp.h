@@ -4,7 +4,8 @@
 // Clic en cualquier parte o Esc para cerrar. Same look in every plugin; only the
 // accent colour and the texts change.
 #pragma once
-#include <juce_gui_basics/juce_gui_basics.h>
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <iostream>
 #include <vector>
 
 namespace lach
@@ -19,6 +20,14 @@ struct HelpContent
 };
 
 inline juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
+
+/** Width of a title as drawn (letter spacing included), to size the hotspot over it. */
+inline float textWidth (const juce::Font& f, const juce::String& s)
+{
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (f, s, 0.0f, 0.0f);
+    return ga.getBoundingBox (0, -1, true).getRight();
+}
 
 //==============================================================================
 // The scrolling text inside the card.
@@ -219,13 +228,16 @@ public:
             g.setColour (accent.withAlpha (0.10f));
             g.fillRoundedRectangle (r, 6.0f);
         }
-        const float d = juce::jmin (16.0f, r.getHeight() - 4.0f);
+        const float d = juce::jmin (badgeSize, r.getHeight() - 4.0f);
         auto badge = juce::Rectangle<float> (r.getRight() - d - 3.0f, r.getCentreY() - d * 0.5f, d, d);
         g.setColour (accent.withAlpha (isMouseOver() ? 1.0f : 0.6f));
         g.drawEllipse (badge.reduced (0.6f), 1.2f);
         g.setFont (HelpBody::font (d * 0.72f, true));
         g.drawText ("?", badge.translated (0.0f, 0.5f), juce::Justification::centred, false);
     }
+
+    /** Size of the "?" circle drawn at the right end of the hotspot. */
+    void setBadgeSize (float d) { badgeSize = d; repaint(); }
 
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override { repaint(); }
@@ -254,6 +266,7 @@ public:
 private:
     HelpContent content;
     juce::Colour accent { 0xffe0b040 };
+    float badgeSize = 16.0f;
     std::unique_ptr<HelpOverlay> overlay;
 };
 
@@ -265,5 +278,44 @@ inline HelpHotspot* findHelpHotspot (juce::Component* root)
     for (auto* c : root->getChildren())
         if (auto* h = findHelpHotspot (c)) return h;
     return nullptr;
+}
+
+/** Used by the tests: opens the help panel on an editor and saves a picture of it.
+    Run a plugin's test program with LACH_HELP_SHOT=/path/picture.png to get one. */
+inline bool saveHelpSnapshot (juce::Component& editor, const juce::File& file)
+{
+    auto* help = findHelpHotspot (&editor);
+    if (help == nullptr) return false;
+    juce::PNGImageFormat png;
+    {
+        auto plain = editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.0f);
+        auto f = file.getSiblingFile (file.getFileNameWithoutExtension() + "-normal.png");
+        f.deleteFile();
+        juce::FileOutputStream os (f);
+        if (os.openedOk()) png.writeImageToStream (plain, os);
+    }
+    help->show();
+    auto img = editor.createComponentSnapshot (editor.getLocalBounds(), true, 2.0f);
+    help->hide();
+    file.deleteFile();
+    juce::FileOutputStream os (file);
+    return os.openedOk() && png.writeImageToStream (img, os);
+}
+
+/** For the tests' main(): if LACH_HELP_SHOT is set, render the help panel and say so. */
+template <typename Processor>
+inline bool helpShotRequested()
+{
+    const auto path = juce::SystemStats::getEnvironmentVariable ("LACH_HELP_SHOT", {});
+    if (path.isEmpty()) return false;
+    Processor p;
+    p.setRateAndBufferSizeDetails (48000.0, 512);
+    p.prepareToPlay (48000.0, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    const bool ok = ed != nullptr && saveHelpSnapshot (*ed, juce::File (path));
+    std::cout << (ok ? "  [OK]   help panel rendered to " : "  [FAIL] help panel not found, ") << path << std::endl;
+    ed.reset();
+    p.releaseResources();
+    return true;
 }
 } // namespace lach
