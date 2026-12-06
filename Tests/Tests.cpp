@@ -467,6 +467,19 @@ namespace
             check (ds.openedOk() && png.writeImageToStream (dragImg, ds), "drag-over view rendered");
             fe->fileDragExit ({});
         }
+
+        // The help panel (click the plugin's name).
+        if (auto* help = lach::findHelpHotspot (ed.get()))
+        {
+            help->show();
+            auto helpImg = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+            auto helpFile = file.getSiblingFile (file.getFileNameWithoutExtension() + "-ayuda.png");
+            helpFile.deleteFile();
+            juce::FileOutputStream hs (helpFile);
+            check (hs.openedOk() && png.writeImageToStream (helpImg, hs), "help panel rendered");
+            help->hide();
+        }
+        else check (false, "help hotspot found over the plugin name");
     }
 }
 

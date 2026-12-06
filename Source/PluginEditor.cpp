@@ -551,6 +551,8 @@ RackView::RackView (FaseFielProcessor& p)
     addAndMakeVisible (kick);
     addAndMakeVisible (mix);
     addAndMakeVisible (output);
+    help.setContent (soundReplacementHelp(), purple.brighter (0.4f));
+    addAndMakeVisible (help);
     setSize (designWidth, designHeight);
     startTimerHz (30);
 }
@@ -758,6 +760,13 @@ void RackView::resized()
     mix.setBounds    (756, 160, 108, 150);
     output.setBounds (868, 178, 86, 120);
     display.setBounds (36, 414, 928, 212);
+
+    // The help hotspot sits over "SOUND REPLACEMENT" (drawn in paint), with a small "?" after it.
+    float titleX = 40.0f;
+    if (brandLogo.isValid())
+        titleX = 40.0f + 48.0f * (float) brandLogo.getWidth() / (float) brandLogo.getHeight() + 16.0f;
+    const float titleW = juce::GlyphArrangement::getStringWidth (sans (31.0f, true), "SOUND REPLACEMENT");
+    help.setBounds (juce::Rectangle<float> (titleX - 6.0f, 20.0f, titleW + 36.0f, 36.0f).toNearestInt());
 }
 
 void RackView::paint (juce::Graphics& g)

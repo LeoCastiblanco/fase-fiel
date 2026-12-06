@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "RackLookAndFeel.h"
+#include "HelpText.h"
 
 //==============================================================================
 /** A labelled knob attached to a parameter. */
@@ -137,6 +138,7 @@ private:
     WaveformDisplay display;
     SlotPanel kick;
     LabelledKnob mix, output;
+    lach::HelpHotspot help; // click the plugin's name: what every control does
 };
 
 //==============================================================================
