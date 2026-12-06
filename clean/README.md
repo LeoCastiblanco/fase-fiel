@@ -9,7 +9,6 @@
 - **Cada entrada empieza un poquito antes (ANTES)**, para no cortar nunca el ataque ni el aire antes de la nota.
 - **Respeta la cola natural.** Espera a que la nota se apague sola hasta el ruido de fondo, y luego cierra con un fade suave (COLA). Nunca hay clics.
 - **No pica las frases.** Las pausas cortas se dejan como están (UNIR).
-- **Respiraciones (solo en pistas de voz):** MANTENER, BAJAR (10 dB más bajas) o QUITAR.
 - **Tú tienes la última palabra:** todo se puede cambiar a mano y deshacer.
 
 ## Paso a paso con Ableton Live
@@ -22,8 +21,8 @@
 
 ## La pantalla
 
-- **Verde menta:** suena. **Gris:** silenciado. Abajo, una línea **azul** marca las respiraciones, y arriba una línea **blanca** marca lo que cambiaste a mano.
-- **Escoger un pedazo exacto:** haz clic y **arrastra de lado** sobre la onda (como seleccionar en Ableton). Luego **arrastra ese pedazo hacia ARRIBA para que suene** o **hacia ABAJO para silenciarlo**. También: tecla **Supr / Borrar** = silencio, **Enter** = que suene, **Esc** = soltar.
+- **Verde menta:** suena. **Gris:** silenciado. Arriba, una línea **blanca** marca lo que cambiaste a mano.
+- **Escoger una sección exacta:** haz clic y **arrastra de lado** sobre la onda (como seleccionar en Ableton). Luego **arrastra esa sección hacia ARRIBA para que suene** o **hacia ABAJO para silenciarlo**. También: tecla **Supr / Borrar** = silencio, **Enter** = que suene, **Esc** = soltar.
 - **Mover un borde:** pon el mouse sobre el borde de una parte (el cursor cambia a ↔) y arrástralo.
 - **Doble clic** sobre una parte: si sonaba se silencia, si estaba en silencio suena.
 - **Clic derecho** sobre algo que cambiaste a mano: vuelve a lo automático.
@@ -38,7 +37,6 @@
 | **ANTES** | Margen antes de cada entrada. 30-60 ms va bien casi siempre. |
 | **COLA** | Cuánto espera después de que la nota se apagó sola, antes del fade. |
 | **UNIR** | Las pausas más cortas que esto se quedan. Más alto = menos cortes. |
-| **RESPIRACIONES** | MANTENER / BAJAR / QUITAR (solo en pistas de voz). |
 | **DESHACER / REHACER** | Arriba. También Cmd+Z / Cmd+Shift+Z. |
 
 El tamaño de la ventana se cambia arrastrando la esquina. La pista y tus cambios se guardan con la sesión de Ableton.

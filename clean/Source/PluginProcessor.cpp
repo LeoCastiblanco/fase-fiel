@@ -3,7 +3,7 @@
 
 namespace
 {
-    const char* const paramIds[] = { "umbral", "antes", "cola", "unir", "resp" };
+    const char* const paramIds[] = { "umbral", "antes", "cola", "unir" };
 
     juce::String overridesToString (const std::vector<CleanEngine::Override>& v)
     {
@@ -66,8 +66,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanProcessor::createLayout
                                       juce::AudioParameterFloatAttributes().withStringFromValueFunction (ms)));
     v.push_back (std::make_unique<P> (juce::ParameterID { "unir", 1 }, "Unir", R (0.0f, 2000.0f, 1.0f, 0.5f), 350.0f,
                                       juce::AudioParameterFloatAttributes().withStringFromValueFunction (ms)));
-    v.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "resp", 1 }, "Respiraciones",
-                                                               juce::StringArray { "MANTENER", "BAJAR", "QUITAR" }, 0));
     return { v.begin(), v.end() };
 }
 
@@ -79,7 +77,7 @@ CleanEngine::Settings CleanProcessor::currentSettings() const
     s.tailMs = apvts.getRawParameterValue ("cola")->load();
     s.joinMs = apvts.getRawParameterValue ("unir")->load();
     s.bleed = 0.0f; // one track: nothing to compare with
-    s.breaths = juce::roundToInt (apvts.getRawParameterValue ("resp")->load());
+    s.breaths = 0; // breaths are LACH Level's job: never touched here
     return s;
 }
 

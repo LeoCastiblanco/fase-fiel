@@ -194,7 +194,7 @@ int main (int argc, char** argv)
         check (audibleShare (*voz, 4.5, 5.2) < 0.05, "a long pause in the voice is silenced");
         check (audibleShare (*voz, 18.5, 19.8) < 0.05, "the end of the take is silenced");
         const double breathShare = audibleShare (*voz, session.breaths[2].first + 0.1, session.breaths[2].second - 0.1);
-        check (breathShare > 0.8, "MANTENER: breaths stay");
+        check (breathShare > 0.8, "breaths are never touched (that is LACH Level's job)");
     }
     // Kick: every hit and its decay kept, silent between hits only if the pause is long.
     {
@@ -211,19 +211,6 @@ int main (int argc, char** argv)
         proc.redo();
         check (juce::approximatelyEqual (proc.apvts.getRawParameterValue ("umbral")->load(), 12.0f), "REHACER");
         proc.undo();
-    }
-    // Breaths: QUITAR / BAJAR.
-    {
-        setParam (proc, "resp", 2.0f);
-        const auto& b = session.breaths[2];
-        check (audibleShare (*voz, b.first + 0.1, b.second - 0.1) < 0.2, "QUITAR: the breath is silenced");
-        check (audibleShare (*voz, session.phrases[2].first, session.phrases[2].second) > 0.97, "QUITAR keeps the phrase itself");
-        check (voz->result.breaths >= 3, "breaths counted (" + juce::String (voz->result.breaths) + ")");
-        setParam (proc, "resp", 1.0f);
-        const double fs = voz->frameSeconds();
-        const float g = voz->result.gain[(size_t) ((b.first + b.second) * 0.5 / fs)];
-        check (g > 0.2f && g < 0.5f, "BAJAR: the breath is 10 dB lower (" + juce::String (g, 2) + ")");
-        setParam (proc, "resp", 0.0f);
     }
     // ANTES / UMBRAL knobs move things.
     {
@@ -311,7 +298,6 @@ int main (int argc, char** argv)
             f.deleteFile();
             if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
         };
-        setParam (proc, "resp", 2.0f);
         const int vi = indexNamed (proc, "VOZ");
         proc.beginEdit();
         proc.addOverride (vi, 8.6, 9.2, true);

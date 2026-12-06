@@ -160,7 +160,7 @@ juce::String CleanScreen::hint() const
     if (drag == Drag::edge) return juce::String::fromUTF8 ("MOVIENDO EL BORDE");
     if (drag == Drag::piece && pieceDecided) return pieceKeep ? "SUENA" : "SILENCIO";
     if (hasSelection())
-        return juce::String::fromUTF8 ("PEDAZO ") + juce::String (selEnd - selStart, 2) + juce::String::fromUTF8 (" s  ·  arrástralo ARRIBA: suena  ·  ABAJO: silencio");
+        return juce::String::fromUTF8 ("SECCIÓN ") + juce::String (selEnd - selStart, 2) + juce::String::fromUTF8 (" s  ·  arrástrala ARRIBA: suena  ·  ABAJO: silencio");
     if (hoverEdge >= 0.0) return juce::String::fromUTF8 ("arrastra el borde para moverlo");
     return {};
 }
@@ -211,7 +211,6 @@ void CleanScreen::paint (juce::Graphics& g)
             else
             {
                 info = juce::String (t.result.pieces) + (t.result.pieces == 1 ? " parte" : " partes");
-                if (t.result.breaths > 0) info << juce::String::fromUTF8 (" · ") << t.result.breaths << " respiraciones";
             }
             auto box = ruler.withTrimmedRight (6.0f).removeFromRight (360.0f);
             g.setColour (screen.withAlpha (0.85f));
@@ -252,7 +251,7 @@ void CleanScreen::paint (juce::Graphics& g)
         const auto h = hint();
         g.setFont (wide (10.5f, 0.12f));
         g.setColour (amber);
-        g.drawText (h.isNotEmpty() ? h : juce::String::fromUTF8 ("arrastra de lado = escoger pedazo  ·  doble clic = cambiar  ·  Cmd+clic = escuchar"),
+        g.drawText (h.isNotEmpty() ? h : juce::String::fromUTF8 ("arrastra de lado = escoger sección  ·  doble clic = cambiar  ·  Cmd+clic = escuchar"),
                     strip.withTrimmedLeft (namesWidth - 6.0f), juce::Justification::centredLeft, false);
         auto lg = strip;
         g.setFont (font (10.5f));
@@ -266,7 +265,6 @@ void CleanScreen::paint (juce::Graphics& g)
             g.drawText (text, r.withTrimmedLeft (12.0f), juce::Justification::centredLeft, false);
         };
         item (handTint, "a mano");
-        item (air, juce::String::fromUTF8 ("respiración"));
         item (silentGrey, "silencio");
         item (amber, "suena");
     }
@@ -871,19 +869,6 @@ CleanPanel::CleanPanel (CleanProcessor& p)
     undoButton.onClick = [this] { proc.undo(); timerCallback(); };
     redoButton.onClick = [this] { proc.redo(); timerCallback(); };
 
-    const char* breathTips[] = { "Las respiraciones se quedan como están.",
-                                 "Las respiraciones quedan 10 dB más bajas: se sienten pero no molestan.",
-                                 "Las respiraciones se silencian (solo en pistas de voz)." };
-    for (int i = 0; i < 3; ++i)
-    {
-        breathButtons[i].setClickingTogglesState (false);
-        breathButtons[i].setColour (juce::TextButton::buttonOnColourId, knobRed);
-        breathButtons[i].setColour (juce::TextButton::textColourOnId, juce::Colour (0xff0d1f19));
-        breathButtons[i].setTooltip (juce::String::fromUTF8 (breathTips[i]));
-        breathButtons[i].onClick = [this, i] { setBreaths (i); };
-        addAndMakeVisible (breathButtons[i]);
-    }
-
     setWantsKeyboardFocus (true);
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &meter, &loadButton, &clearButton, &exportButton, &undoButton, &redoButton,
@@ -891,17 +876,6 @@ CleanPanel::CleanPanel (CleanProcessor& p)
         addAndMakeVisible (c);
     setSize (CleanEditor::baseWidth, CleanEditor::baseHeight);
     startTimerHz (30);
-}
-
-void CleanPanel::setBreaths (int choice)
-{
-    if (auto* p = proc.apvts.getParameter ("resp"))
-    {
-        p->beginChangeGesture();
-        p->setValueNotifyingHost (p->convertTo0to1 ((float) choice));
-        p->endChangeGesture();
-    }
-    timerCallback();
 }
 
 juce::String CleanPanel::statusText() const
@@ -931,12 +905,6 @@ void CleanPanel::timerCallback()
     clearButton.setEnabled (proc.getNumTracks() > 0);
     exportButton.setEnabled (proc.getNumTracks() > 0 && ! proc.isAnalysing() && ! proc.isExporting());
     exportButton.setToggleState (proc.getNumTracks() > 0 && ! proc.isAnalysing() && ! proc.isExportCurrent(), juce::dontSendNotification);
-    const int b = juce::roundToInt (proc.apvts.getRawParameterValue ("resp")->load());
-    if (b != shownBreaths)
-    {
-        shownBreaths = b;
-        for (int i = 0; i < 3; ++i) breathButtons[i].setToggleState (i == b, juce::dontSendNotification);
-    }
     const auto s = statusText();
     if (s != shownStatus) { shownStatus = s; repaint (860, 556, 330, 30); }
 }
@@ -948,8 +916,7 @@ void CleanPanel::resized()
     redoButton.setBounds (710, 26, 104, 30);
     screen.setBounds (20, 76, 1160, 452);
     LabelledKnob* knobs[] = { &threshold, &pre, &tail, &join };
-    for (int i = 0; i < 4; ++i) knobs[i]->setBounds (52 + i * 136, 576, 112, 124);
-    for (int i = 0; i < 3; ++i) breathButtons[i].setBounds (626, 594 + i * 36, 170, 32);
+    for (int i = 0; i < 4; ++i) knobs[i]->setBounds (70 + i * 180, 576, 120, 124);
     loadButton.setBounds (858, 594, 156, 32);
     clearButton.setBounds (1020, 594, 140, 32);
     exportButton.setBounds (858, 634, 156, 52);
@@ -984,8 +951,7 @@ void CleanPanel::paint (juce::Graphics& g)
         sp.addRoundedRectangle (screen.getBounds().toFloat(), 10.0f);
         juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 16, { 0, 7 }).drawForPath (g, sp);
     }
-    drawPanel (g, { 20.0f, 544.0f, 584.0f, 162.0f }, "LIMPIEZA");
-    drawPanel (g, { 612.0f, 544.0f, 198.0f, 162.0f }, "RESPIRACIONES");
+    drawPanel (g, { 20.0f, 544.0f, 790.0f, 162.0f }, "LIMPIEZA");
     drawPanel (g, { 818.0f, 544.0f, 362.0f, 162.0f }, "PISTA");
 
     g.setFont (wide (10.0f, 0.1f));

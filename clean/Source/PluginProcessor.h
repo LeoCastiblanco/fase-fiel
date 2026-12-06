@@ -137,7 +137,7 @@ private:
     juce::ThreadPool pool { 2 };
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
 
-    static constexpr int numParams = 5;
+    static constexpr int numParams = 4;
     struct UndoState
     {
         float values[numParams] {};

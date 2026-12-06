@@ -20,7 +20,7 @@ struct LabelledKnob : public juce::Component
 
 //==============================================================================
 /** The screen: the track's wave. Mint = sounds, grey = silenced.
-    Drag sideways to pick an exact piece, then drag it up (sounds) or down (silence). Drag the
+    Drag sideways to pick an exact section, then drag it up (sounds) or down (silence). Drag the
     border of any piece to move it. Double click flips a whole stretch. Right click undoes
     hand edits there. Wheel = zoom, Shift = sideways. */
 class CleanScreen : public juce::Component
@@ -135,7 +135,6 @@ public:
 private:
     void timerCallback() override;
     juce::String statusText() const;
-    void setBreaths (int choice);
 
     CleanProcessor& proc;
     juce::Image brandLogo;
@@ -144,12 +143,10 @@ private:
     OutputMeter meter;
     juce::TextButton loadButton { "CARGAR PISTA" }, clearButton { "BORRAR" }, exportButton { "EXPORTAR" };
     juce::TextButton undoButton { "DESHACER" }, redoButton { "REHACER" };
-    juce::TextButton breathButtons[3] { juce::TextButton ("MANTENER"), juce::TextButton ("BAJAR"), juce::TextButton ("QUITAR") };
     LabelledKnob threshold, pre, tail, join;
     std::unique_ptr<juce::FileChooser> chooser;
     bool dragHover = false;
     juce::String shownStatus;
-    int shownBreaths = -1;
 };
 
 //==============================================================================
