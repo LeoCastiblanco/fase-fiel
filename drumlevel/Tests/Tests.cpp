@@ -324,6 +324,7 @@ static void testCapture()
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (lach::helpShotRequested<DrumLevelProcessor>()) return 0; // LACH_HELP_SHOT=picture.png: just the help panel
     testLeveling (48000.0, -1, "bateria mezclada");
     testLeveling (44100.0, 0, "bombo");
     testLeveling (44100.0, 1, "redoblante");

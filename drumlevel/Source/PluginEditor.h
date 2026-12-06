@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "HelpText.h"
 #include "GoldLook.h"
 
 //==============================================================================
@@ -114,6 +115,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> compareAtt;
     LabelledKnob level, threshold, amount, range;
+    lach::HelpHotspot help; // click the plugin's name: what every control does
 
     const juce::Rectangle<int> meterArea { 710, 16, 266, 58 };
     float meterL = 0.0f, meterR = 0.0f;

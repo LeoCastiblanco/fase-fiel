@@ -614,6 +614,8 @@ DrumLevelPanel::DrumLevelPanel (DrumLevelProcessor& p)
              &level, &threshold, &amount, &range })
         addAndMakeVisible (c);
 
+    help.setContent (drumLevelHelp(), cyan);
+    addAndMakeVisible (help);
     setWantsKeyboardFocus (true);
     setSize (DrumLevelEditor::baseWidth, DrumLevelEditor::baseHeight);
     timerCallback();
@@ -637,6 +639,9 @@ void DrumLevelPanel::resized()
     autoToggle.setBounds (766, 488, 196, 26);
     compare.setBounds (766, 520, 196, 26);
     dragTile.setBounds (764, 560, 196, 62);
+    // Help hotspot over "DRUM LEVEL" (drawn in paint), stopping before DESHACER (x 604).
+    help.setBounds (186, 18, juce::jmin (juce::roundToInt (lach::textWidth (wide (28.0f, 0.16f), "DRUM LEVEL")) + 22, 414), 36);
+    help.setBadgeSize (14.0f);
 }
 
 juce::String DrumLevelPanel::statusText() const
