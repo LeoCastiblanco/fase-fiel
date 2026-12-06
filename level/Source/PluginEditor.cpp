@@ -844,6 +844,8 @@ LevelPanel::LevelPanel (LevelProcessor& p)
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &meter, &captureButton, &loadButton, &clearButton, &listen, &amount, &level, &breath, &speed, &ess, &undoButton, &redoButton })
         addAndMakeVisible (c);
+    help.setContent (levelHelp(), amber);
+    addAndMakeVisible (help);
     setSize (LevelEditor::baseWidth, LevelEditor::baseHeight);
     startTimerHz (30);
 }
@@ -907,6 +909,18 @@ void LevelPanel::resized()
     for (int i = 0; i < 5; ++i) knobs[i]->setBounds (286 + i * 108, 424, 104, 120);
     listen.setBounds (300, 548, 220, 24);
     dragTile.setBounds (864, 514, 176, 50);
+    {
+        // Help hotspot over the plugin's name (drawn in paint, right after the LACH logo).
+        float x = 30.0f;
+        if (brandLogo.isValid())
+            x += 26.0f * (float) brandLogo.getWidth() / (float) juce::jmax (1, brandLogo.getHeight()) + 16.0f;
+        const auto f = wide (24.0f, 0.12f);
+        const juce::String first = productFirst, second = productSecond;
+        const float w = (first.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (f, first + " "))
+                        + juce::GlyphArrangement::getStringWidth (f, second);
+        help.setBounds (juce::Rectangle<float> (x - 4.0f, 20.0f, w + 21.0f, 36.0f).toNearestInt());
+        help.setBadgeSize (14.0f);
+    }
 }
 
 void LevelPanel::paint (juce::Graphics& g)
