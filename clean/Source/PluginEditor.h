@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "HelpText.h"
 #include "CleanLook.h"
 
 //==============================================================================
@@ -140,6 +141,7 @@ private:
     juce::Image brandLogo;
     CleanScreen screen;
     DragTile dragTile;
+    lach::HelpHotspot help; // click the plugin's name: what every control does
     OutputMeter meter;
     juce::TextButton loadButton { "CARGAR PISTA" }, clearButton { "BORRAR" }, exportButton { "EXPORTAR" };
     juce::TextButton undoButton { "DESHACER" }, redoButton { "REHACER" };
