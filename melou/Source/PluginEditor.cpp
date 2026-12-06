@@ -735,6 +735,8 @@ MainPanel::MainPanel (MelouProcessor& p)
     addAndMakeVisible (pitchWheel);
     addAndMakeVisible (modWheel);
     addAndMakeVisible (keyboard);
+    help.setContent (mellowHelp(), juce::Colour (0xffc08cff));
+    addAndMakeVisible (help);
 
     // Value bubbles while turning a knob.
     for (auto* c : getChildren())
@@ -1009,6 +1011,14 @@ void MainPanel::resized()
     sizeBox.setBounds (620, 34, 76, 26);
     imager.setBounds (706, 14, 84, 70);
     meter.setBounds (798, 26, 182, 46);
+    if (logo.isValid())
+    {
+        // Help hotspot over "MELLOW" (drawn in paint, right after the LACH logo).
+        const float x = 30.0f + 34.0f * logo.getWidth() / (float) logo.getHeight();
+        const float w = lach::textWidth (wide (14.0f, 0.55f, true), "MELLOW");
+        help.setBounds (juce::Rectangle<float> (x - 4.0f, 26.0f, w + 22.0f, 34.0f).toNearestInt());
+        help.setBadgeSize (14.0f);
+    }
 
     // PROGRAMA / CANCIÓN
     progNumber.setBounds (66, 158, 154, 42);

@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "MelouLook.h"
+#include "HelpText.h"
 
 using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
 using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -200,6 +201,7 @@ private:
     juce::ComboBox sizeBox;
     StereoImager imager;
     OutputMeter meter;
+    lach::HelpHotspot help; // click the plugin's name: what every control does
 
     // PROGRAMA / CANCIÓN
     LcdDisplay progNumber, progName, keyDisplay;
