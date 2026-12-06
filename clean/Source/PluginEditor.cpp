@@ -67,7 +67,7 @@ juce::Rectangle<float> CleanScreen::lanesArea() const
 float CleanScreen::laneHeight() const
 {
     const int n = juce::jmax (1, proc.getNumTracks());
-    return juce::jlimit (46.0f, 130.0f, lanesArea().getHeight() / (float) n);
+    return n == 1 ? lanesArea().getHeight() : juce::jlimit (46.0f, 130.0f, lanesArea().getHeight() / (float) n);
 }
 
 juce::Rectangle<float> CleanScreen::laneBounds (int track) const
@@ -178,13 +178,11 @@ void CleanScreen::paint (juce::Graphics& g)
     {
         g.setFont (wide (17.0f, 0.18f));
         g.setColour (amber);
-        g.drawText (juce::String::fromUTF8 ("ARRASTRA AQUÍ LAS PISTAS DE LA CANCIÓN"), b.withTrimmedBottom (50.0f), juce::Justification::centred, false);
+        g.drawText (juce::String::fromUTF8 ("ARRASTRA AQUÍ LA PISTA"), b.withTrimmedBottom (50.0f), juce::Justification::centred, false);
         g.setFont (font (13.0f));
         g.setColour (textDim);
-        g.drawText (juce::String::fromUTF8 ("Todas desde el mismo punto: consolida cada pista desde el compás 1 (Cmd+J) o exporta las pistas por separado."),
+        g.drawText (juce::String::fromUTF8 ("Consolídala desde el compás 1 (Cmd+J) y suéltala aquí, o usa CARGAR PISTA."),
                     b.withTrimmedTop (20.0f), juce::Justification::centred, false);
-        g.drawText (juce::String::fromUTF8 ("Puedes soltar varias a la vez, o usar CARGAR PISTAS."),
-                    b.withTrimmedTop (64.0f), juce::Justification::centred, false);
         return;
     }
 
@@ -203,6 +201,28 @@ void CleanScreen::paint (juce::Graphics& g)
             g.fillRect (x, ruler.getBottom() - 6.0f, 1.0f, 6.0f);
             g.setColour (textDim.withAlpha (0.8f));
             g.drawText (timeString (t, step < 1.0), juce::Rectangle<float> (x + 3.0f, ruler.getY() + 4.0f, 60.0f, 14.0f), juce::Justification::centredLeft, false);
+        }
+        if (n == 1)
+        {
+            const auto& t = proc.getTrack (0);
+            juce::String info;
+            if (! t.analysed) info = juce::String::fromUTF8 ("analizando...");
+            else if (t.failed) info = juce::String::fromUTF8 ("no pude leerla");
+            else
+            {
+                info = juce::String (t.result.pieces) + (t.result.pieces == 1 ? " parte" : " partes");
+                if (t.result.breaths > 0) info << juce::String::fromUTF8 (" · ") << t.result.breaths << " respiraciones";
+            }
+            auto box = ruler.withTrimmedRight (6.0f).removeFromRight (360.0f);
+            g.setColour (screen.withAlpha (0.85f));
+            g.fillRect (box);
+            g.setFont (wide (11.0f, 0.06f));
+            g.setColour (cream);
+            const float nw = juce::jmin (220.0f, juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), t.name) + 4.0f);
+            g.drawFittedText (t.name, box.removeFromRight (nw).toNearestInt(), juce::Justification::centredRight, 1, 0.8f);
+            g.setFont (font (10.5f));
+            g.setColour (t.analysed && ! t.failed ? textDim : amber);
+            g.drawText (info + "   ", box, juce::Justification::centredRight, false);
         }
     }
     g.setColour (edge.brighter (0.3f));
@@ -246,7 +266,6 @@ void CleanScreen::paint (juce::Graphics& g)
             g.drawText (text, r.withTrimmedLeft (12.0f), juce::Justification::centredLeft, false);
         };
         item (handTint, "a mano");
-        item (bleedTint, "fuga");
         item (air, juce::String::fromUTF8 ("respiración"));
         item (silentGrey, "silencio");
         item (amber, "suena");
@@ -273,7 +292,8 @@ void CleanScreen::paintLane (juce::Graphics& g, int ti, juce::Rectangle<float> r
     g.setColour (juce::Colours::black.withAlpha (0.6f));
     g.fillRect (r.getX() - namesWidth, r.getBottom() - 1.0f, r.getWidth() + namesWidth, 1.0f);
 
-    // Name column.
+    // Name column (only when several tracks are shown).
+    if (namesWidth > 0.0f)
     {
         auto nr = names.reduced (8.0f, 4.0f);
         g.setColour (hoverTrack == ti ? cream : cream.withAlpha (0.92f));
@@ -660,8 +680,7 @@ bool CleanScreen::applyToSelection (bool keep)
 //==============================================================================
 DragTile::DragTile (CleanProcessor& p) : proc (p)
 {
-    setTooltip (juce::String::fromUTF8 ("Arrastra esto a Ableton: son todas tus pistas limpias en WAV (32 bits, mismo largo que el original). "
-                                        "Mantén Cmd al soltar para que cada una caiga en su propia pista, y suéltalas en el compás 1. Clic: abre la carpeta."));
+    setTooltip (juce::String::fromUTF8 ("Arrastra esto a una pista de Ableton y suéltalo en el compás 1: es tu pista limpia en WAV (32 bits, mismo largo que el original). Clic: abre la carpeta."));
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
@@ -703,10 +722,10 @@ void DragTile::paint (juce::Graphics& g)
     g.setColour (c);
     g.strokePath (arrow, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     g.setFont (wide (11.0f, 0.18f));
-    g.drawText (ready ? "ARRASTRA" : "LIMPIAS", r.removeFromTop (r.getHeight() * 0.55f), juce::Justification::bottomLeft, false);
+    g.drawText (ready ? "ARRASTRA" : "LIMPIA", r.removeFromTop (r.getHeight() * 0.55f), juce::Justification::bottomLeft, false);
     g.setFont (font (10.5f));
     g.setColour (c.withAlpha (0.75f));
-    g.drawText (ready ? "todas a Ableton (WAV)" : juce::String::fromUTF8 ("salen al EXPORTAR"), r, juce::Justification::topLeft, false);
+    g.drawText (ready ? "a Ableton (WAV)" : juce::String::fromUTF8 ("sale al EXPORTAR"), r, juce::Justification::topLeft, false);
 }
 
 void DragTile::mouseDown (const juce::MouseEvent&) { dragged = false; }
@@ -821,18 +840,14 @@ CleanPanel::CleanPanel (CleanProcessor& p)
             knobGreen),
       join (p.apvts, "unir", "UNIR",
             juce::String::fromUTF8 ("Las pausas más cortas que esto se dejan como están, para no picar las frases. Más alto: menos cortes."),
-            knobGreen),
-      bleed (p.apvts, "fuga", "FUGA",
-             juce::String::fromUTF8 ("Detecta cuando un instrumento se cuela en el micrófono de otro (la caja en el micrófono del tom, la batería en la voz) y lo silencia. "
-                                     "Necesita las pistas de la misma toma. 0: apagado."),
-             knobGreen)
+            knobGreen)
 {
     brandLogo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
 
-    loadButton.setTooltip (juce::String::fromUTF8 ("Elige las pistas (puedes elegir varias). Todas deben empezar en el mismo punto de la canción."));
+    loadButton.setTooltip (juce::String::fromUTF8 ("Elige el audio de la pista (consolídalo antes desde el compás 1 con Cmd+J). También puedes arrastrarlo a la pantalla."));
     loadButton.onClick = [this]
     {
-        chooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("Elige las pistas"),
+        chooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("Elige la pista"),
                                                        juce::File::getSpecialLocation (juce::File::userMusicDirectory),
                                                        "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.caf");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
@@ -845,9 +860,9 @@ CleanPanel::CleanPanel (CleanProcessor& p)
                                   timerCallback();
                               });
     };
-    clearButton.setTooltip (juce::String::fromUTF8 ("Quita todas las pistas de la pantalla (tus archivos no se tocan). Para quitar una sola: clic derecho en su nombre."));
+    clearButton.setTooltip (juce::String::fromUTF8 ("Quita la pista de la pantalla (tu archivo no se toca)."));
     clearButton.onClick = [this] { proc.clearAll(); screen.clearSelection(); timerCallback(); };
-    exportButton.setTooltip (juce::String::fromUTF8 ("Escribe cada pista limpia en un WAV nuevo (mismo largo, misma calidad), en Música/LACH Clean. Tus originales no se tocan."));
+    exportButton.setTooltip (juce::String::fromUTF8 ("Escribe la pista limpia en un WAV nuevo (mismo largo, misma calidad), en Música/LACH Clean. Tu original no se toca."));
     exportButton.setColour (juce::TextButton::buttonOnColourId, knobRed);
     exportButton.setColour (juce::TextButton::textColourOnId, juce::Colour (0xff0d1f19));
     exportButton.onClick = [this] { proc.exportAll(); timerCallback(); };
@@ -872,7 +887,7 @@ CleanPanel::CleanPanel (CleanProcessor& p)
     setWantsKeyboardFocus (true);
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &meter, &loadButton, &clearButton, &exportButton, &undoButton, &redoButton,
-             &threshold, &pre, &tail, &join, &bleed })
+             &threshold, &pre, &tail, &join })
         addAndMakeVisible (c);
     setSize (CleanEditor::baseWidth, CleanEditor::baseHeight);
     startTimerHz (30);
@@ -892,18 +907,18 @@ void CleanPanel::setBreaths (int choice)
 juce::String CleanPanel::statusText() const
 {
     const int n = proc.getNumTracks();
-    if (n == 0) return juce::String::fromUTF8 ("ARRASTRA LAS PISTAS A LA PANTALLA");
+    if (n == 0) return juce::String::fromUTF8 ("ARRASTRA LA PISTA A LA PANTALLA");
     if (proc.isExporting())
         return "EXPORTANDO " + juce::String (juce::roundToInt (proc.getExportProgress() * 100.0f)) + " %...";
     if (proc.isAnalysing())
     {
         int done = 0;
         for (int i = 0; i < n; ++i) done += proc.getTrack (i).analysed ? 1 : 0;
-        return "ANALIZANDO " + juce::String (done) + " DE " + juce::String (n) + "...";
+        return n == 1 ? juce::String ("ANALIZANDO...") : "ANALIZANDO " + juce::String (done) + " DE " + juce::String (n) + "...";
     }
     if (proc.isPreviewing()) return juce::String::fromUTF8 ("ESCUCHANDO · CMD+CLIC PARA PARAR");
-    if (proc.isExportCurrent()) return juce::String::fromUTF8 ("LISTO · ARRASTRA LAS PISTAS A ABLETON");
-    return juce::String (n) + (n == 1 ? " PISTA" : " PISTAS") + juce::String::fromUTF8 (" · REVISA Y DALE EXPORTAR");
+    if (proc.isExportCurrent()) return juce::String::fromUTF8 ("LISTO · ARRASTRA LA PISTA A ABLETON");
+    return juce::String::fromUTF8 ("REVISA Y DALE EXPORTAR");
 }
 
 void CleanPanel::timerCallback()
@@ -932,8 +947,8 @@ void CleanPanel::resized()
     undoButton.setBounds (600, 26, 104, 30);
     redoButton.setBounds (710, 26, 104, 30);
     screen.setBounds (20, 76, 1160, 452);
-    LabelledKnob* knobs[] = { &threshold, &pre, &tail, &join, &bleed };
-    for (int i = 0; i < 5; ++i) knobs[i]->setBounds (40 + i * 112, 576, 104, 124);
+    LabelledKnob* knobs[] = { &threshold, &pre, &tail, &join };
+    for (int i = 0; i < 4; ++i) knobs[i]->setBounds (52 + i * 136, 576, 112, 124);
     for (int i = 0; i < 3; ++i) breathButtons[i].setBounds (626, 594 + i * 36, 170, 32);
     loadButton.setBounds (858, 594, 156, 32);
     clearButton.setBounds (1020, 594, 140, 32);
@@ -963,9 +978,6 @@ void CleanPanel::paint (juce::Graphics& g)
     const float w = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), "CLEAN");
     g.setColour (juce::Colours::white);
     g.drawText ("CLEAN", juce::Rectangle<float> (x, 17.0f, w + 8.0f, 40.0f), juce::Justification::centredLeft, false);
-    g.setFont (font (12.0f));
-    g.setColour (textDim);
-    g.drawText ("limpiador de silencios multipista", juce::Rectangle<float> (x + w + 16.0f, 21.0f, 240.0f, 34.0f), juce::Justification::centredLeft, false);
 
     {
         juce::Path sp;
@@ -974,7 +986,7 @@ void CleanPanel::paint (juce::Graphics& g)
     }
     drawPanel (g, { 20.0f, 544.0f, 584.0f, 162.0f }, "LIMPIEZA");
     drawPanel (g, { 612.0f, 544.0f, 198.0f, 162.0f }, "RESPIRACIONES");
-    drawPanel (g, { 818.0f, 544.0f, 362.0f, 162.0f }, "PISTAS");
+    drawPanel (g, { 818.0f, 544.0f, 362.0f, 162.0f }, "PISTA");
 
     g.setFont (wide (10.0f, 0.1f));
     g.setColour (proc.isExportCurrent() ? amber : cream.withAlpha (0.8f));
@@ -1026,7 +1038,7 @@ void CleanPanel::paintOverChildren (juce::Graphics& g)
     g.setColour (amber);
     g.fillPath (dashed);
     g.setFont (wide (18.0f, 0.2f));
-    g.drawText (juce::String::fromUTF8 ("SUELTA LAS PISTAS AQUÍ"), r, juce::Justification::centred, false);
+    g.drawText (juce::String::fromUTF8 ("SUELTA LA PISTA AQUÍ"), r, juce::Justification::centred, false);
 }
 
 //==============================================================================

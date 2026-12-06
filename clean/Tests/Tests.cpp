@@ -1,4 +1,4 @@
-// LACH Clean tests: a synthetic session of three tracks recorded together.
+// LACH Clean tests (one track at a time): synthetic takes.
 //   VOZ:  sung phrases (pitched, with vibrato) separated by pauses, a breath before each
 //         phrase, and room noise.
 //   BOMBO: kick hits with a natural decay.
@@ -167,17 +167,22 @@ int main (int argc, char** argv)
     CleanProcessor proc;
     proc.setRateAndBufferSizeDetails (sr, 512);
     proc.prepareToPlay (sr, 512);
-    proc.addFiles ({ fVoz.getFullPathName(), fBombo.getFullPathName(), fTom.getFullPathName(), fVoz.getFullPathName() });
-    check (proc.getNumTracks() == 3, "three tracks loaded (the same file twice is skipped)");
-    check (waitFor ([&] { return ! proc.isAnalysing(); }, 120000), "all tracks analysed");
+    // A drum track first: every hit kept with its decay.
+    CleanProcessor drums;
+    drums.addFiles ({ fBombo.getFullPathName() });
+    check (waitFor ([&] { return ! drums.isAnalysing(); }, 120000), "BOMBO analysed");
+    const auto* bombo = trackNamed (drums, "BOMBO");
+    check (bombo != nullptr && ! bombo->result.voiceLike, "BOMBO is not a voice");
+    if (bombo == nullptr) return 1;
 
+    proc.addFiles ({ fTom.getFullPathName() });
+    check (waitFor ([&] { return ! proc.isAnalysing(); }, 120000), "TOM analysed");
+    proc.addFiles ({ fVoz.getFullPathName(), fBombo.getFullPathName() });
+    check (proc.getNumTracks() == 1 && proc.getTrack (0).name == "VOZ", "one track only: a new file replaces the old one");
+    check (waitFor ([&] { return ! proc.isAnalysing(); }, 120000), "VOZ analysed");
     const auto* voz = trackNamed (proc, "VOZ");
-    const auto* bombo = trackNamed (proc, "BOMBO");
-    const auto* tom = trackNamed (proc, "TOM");
-    check (voz && bombo && tom, "tracks found by name");
-    if (! (voz && bombo && tom)) return 1;
+    if (voz == nullptr) return 1;
     check (voz->result.voiceLike, "VOZ is recognised as a voice");
-    check (! bombo->result.voiceLike, "BOMBO is not a voice");
 
     // Voice: phrases kept, long pauses silenced, the start never cut.
     {
@@ -198,33 +203,13 @@ int main (int argc, char** argv)
         check (minShare > 0.95, "every kick hit sounds with its decay");
         check (audibleShare (*bombo, 18.6, 19.8) < 0.05, "after the last kick it is silent");
     }
-    // Tom: own hits kept, kick bleed removed.
+    // Knob undo / redo.
     {
-        double minShare = 1.0;
-        for (double t : session.toms) minShare = juce::jmin (minShare, audibleShare (*tom, t, t + 0.3));
-        check (minShare > 0.95, "every tom hit sounds");
-        int bleedKept = 0, bleedChecked = 0;
-        for (double k : session.kicks)
-        {
-            bool nearTom = false;
-            for (double t : session.toms) nearTom = nearTom || (k > t - 0.2 && k < t + 0.9);
-            if (nearTom) continue;
-            ++bleedChecked;
-            if (audibleShare (*tom, k, k + 0.05) > 0.5) { ++bleedKept; std::cout << "    bleed kept at " << k << std::endl; }
-        }
-        check (bleedChecked > 10 && bleedKept == 0, "FUGA: the kick leaking into the tom is silenced ("
-                                                      + juce::String (bleedKept) + " of " + juce::String (bleedChecked) + " left)");
-        check (tom->result.bleeds > 10, "the tom lane counts the bleed (" + juce::String (tom->result.bleeds) + ")");
-
-        setParam (proc, "fuga", 0.0f);
-        int keptNow = 0;
-        for (double k : session.kicks) keptNow += audibleShare (*tom, k, k + 0.05) > 0.5 ? 1 : 0;
-        check (keptNow > 10, "FUGA off: the bleed is kept (" + juce::String (keptNow) + ")");
+        setParam (proc, "umbral", 12.0f);
         proc.undo();
-        check (juce::approximatelyEqual (proc.apvts.getRawParameterValue ("fuga")->load(), 50.0f) && tom->result.bleeds > 10,
-               "DESHACER brings FUGA back");
+        check (juce::approximatelyEqual (proc.apvts.getRawParameterValue ("umbral")->load(), 0.0f), "DESHACER brings the knob back");
         proc.redo();
-        check (proc.apvts.getRawParameterValue ("fuga")->load() < 0.5f, "REHACER");
+        check (juce::approximatelyEqual (proc.apvts.getRawParameterValue ("umbral")->load(), 12.0f), "REHACER");
         proc.undo();
     }
     // Breaths: QUITAR / BAJAR.
@@ -273,7 +258,7 @@ int main (int argc, char** argv)
         proc.getStateInformation (mb);
         CleanProcessor other;
         other.setStateInformation (mb.getData(), (int) mb.getSize());
-        check (other.getNumTracks() == 3 && ! other.isAnalysing(), "the session reopens with its tracks, without analysing again");
+        check (other.getNumTracks() == 1 && ! other.isAnalysing(), "the session reopens with its track, without analysing again");
         const auto* v2 = trackNamed (other, "VOZ");
         check (v2 != nullptr && v2->result.gain == voz->result.gain, "and exactly the same result");
     }
@@ -282,7 +267,7 @@ int main (int argc, char** argv)
         proc.exportAll();
         check (waitFor ([&] { return ! proc.isExporting(); }, 60000), "export finished");
         const auto files = proc.getExportedFiles();
-        check (files.size() == 3 && proc.isExportCurrent(), "three clean WAVs written");
+        check (files.size() == 1 && proc.isExportCurrent(), "the clean WAV is written");
         juce::AudioFormatManager fm;
         fm.registerBasicFormats();
         for (auto& path : files)

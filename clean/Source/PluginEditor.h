@@ -19,7 +19,7 @@ struct LabelledKnob : public juce::Component
 };
 
 //==============================================================================
-/** The screen: one lane per track, all on the same time line. Mint = sounds, grey = silenced.
+/** The screen: the track's wave. Mint = sounds, grey = silenced.
     Drag sideways to pick an exact piece, then drag it up (sounds) or down (silence). Drag the
     border of any piece to move it. Double click flips a whole stretch. Right click undoes
     hand edits there. Wheel = zoom, Shift = sideways. */
@@ -45,7 +45,7 @@ public:
     void setView (double start, double length) { viewStart = start; viewLen = length; clampView(); repaint(); }
     void tick(); // ~30 times a second, from the panel
 
-    static constexpr float namesWidth = 176.0f, rulerHeight = 26.0f, legendHeight = 28.0f;
+    static constexpr float namesWidth = 0.0f, rulerHeight = 26.0f, legendHeight = 28.0f;
 
 private:
     CleanProcessor& proc;
@@ -83,7 +83,7 @@ private:
 };
 
 //==============================================================================
-/** Drag the clean tracks from here into Ableton (all at once). Click: open the folder. */
+/** Drag the clean track from here into Ableton. Click: open the folder. */
 class DragTile : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -142,10 +142,10 @@ private:
     CleanScreen screen;
     DragTile dragTile;
     OutputMeter meter;
-    juce::TextButton loadButton { "CARGAR PISTAS" }, clearButton { "BORRAR" }, exportButton { "EXPORTAR" };
+    juce::TextButton loadButton { "CARGAR PISTA" }, clearButton { "BORRAR" }, exportButton { "EXPORTAR" };
     juce::TextButton undoButton { "DESHACER" }, redoButton { "REHACER" };
     juce::TextButton breathButtons[3] { juce::TextButton ("MANTENER"), juce::TextButton ("BAJAR"), juce::TextButton ("QUITAR") };
-    LabelledKnob threshold, pre, tail, join, bleed;
+    LabelledKnob threshold, pre, tail, join;
     std::unique_ptr<juce::FileChooser> chooser;
     bool dragHover = false;
     juce::String shownStatus;

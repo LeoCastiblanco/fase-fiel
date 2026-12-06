@@ -4,13 +4,12 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "CleanEngine.h"
 
-/** LACH Clean: smart "strip silence" for a whole multitrack session.
+/** LACH Clean: smart "strip silence" for one track.
 
-    Drag the tracks of a song onto the screen (all consolidated from the same point, or
-    exported stems). Each one is analysed; the plugin decides what sounds and what is
-    silence on every track at once (so it can spot one instrument leaking into another
-    mic), you correct anything by hand, and EXPORTAR writes clean WAVs of the same length,
-    ready to drag back into Ableton. The audio going through the track is never touched. */
+    Drag the track's audio (consolidated from bar 1) onto the screen. The plugin decides
+    what sounds and what is silence, you correct anything by hand, and EXPORTAR writes a
+    clean WAV of the same length, ready to drag back into Ableton. The audio going through
+    the track is never touched. (The engine can compare several tracks; the plugin uses one.) */
 class CleanProcessor : public juce::AudioProcessor,
                        private juce::AudioProcessorValueTreeState::Listener,
                        private juce::AudioProcessorParameter::Listener,
@@ -63,7 +62,7 @@ public:
     };
 
     static bool isAudioFile (const juce::String& path);
-    /** Adds tracks (drag and drop / CARGAR). Already loaded files are skipped. */
+    /** Drag and drop / CARGAR: the first audio file replaces the current track. */
     void addFiles (const juce::StringArray& paths);
     void removeTrack (int index);
     void clearAll();
@@ -138,7 +137,7 @@ private:
     juce::ThreadPool pool { 2 };
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
 
-    static constexpr int numParams = 6;
+    static constexpr int numParams = 5;
     struct UndoState
     {
         float values[numParams] {};

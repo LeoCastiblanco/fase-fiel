@@ -3,7 +3,7 @@
 
 namespace
 {
-    const char* const paramIds[] = { "umbral", "antes", "cola", "unir", "fuga", "resp" };
+    const char* const paramIds[] = { "umbral", "antes", "cola", "unir", "resp" };
 
     juce::String overridesToString (const std::vector<CleanEngine::Override>& v)
     {
@@ -66,9 +66,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanProcessor::createLayout
                                       juce::AudioParameterFloatAttributes().withStringFromValueFunction (ms)));
     v.push_back (std::make_unique<P> (juce::ParameterID { "unir", 1 }, "Unir", R (0.0f, 2000.0f, 1.0f, 0.5f), 350.0f,
                                       juce::AudioParameterFloatAttributes().withStringFromValueFunction (ms)));
-    v.push_back (std::make_unique<P> (juce::ParameterID { "fuga", 1 }, "Fuga", R (0.0f, 100.0f, 1.0f), 50.0f,
-                                      juce::AudioParameterFloatAttributes().withStringFromValueFunction (
-                                          [] (float x, int) { return x < 0.5f ? juce::String ("APAGADO") : juce::String (juce::roundToInt (x)) + " %"; })));
     v.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "resp", 1 }, "Respiraciones",
                                                                juce::StringArray { "MANTENER", "BAJAR", "QUITAR" }, 0));
     return { v.begin(), v.end() };
@@ -81,7 +78,7 @@ CleanEngine::Settings CleanProcessor::currentSettings() const
     s.preMs = apvts.getRawParameterValue ("antes")->load();
     s.tailMs = apvts.getRawParameterValue ("cola")->load();
     s.joinMs = apvts.getRawParameterValue ("unir")->load();
-    s.bleed = apvts.getRawParameterValue ("fuga")->load() / 100.0f;
+    s.bleed = 0.0f; // one track: nothing to compare with
     s.breaths = juce::roundToInt (apvts.getRawParameterValue ("resp")->load());
     return s;
 }
@@ -155,13 +152,13 @@ CleanProcessor::Track* CleanProcessor::findTrack (int uid)
 
 void CleanProcessor::addFiles (const juce::StringArray& paths)
 {
+    // One track: the first audio file dropped replaces whatever was there.
     for (const auto& path : paths)
     {
         const juce::File f (path);
         if (! isAudioFile (path) || ! f.existsAsFile()) continue;
-        bool already = false;
-        for (auto& t : tracks) already = already || t->file == f;
-        if (already) continue;
+        if (! tracks.empty() && tracks.front()->file == f) return;
+        clearAll();
         auto t = std::make_unique<Track>();
         t->uid = nextUid++;
         t->file = f;
@@ -169,6 +166,7 @@ void CleanProcessor::addFiles (const juce::StringArray& paths)
         const int uid = t->uid;
         tracks.push_back (std::move (t));
         analyseTrack (uid);
+        break;
     }
     exportCurrent = false;
     ++generation;
