@@ -11,6 +11,16 @@ if [ -n "$U" ] && [ "$U" != "root" ] && [ -d "$SRC" ]; then
   H=$(dscl . -read "/Users/$U" NFSHomeDirectory 2>/dev/null | awk '{print $2}')
   [ -z "$H" ] && H="/Users/$U"
   RS="$H/Music/Ableton/User Library/Remote Scripts"
+  # Copias viejas de plugins LACH en la carpeta del usuario: Ableton podria cargarlas en vez de las nuevas
+  UV="$H/Library/Audio/Plug-Ins/VST3"
+  for b in "$UV"/LACH*.vst3 "$UV"/Pimp\ My*.vst3; do
+    if [ -e "$b" ]; then
+      D="$H/Music/LACH versiones anteriores"
+      sudo -u "$U" mkdir -p "$D"
+      mv "$b" "$D/$(basename "$b").old"
+      chown -R "$U" "$D"
+    fi
+  done
   sudo -u "$U" mkdir -p "$RS"
   if [ -d "$RS/LACH_Color" ]; then
     # Guarda la version anterior (con tus colores) fuera de Remote Scripts
