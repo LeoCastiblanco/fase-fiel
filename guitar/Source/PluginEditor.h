@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "HelpText.h"
 
 namespace polish
 {
@@ -220,6 +221,7 @@ namespace polish
         ChainRow chain;
         Knob lowCut, highCut;
         juce::Slider entrada;
+        lach::HelpHotspot help; // click the plugin's name: what every control does
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> entradaAtt;
         bool shownOn[tone::numModules] { true, true, true, true };
         std::unique_ptr<juce::AlertWindow> nameBox;

@@ -488,6 +488,7 @@ namespace
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (lach::helpShotRequested<PolishProcessor>()) return 0; // LACH_HELP_SHOT=picture.png: just the help panel
     engineTests();
     pluginTests (argc > 1 ? juce::String (argv[1]) : juce::String());
     std::cout << (failures == 0 ? "ALL TESTS PASSED" : juce::String (failures) + " TEST(S) FAILED") << std::endl;

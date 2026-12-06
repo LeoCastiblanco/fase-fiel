@@ -1196,6 +1196,8 @@ namespace polish
         entradaAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "entrada", entrada);
         entrada.onValueChange = [this] { repaint (900, 352, 300, 48); };
         addAndMakeVisible (entrada);
+        help.setContent (guitarPolishHelp(), col::amber);
+        addAndMakeVisible (help);
 
         setSize (W, H);
         timerCallback();
@@ -1213,6 +1215,14 @@ namespace polish
     void Panel::resized()
     {
         presets.setBounds (420, 15, 228, 34);
+        if (logo.isValid())
+        {
+            // Help hotspot over "GUITAR POLISH" (engraved in paint, right after the LACH logo).
+            const float x = 28.0f + 30.0f * logo.getWidth() / (float) logo.getHeight();
+            const float w = lach::textWidth (font (15.0f).withExtraKerningFactor (0.12f), "GUITAR POLISH");
+            help.setBounds (juce::Rectangle<float> (x - 4.0f, 15.0f, w + 24.0f, 34.0f).toNearestInt());
+            help.setBadgeSize (14.0f);
+        }
         saveButton.setBounds (664, 15, 36, 34);
         undoButton.setBounds (720, 15, 40, 34);
         redoButton.setBounds (762, 15, 40, 34);
