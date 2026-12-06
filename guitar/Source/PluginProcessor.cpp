@@ -8,6 +8,20 @@ namespace
 
     juce::String pct (float v, int) { return juce::String (juce::roundToInt (v)) + " %"; }
     juce::String dbText (float v, int) { return (v > 0.05f ? "+" : "") + juce::String (v, 1) + " dB"; }
+    juce::String hzText (float v, int) { return v >= 1000.0f ? juce::String (v / 1000.0f, v >= 10000.0f ? 1 : 2) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz"; }
+
+    std::unique_ptr<APF> hertz (const juce::String& id, const juce::String& name, float lo, float hi, float def, const juce::String& offText, bool offAtTop)
+    {
+        juce::NormalisableRange<float> range (lo, hi, 1.0f);
+        range.setSkewForCentre (std::sqrt (lo * hi));
+        return std::make_unique<APF> (juce::ParameterID { id, 1 }, name, range, def,
+                                      juce::AudioParameterFloatAttributes().withLabel ("Hz")
+                                          .withStringFromValueFunction ([offText, offAtTop, lo, hi] (float v, int n)
+                                          {
+                                              if ((offAtTop && v >= hi - 50.0f) || (! offAtTop && v <= lo + 0.5f)) return offText;
+                                              return hzText (v, n);
+                                          }));
+    }
 
     std::unique_ptr<APF> percent (const juce::String& id, const juce::String& name, float def)
     {
@@ -26,7 +40,7 @@ namespace
     const Factory factory[] = {
         { "LEO", {} },
         { "LEO Limpio",        { { "comp", 0 }, { "cinta", 0 }, { "cuarto", 0 } } },
-        { "Funk Strat",        { { "comp", 70 }, { "attack", 20 }, { "release", 35 }, { "filo", 60 }, { "brillo", 62 }, { "cinta", 15 }, { "cuarto", 10 } } },
+        { "Funk Strat",        { { "comp", 85 }, { "attack", 25 }, { "release", 35 }, { "filo", 60 }, { "brillo", 62 }, { "cinta", 15 }, { "cuarto", 10 } } },
         { "Rítmica Crunch",    { { "cuerpo", 70 }, { "medios", 40 }, { "filo", 65 }, { "comp", 35 }, { "cinta", 35 }, { "cuarto", 12 } } },
         { "Solo Cálido",       { { "brillo", 35 }, { "filo", 70 }, { "comp", 45 }, { "release", 60 }, { "cinta", 55 }, { "cuarto", 25 }, { "distancia", 45 } } },
         { "Acústica Brillante",{ { "cuerpo", 65 }, { "medios", 35 }, { "brillo", 70 }, { "comp", 30 }, { "cinta", 10 }, { "cuarto", 20 }, { "roomType", 1 } } },
@@ -51,9 +65,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout PolishProcessor::createLayou
     l.add (percent ("filo", "Filo", 50.0f));
     l.add (percent ("brillo", "Brillo", 50.0f));
 
-    l.add (percent ("comp", "Comp", 30.0f));
-    l.add (percent ("attack", "Ataque", 35.0f));
-    l.add (percent ("release", "Release", 45.0f));
+    l.add (percent ("comp", "Comp", 60.0f));
+    l.add (percent ("attack", "Ataque", 30.0f));
+    l.add (percent ("release", "Release", 40.0f));
     l.add (decibels ("compLevel", "Nivel Comp", -12.0f, 12.0f, 0.0f));
 
     l.add (percent ("cinta", "Cinta", 25.0f));
@@ -66,6 +80,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout PolishProcessor::createLayou
     l.add (percent ("distancia", "Distancia", 30.0f));
     l.add (percent ("cola", "Cola", 50.0f));
 
+    l.add (hertz ("lowCut", "Low Cut", 20.0f, 400.0f, 90.0f, "OFF", false));
+    l.add (hertz ("highCut", "High Cut", 2000.0f, 20000.0f, 10000.0f, "OFF", true));
     l.add (decibels ("entrada", "Entrada", -12.0f, 12.0f, 0.0f));
     l.add (decibels ("salida", "Salida", -24.0f, 12.0f, 0.0f));
     l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "order", 1 }, "Orden", 0, 23, 0));
@@ -114,6 +130,7 @@ tone::Params PolishProcessor::readParams() const
     p.roomType = (int) v ("roomType");
     p.cuarto = v ("cuarto") * 0.01f; p.distancia = v ("distancia") * 0.01f; p.cola = v ("cola") * 0.01f;
     p.entradaDb = v ("entrada");     p.salidaDb = v ("salida");
+    p.lowCutHz = v ("lowCut");       p.highCutHz = v ("highCut");
     p.order = (int) v ("order");
     return p;
 }

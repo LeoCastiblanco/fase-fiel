@@ -25,6 +25,7 @@ namespace
     {
         tone::Params p;
         for (auto& o : p.on) o = false;
+        p.lowCutHz = 20.0f; p.highCutHz = 20000.0f;
         return p;
     }
 
@@ -135,21 +136,24 @@ namespace
         {
             auto p = allOff();
             p.on[tone::modEq] = true;
+            p.lowCutHz = 90.0f; p.highCutHz = 10000.0f;   // factory LOW CUT / HIGH CUT
             const auto out = run (p, in);
             const int skip = (int) (sr * 3); // let the smart part settle on steady noise
             const double d250 = transferDb (in, out.l, 250, skip), d700 = transferDb (in, out.l, 700, skip),
                          d1k = transferDb (in, out.l, 1150, skip), d2k5 = transferDb (in, out.l, 2500, skip),
                          d4k = transferDb (in, out.l, 4250, skip), d7k = transferDb (in, out.l, 7000, skip),
-                         d14k = transferDb (in, out.l, 14000, skip), d100 = transferDb (in, out.l, 100, skip);
-            std::cout << "    curve dB: 100 " << d100 << ", 250 " << d250 << ", 700 " << d700 << ", 1150 " << d1k << ", 2500 " << d2k5
+                         d14k = transferDb (in, out.l, 14000, skip), d100 = transferDb (in, out.l, 100, skip),
+                         d40 = transferDb (in, out.l, 40, skip);
+            std::cout << "    curve dB: 40 " << d40 << ", 100 " << d100 << ", 250 " << d250 << ", 700 " << d700 << ", 1150 " << d1k << ", 2500 " << d2k5
                       << ", 4250 " << d4k << ", 7000 " << d7k << ", 14000 " << d14k << std::endl;
             check (d250 < -2.0 && d250 > -5.5, "cut at 250 Hz (about -3 dB)");
             check (d700 < -1.5 && d700 > -5.0, "cut at 700 Hz");
             check (d2k5 < -1.0, "cut at 2.5 kHz");
             check (d4k < -1.0, "cut at 4.25 kHz");
             check (d7k > d4k + 1.5, "lift around 7 kHz above the 4.25 kHz cut");
-            check (d14k < -4.0, "low-pass above 10 kHz");
-            check (std::abs (d100) < 1.0 && std::abs (d1k) < 1.5, "100 Hz and 1.1 kHz almost untouched");
+            check (d14k < -4.0, "HIGH CUT 10 kHz: cuts above 10 kHz");
+            check (d40 < -8.0 && d100 > -4.0, "LOW CUT 90 Hz: cuts the rumble, keeps the body");
+            check (std::abs (d1k) < 1.5, "1.1 kHz almost untouched");
         }
 
         // 2. Smart cuts: a harsh ringing note at 2.5 kHz gets an extra cut, steady noise does not.
@@ -186,6 +190,7 @@ namespace
             tone::Params p;
             p.on[tone::modEq] = false;
             p.comp = 0; p.cinta = 0; p.cuarto = 0;
+            p.lowCutHz = 20.0f; p.highCutHz = 20000.0f;
             out = run (p, g);
             diff = 0;
             for (size_t i = 0; i < g.size(); ++i) diff = std::max (diff, std::abs (out.l[i] - g[i]));
@@ -401,11 +406,11 @@ namespace
         const auto presets = proc.getPresets();
         check (presets.size() >= 9, "factory presets: " + juce::String (presets.size()));
         proc.loadPreset (2);
-        check (std::abs (proc.apvts.getRawParameterValue ("comp")->load() - 70.0f) < 0.01f && proc.getPresetName() == "Funk Strat", "load preset Funk Strat");
+        check (std::abs (proc.apvts.getRawParameterValue ("comp")->load() - 85.0f) < 0.01f && proc.getPresetName() == "Funk Strat", "load preset Funk Strat");
         proc.stepPreset (1);
         check (proc.getPresetName() == presets[3].name, "next preset: " + proc.getPresetName());
         proc.loadPreset (0);
-        check (std::abs (proc.apvts.getRawParameterValue ("comp")->load() - 30.0f) < 0.01f, "LEO preset = defaults");
+        check (std::abs (proc.apvts.getRawParameterValue ("comp")->load() - 60.0f) < 0.01f, "LEO preset = defaults");
         {
             const auto name = "zz-test-" + juce::String (juce::Random::getSystemRandom().nextInt (100000));
             check (proc.saveUserPreset (name), "save your own preset");

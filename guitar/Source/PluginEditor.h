@@ -7,11 +7,11 @@ namespace polish
 {
     namespace col
     {
-        const juce::Colour plate     { 0xff1a2726 };
-        const juce::Colour plateHi   { 0xff263735 };
-        const juce::Colour edge      { 0xff0b1211 };
-        const juce::Colour text      { 0xffc9d6d2 };
-        const juce::Colour textDim   { 0xff7f918d };
+        const juce::Colour plate     { 0xff191c23 };
+        const juce::Colour plateHi   { 0xff262a34 };
+        const juce::Colour edge      { 0xff0e0f13 };
+        const juce::Colour text      { 0xffd0d5de };
+        const juce::Colour textDim   { 0xff808897 };
         const juce::Colour cyan      { 0xff3fe0d6 };
         const juce::Colour purple    { 0xffa974f2 };
         const juce::Colour yellow    { 0xfff2d146 };
@@ -46,6 +46,7 @@ namespace polish
         juce::Slider slider;
         juce::String name;
         bool big;
+        bool side = false;   // name and value to the right of the knob (bottom bar)
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
     };
 
@@ -58,6 +59,7 @@ namespace polish
         void setValue (float linearOrDb);
         void paint (juce::Graphics&) override;
         juce::String label;
+        bool peakLight = false;
     private:
         Mode mode;
         float needle = 0.0f;   // 0..1 across the scale
@@ -110,8 +112,8 @@ namespace polish
         void paint (juce::Graphics&) override;
     private:
         PolishProcessor& proc;
-        juce::Image reels;
         double angle = 0.0, lastTravel = 0.0;
+        float shownAmount = -1.0f;
         bool on = true;
     };
 
@@ -125,8 +127,8 @@ namespace polish
         void mouseUp (const juce::MouseEvent&) override;
     private:
         PolishProcessor& proc;
-        juce::Image pics[tone::numRooms];
         int shownRoom = -1;
+        float shownDist = -1.0f;
     };
 
     /** Bottom row: the order of the modules. Drag one onto another to swap them. */
@@ -216,6 +218,7 @@ namespace polish
         RoomScreen room;
         Knob cuarto, distancia, cola;
         ChainRow chain;
+        Knob lowCut, highCut;
         juce::Slider entrada;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> entradaAtt;
         bool shownOn[tone::numModules] { true, true, true, true };

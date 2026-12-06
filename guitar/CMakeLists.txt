@@ -49,9 +49,7 @@ set(LGP_SOURCES
 target_sources(LACHGuitarPolish PRIVATE ${LGP_SOURCES})
 
 juce_add_binary_data(LACHGuitarPolishAssets SOURCES
-    Resources/lach_logo.png
-    Resources/reels.jpg
-    Resources/room.jpg)
+    Resources/lach_logo.png)
 
 set(LGP_DEFS
     JUCE_WEB_BROWSER=0

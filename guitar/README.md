@@ -8,6 +8,7 @@ Pule una guitarra que ya pasó por su amplificador. Cero latencia: puedes grabar
   cuando esa zona suena de más (EQ inteligente). Los puntos de la pantalla se arrastran.
 - **COMP**: compresor funk (squish). COMP, ATAQUE, RELEASE, NIVEL. La aguja muestra cuánto baja.
 - **CINTA**: saturación de cinta, graves un poco más gordos y agudos más dulces. WOW: la afinación se mueve como cinta real.
+- **LOW CUT / HIGH CUT** (barra de abajo): después de la cinta y antes del cuarto. De fábrica 90 Hz y 10 kHz.
 - **CUARTO**: cuartos de estudio (ESTUDIO A, ESTUDIO B, CABINA, PIEDRA) con las flechas. CUARTO (seco/mojado), DISTANCIA (mic cerca/lejos), COLA.
 
 Abajo: el orden de la cadena (arrastra un módulo sobre otro para cambiarlos) y ENTRADA.

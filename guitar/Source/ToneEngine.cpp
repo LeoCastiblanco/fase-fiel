@@ -79,6 +79,17 @@ namespace tone
         m0 = 1.0f; m1 = (float) (k * (A * A - 1.0)); m2 = 0.0f;
     }
 
+    void Svf::setHighShelf (double fs, double f, double q, double db)
+    {
+        const double A = std::pow (10.0, db / 40.0);
+        const double k = 1.0 / q;
+        f = std::min (f, fs * 0.49);
+        const double g = std::tan (pi * f / fs) * std::sqrt (A);
+        const double A1 = 1.0 / (1.0 + g * (g + k));
+        a1 = (float) A1; a2 = (float) (g * A1); a3 = (float) (g * g * A1);
+        m0 = (float) (A * A); m1 = (float) (k * (1.0 - A) * A); m2 = (float) (1.0 - A * A);
+    }
+
     void Svf::setLowpass (double fs, double f, double q)  { setG (fs, f, 1.0 / q); m0 = 0.0f; m1 = 0.0f; m2 = 1.0f; }
     void Svf::setHighpass (double fs, double f, double q) { const double k = 1.0 / q; setG (fs, f, k); m0 = 1.0f; m1 = (float) -k; m2 = -1.0f; }
     void Svf::setBandpass (double fs, double f, double q) { const double k = 1.0 / q; setG (fs, f, k); m0 = 0.0f; m1 = (float) k; m2 = 0.0f; }
@@ -132,7 +143,9 @@ namespace tone
     {
         for (auto& ch : cuts) for (auto& f : ch) f.reset();
         for (auto& f : lift) f.reset();
-        for (auto& f : lowpass) f.reset();
+        for (auto& f : shelf) f.reset();
+        for (auto& f : lowCut) f.reset();
+        for (auto& f : highCut) f.reset();
         for (auto& f : side) f.reset();
         sideEnv.fill (0.0f); sideAvgDb.fill (-12.0f); extraDb.fill (0.0f);
         allEnv = 0.0f;
@@ -164,13 +177,33 @@ namespace tone
 
         const float s = 2.0f * cur.brillo - 1.0f;               // -1 dark .. 0 LEO .. +1 bright
         liftNowDb = liftDb + 3.0f * s;
-        lowpassNowHz = lowpassHz * std::pow (2.0f, 0.8f * s);
-        lowpassOn = lowpassNowHz < 0.45 * sr;
+        shelfNowDb = 3.0f * s;                                  // the top above 10 kHz follows BRILLO too
         for (int c = 0; c < 2; ++c)
         {
             lift[(size_t) c].setBell (sr, liftHz, liftQ, liftNowDb);
-            if (lowpassOn) lowpass[(size_t) c].setLowpass (sr, lowpassNowHz, 0.707);
-            else           lowpass[(size_t) c].setThrough();
+            shelf[(size_t) c].setHighShelf (sr, shelfHz, 0.707, shelfNowDb);
+        }
+    }
+
+    void Engine::controlCuts()
+    {
+        lowCutOn = cur.lowCutHz > 20.5f;
+        highCutOn = cur.highCutHz < 19900.0f && cur.highCutHz < 0.45 * sr;
+        for (int c = 0; c < 2; ++c)
+        {
+            if (lowCutOn) lowCut[(size_t) c].setHighpass (sr, cur.lowCutHz, 0.707); else lowCut[(size_t) c].setThrough();
+            if (highCutOn) highCut[(size_t) c].setLowpass (sr, cur.highCutHz, 0.707); else highCut[(size_t) c].setThrough();
+        }
+    }
+
+    void Engine::runCuts (int n) noexcept
+    {
+        controlCuts();
+        if (! lowCutOn && ! highCutOn) return;
+        for (int i = 0; i < n; ++i)
+        {
+            subL[i] = highCut[0].process (lowCut[0].process (subL[i]));
+            subR[i] = highCut[1].process (lowCut[1].process (subR[i]));
         }
     }
 
@@ -186,12 +219,12 @@ namespace tone
         }
         t.setBell (sr, liftHz, liftQ, liftNowDb);
         db += gainToDb ((float) t.magnitude (sr, f));
-        const float lp = lowpassNowHz;
-        if (lp < 0.45 * sr)
-        {
-            t.setLowpass (sr, lp, 0.707);
-            db += gainToDb ((float) t.magnitude (sr, f));
-        }
+        t.setHighShelf (sr, shelfHz, 0.707, shelfNowDb);
+        db += gainToDb ((float) t.magnitude (sr, f));
+        // The LOW CUT / HIGH CUT show on the same screen.
+        const float lc = cutsLow.load(), hc = cutsHigh.load();
+        if (lc > 20.5f) { t.setHighpass (sr, lc, 0.707); db += gainToDb ((float) t.magnitude (sr, f)); }
+        if (hc < 19900.0f && hc < 0.45 * sr) { t.setLowpass (sr, hc, 0.707); db += gainToDb ((float) t.magnitude (sr, f)); }
         return db;
     }
 
@@ -243,8 +276,8 @@ namespace tone
                 l = cuts[0][(size_t) b].process (l);
                 r = cuts[1][(size_t) b].process (r);
             }
-            l = lowpass[0].process (lift[0].process (l));
-            r = lowpass[1].process (lift[1].process (r));
+            l = shelf[0].process (lift[0].process (l));
+            r = shelf[1].process (lift[1].process (r));
             subL[i] = l; subR[i] = r;
         }
     }
@@ -254,7 +287,7 @@ namespace tone
     {
         const float amount = clamp01 (cur.comp);
         const float threshold = -10.0f - 25.0f * amount;
-        const float ratio = 1.0f + 9.0f * amount;
+        const float ratio = 1.0f + 19.0f * amount;   // up to 20:1: the squared, squashed funk sound
         const float knee = 8.0f;
         const float makeup = -threshold * (1.0f - 1.0f / ratio) * 0.5f + cur.compLevelDb;
         const float attMs = 0.5f * std::pow (40.0f, clamp01 (cur.attack));
@@ -275,7 +308,11 @@ namespace tone
             else if (over > -knee * 0.5f) gr = (1.0f / ratio - 1.0f) * (over + knee * 0.5f) * (over + knee * 0.5f) / (2.0f * knee);
             compGainDb += gainSmooth * ((gr + makeup) - compGainDb);
             const float g = dbToGain (compGainDb);
-            subL[i] *= g; subR[i] *= g;
+            // Stomp-box colour: the gain stage rounds the peaks off a little (more with more COMP).
+            const float sq = 1.0f + 1.5f * amount;
+            const float l = subL[i] * g, r = subR[i] * g;
+            subL[i] = l + amount * (std::tanh (sq * l) / sq - l);
+            subR[i] = r + amount * (std::tanh (sq * r) / sq - r);
             grSum += gr;
         }
         compGrDb = n > 0 ? grSum / (float) n : 0.0f;
@@ -492,6 +529,9 @@ namespace tone
             cur.cola = smooth (cur.cola, target.cola, k);
             cur.entradaDb = smooth (cur.entradaDb, target.entradaDb, k);
             cur.salidaDb = smooth (cur.salidaDb, target.salidaDb, k);
+            cur.lowCutHz = smooth (cur.lowCutHz, target.lowCutHz, k);
+            cur.highCutHz = smooth (cur.highCutHz, target.highCutHz, k);
+            cutsLow = cur.lowCutHz; cutsHigh = cur.highCutHz;
             cur.roomType = target.roomType;
             if (target.order != cur.order) { cur.order = target.order; chain = orderOf (cur.order); }
             for (int m = 0; m < numModules; ++m)
@@ -515,7 +555,12 @@ namespace tone
                     case modEq:   runEq (n); break;
                     case modComp: runComp (n); break;
                     case modTape: runTape (n); break;
-                    default:      runRoom (n); break;
+                    default:
+                        runCuts (n);   // LOW CUT / HIGH CUT: always right before the room
+                        std::copy (subL, subL + n, dryL);
+                        std::copy (subR, subR + n, dryR);
+                        runRoom (n);
+                        break;
                 }
                 const float a = onAmt[m];
                 if (a < 1.0f)

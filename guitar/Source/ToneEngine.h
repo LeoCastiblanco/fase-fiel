@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <vector>
 
@@ -34,9 +35,9 @@ namespace tone
         // EQ (0..1, 0.5 = LEO's curve)
         float cuerpo = 0.5f, medios = 0.5f, filo = 0.5f, brillo = 0.5f;
         // COMP
-        float comp = 0.3f;       // 0 = does nothing
-        float attack = 0.35f;    // 0..1 -> 0.5..20 ms
-        float release = 0.45f;   // 0..1 -> 50..800 ms
+        float comp = 0.6f;       // 0 = does nothing
+        float attack = 0.3f;     // 0..1 -> 0.5..20 ms
+        float release = 0.4f;    // 0..1 -> 50..800 ms
         float compLevelDb = 0.0f;
         // CINTA
         float cinta = 0.25f;     // 0 = does nothing
@@ -46,6 +47,8 @@ namespace tone
         float cuarto = 0.15f;    // dry/wet, 0 = does nothing
         float distancia = 0.3f, cola = 0.5f;
         // Global
+        // Clean-up filters after the tape, right before the room (20 Hz / 20 kHz = off).
+        float lowCutHz = 90.0f, highCutHz = 10000.0f;
         float entradaDb = 0.0f, salidaDb = 0.0f;
         int order = 0;           // which of the 24 orders of the 4 modules (0 = EQ COMP CINTA CUARTO)
     };
@@ -68,6 +71,7 @@ namespace tone
         void setLowpass (double fs, double f, double q);
         void setHighpass (double fs, double f, double q);
         void setBandpass (double fs, double f, double q);  // peak gain 1
+        void setHighShelf (double fs, double f, double q, double db);
         void setThrough() { m0 = 1.0f; m1 = m2 = 0.0f; a1 = 1.0f; a2 = a3 = 0.0f; }
         void reset() { ic1 = ic2 = 0.0f; }
         /** Gain (linear) of the filter at frequency f, for drawing the curve. */
@@ -96,7 +100,7 @@ namespace tone
         static constexpr float cutQ[numCuts]  = { 1.0f, 1.4f, 2.0f, 2.5f };
         static constexpr float cutDb[numCuts] = { -3.0f, -2.5f, -2.0f, -2.5f };
         static constexpr float liftHz = 7000.0f, liftQ = 0.9f, liftDb = 2.0f;
-        static constexpr float lowpassHz = 10000.0f;
+        static constexpr float shelfHz = 10000.0f;
         static constexpr int sub = 16; // control rate: filters and smoothing update every 16 samples
 
         void prepare (double sampleRate);
@@ -128,12 +132,16 @@ namespace tone
 
         // ---- EQ
         std::array<std::array<Svf, numCuts>, 2> cuts;
-        std::array<Svf, 2> lift, lowpass;
+        std::array<Svf, 2> lift, shelf;
+        std::array<Svf, 2> lowCut, highCut;
+        bool lowCutOn = true, highCutOn = true;
+        void controlCuts();
+        void runCuts (int n) noexcept;
         std::array<Svf, numCuts> side;           // sidechain band-pass per cut (mono)
         std::array<float, numCuts> sideEnv {}, sideAvgDb {}, extraDb {};
         float allEnv = 0.0f;
-        bool lowpassOn = true;
-        float liftNowDb = 0.0f, lowpassNowHz = 10000.0f;
+        float liftNowDb = 0.0f, shelfNowDb = 0.0f;
+        std::atomic<float> cutsLow { 90.0f }, cutsHigh { 10000.0f };
         std::array<float, numCuts> cutNowDb {};
         void controlEq();
         void runEq (int n) noexcept;
