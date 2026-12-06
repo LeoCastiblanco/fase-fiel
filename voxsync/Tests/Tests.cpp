@@ -745,6 +745,7 @@ namespace
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (lach::helpShotRequested<VoxSyncProcessor>()) return 0; // LACH_HELP_SHOT=picture.png: just the help panel
     testEngine (44100.0);
     testEngine (48000.0);
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());

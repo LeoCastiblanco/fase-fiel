@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "NeonLookAndFeel.h"
+#include "HelpText.h"
 
 //==============================================================================
 /** A labelled knob attached to a parameter. */
@@ -140,6 +141,7 @@ private:
     bool shownGuideRole = false;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt;
     LabelledKnob strength, flex, output;
+    lach::HelpHotspot help; // click the plugin's name: what every control does
     juce::TooltipWindow tooltips { this, 600 };
 
     float guideLed = 0.0f, dubLed = 0.0f;

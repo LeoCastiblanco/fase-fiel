@@ -828,6 +828,8 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &captureButton, &alignButton, &clearButton, &loadButton, &listen, &strength, &flex, &output })
         addAndMakeVisible (c);
+    help.setContent (backgroundHelp(), cyan);
+    addAndMakeVisible (help);
 
     // Resizable by dragging the corner. The whole interface is scaled with a transform,
     // so the layout never changes and there is no extra CPU cost while it sits open.
@@ -1039,11 +1041,16 @@ void VoxSyncEditor::resized()
     output.setBounds (676, 434, 96, 108);
     dragTile.setBounds (684, 548, 218, 46);
 
+    // Help hotspot over "BACKGROUND" (drawn in paint), with a small "?" after it.
+    // It stops just before DESHACER (x 436).
+    help.setBounds (186, 18, juce::jmin (juce::roundToInt (lach::textWidth (wide (28.0f, 0.16f), "BACKGROUND")) + 20, 248), 36);
+    help.setBadgeSize (14.0f);
+
     // Lay out at the original size, then scale everything together.
     const auto t = juce::AffineTransform::scale (s);
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &captureButton, &alignButton, &clearButton, &loadButton, &listen,
-             &strength, &flex, &output, &roleDub, &roleGuide, &undoButton, &redoButton })
+             &strength, &flex, &output, &roleDub, &roleGuide, &undoButton, &redoButton, &help })
         c->setTransform (t);
 }
 
