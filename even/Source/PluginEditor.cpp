@@ -416,7 +416,7 @@ void LevelScreen::paint (juce::Graphics& g)
         g.drawText (label, lr, juce::Justification::centred, false);
     }
 
-    // Alt + drag: the piece being picked.
+    // Drag sideways: the piece being picked.
     if (altPending && std::abs (altCurX - altStartX) > 1.0f)
     {
         const auto r = juce::Rectangle<float> (juce::jmin (altStartX, altCurX), w.getY() + 1.0f, std::abs (altCurX - altStartX), w.getHeight() - 2.0f);
@@ -508,7 +508,7 @@ void LevelScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWh
     {
         const auto w = wave();
         const double frac = viewStart + viewLen * (double) (e.position.x - w.getX()) / w.getWidth();
-        const double factor = std::exp (-d.deltaY * 1.2);
+        const double factor = std::exp (d.deltaY * 1.2); // LEO: wheel forward = zoom out (his wheel feels reversed otherwise)
         const double newLen = viewLen * factor;
         viewStart = frac - (frac - viewStart) * (newLen / viewLen);
         viewLen = newLen;
@@ -562,34 +562,41 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
         repaint();
         return;
     }
-    if (e.mods.isAltDown())
+    // On a piece you already picked: drag up/down changes its volume,
+    // drag sideways picks a new exact piece (decided by the first movement).
+    grabPiece = -1;
+    if (! e.mods.isAltDown() && ! e.mods.isShiftDown())
+        if (const int v = voicePieceAtX (e.position.x); v >= 0)
+        {
+            selected = v;
+            grabPiece = v;
+            dragStartDb = disp.segments[(size_t) v].offsetDb;
+            altStartX = altCurX = e.position.x;
+            repaint();
+            return;
+        }
+    if (e.mods.isShiftDown())
     {
-        // Scissors: Alt + click cuts right here; Alt + drag picks exactly the piece you want.
-        altPending = true;
-        altStartX = altCurX = e.position.x;
+        panAnchor = viewStart; // Shift + drag: move the view sideways
         return;
     }
-    const int s = segmentAt (e.position.x, true);
-    if (s >= 0)
-    {
-        selected = s;
-        draggingBreath = true;
-        dragStartDb = disp.segments[(size_t) s].offsetDb;
-    }
-    else
-    {
-        // On the yellow voice: drag up/down moves that piece (or the whole phrase if it
-        // was never cut), drag sideways moves the view.
-        selected = voicePieceAtX (e.position.x);
-        voicePending = true;
-        pressFrame = frameAt (e.position.x);
-        panAnchor = viewStart;
-    }
+    // Drag sideways to pick exactly the piece you want (like selecting in Ableton).
+    // Alt + click (no drag) still cuts at that point.
+    altPending = true;
+    altIsCut = e.mods.isAltDown();
+    altStartX = altCurX = e.position.x;
     repaint();
 }
 
 void LevelScreen::mouseDrag (const juce::MouseEvent& e)
 {
+    if (grabPiece >= 0)
+    {
+        const int dx = std::abs (e.getDistanceFromDragStartX()), dy = std::abs (e.getDistanceFromDragStartY());
+        if (dy > 3 && dy >= dx) { draggingBreath = true; grabPiece = -1; }
+        else if (dx > 4) { altPending = true; altIsCut = false; grabPiece = -1; }
+        else return;
+    }
     if (altPending)
     {
         const auto w = wave();
@@ -644,13 +651,16 @@ void LevelScreen::mouseUp (const juce::MouseEvent& e)
             update();
             selected = v;
         }
-        else if (proc.cutVoice (frameAt (e.position.x)))
+        else if (altIsCut && proc.cutVoice (frameAt (e.position.x)))
         {
             update();
             selected = voicePieceAtX (e.position.x);
         }
+        else if (! altIsCut)
+            selected = -1; // a plain click on the wave: nothing picked
         repaint();
     }
+    grabPiece = -1;
     draggingBreath = false;
     voicePending = false;
     panAnchor = -1.0;
@@ -678,13 +688,10 @@ void LevelScreen::mouseDoubleClick (const juce::MouseEvent& e)
 
 void LevelScreen::mouseMove (const juce::MouseEvent& e)
 {
-    const int s = proc.getStage() == Stage::ready ? segmentAt (e.position.x, true) : -1;
-    if (s != hovered)
-    {
-        hovered = s;
-        setMouseCursor (s >= 0 ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
-        repaint();
-    }
+    const int s = proc.getStage() == Stage::ready ? voicePieceAtX (e.position.x) : -1;
+    setMouseCursor (s >= 0 ? juce::MouseCursor::UpDownResizeCursor
+                           : (proc.getStage() == Stage::ready ? juce::MouseCursor::IBeamCursor : juce::MouseCursor::NormalCursor));
+    if (s != hovered) { hovered = s; repaint(); }
 }
 
 void LevelScreen::mouseExit (const juce::MouseEvent&)
