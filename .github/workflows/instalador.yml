@@ -31,6 +31,8 @@ jobs:
           - { name: chords,            ref: claude/project-thread-nj1310, zref: claude/project-thread-nj1310, dir: chords,    target: LACHChords }
           - { name: melou,             ref: claude/project-thread-nj1310, zref: claude/project-thread-nj1310, dir: melou,     target: LACHMelou }
           - { name: analisis,          ref: claude/project-thread-bgycw1, zref: claude/project-thread-bgycw1, dir: analisis,  target: PIAnalisis }
+          - { name: guitar-polish,     ref: claude/project-thread-8doiit, zref: claude/project-thread-8doiit, dir: guitar,    target: LACHGuitarPolish }
+          - { name: clean,             ref: claude/project-thread-apeewk, zref: claude/project-thread-apeewk, dir: clean,     target: LACHClean }
     name: ${{ matrix.name }}
     runs-on: macos-15-intel
     steps:
