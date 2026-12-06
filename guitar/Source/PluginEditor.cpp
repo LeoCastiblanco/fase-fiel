@@ -607,17 +607,28 @@ namespace polish
 
     bool TapeScreen::update()
     {
-        const double t = proc.getTapeTravel();
         const bool isOn = proc.apvts.getRawParameterValue ("tapeOn")->load() > 0.5f;
         const float amt = proc.apvts.getRawParameterValue ("cinta")->load();
         bool changed = isOn != on || std::abs (amt - shownAmount) > 0.5f;
         on = isOn; shownAmount = amt;
-        if (on && proc.isActive() && t != lastTravel)
+
+        // Like a real machine: the reels turn while the song plays (Play in the DAW), the tape
+        // goes from the left reel to the right one along the song, and the emptier reel turns faster.
+        const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        const double dt = juce::jlimit (0.0, 0.2, now - lastTravel);
+        lastTravel = now;
+        const bool rolling = proc.hasTransport() ? proc.isSongPlaying() : proc.isActive();
+        const float f = (float) std::fmod (juce::jmax (0.0, proc.getSongSeconds()) / 600.0, 1.0); // a 10-minute reel
+        const float lo = 0.30f, hi = 0.88f;
+        const float p1 = std::sqrt (lo * lo + (hi * hi - lo * lo) * (1.0f - f));
+        const float p2 = std::sqrt (lo * lo + (hi * hi - lo * lo) * f);
+        if (std::abs (p1 - pack1) > 0.002f) { pack1 = p1; pack2 = p2; changed = true; }
+        if (rolling)
         {
-            angle += juce::jlimit (0.0, 0.5, t - lastTravel) * 2.2;
+            angle += dt * 1.6 / pack1;
+            angle2 += dt * 1.6 / pack2;
             changed = true;
         }
-        lastTravel = t;
         if (changed) repaint();
         return changed;
     }
@@ -633,7 +644,7 @@ namespace polish
         const float R = r.getHeight() * 0.36f;
         const juce::Point<float> c1 (r.getX() + r.getWidth() * 0.27f, r.getY() + r.getHeight() * 0.42f),
                                  c2 (r.getX() + r.getWidth() * 0.73f, c1.y);
-        const float pack1 = R * 0.82f, pack2 = R * 0.58f;
+        const float packL = R * pack1, packR = R * pack2;
         const juce::Point<float> head (r.getCentreX(), r.getBottom() - r.getHeight() * 0.14f);
         const float glow = 0.25f + 0.75f * shownAmount / 100.0f;
         const juce::Colour line = col::text.withAlpha (on ? 0.75f : 0.35f);
@@ -642,10 +653,10 @@ namespace polish
         // Tape path: from each pack down around two guides to the head.
         const juce::Point<float> g1 (head.x - r.getWidth() * 0.13f, head.y), g2 (head.x + r.getWidth() * 0.13f, head.y);
         juce::Path tapeP;
-        tapeP.startNewSubPath (c1.x - pack1 * 0.15f, c1.y + pack1 * 0.99f);
+        tapeP.startNewSubPath (c1.x - packL * 0.15f, c1.y + packL * 0.99f);
         tapeP.lineTo (g1.x, g1.y + 5.0f);
         tapeP.lineTo (g2.x, g2.y + 5.0f);
-        tapeP.lineTo (c2.x + pack2 * 0.15f, c2.y + pack2 * 0.99f);
+        tapeP.lineTo (c2.x + packR * 0.15f, c2.y + packR * 0.99f);
         g.setColour (juce::Colour (0xff6b4a2a).withAlpha (on ? 1.0f : 0.5f));
         g.strokePath (tapeP, juce::PathStrokeType (2.0f));
         for (auto gp : { g1, g2 })
@@ -703,8 +714,9 @@ namespace polish
             g.setColour (juce::Colour (0xff0d0e12));
             g.fillEllipse (c.x - hr * 0.35f, c.y - hr * 0.35f, hr * 0.7f, hr * 0.7f);
         };
-        reel (c1, pack1, (float) angle);
-        reel (c2, pack2, (float) angle * 1.3f);
+        // Both reels turn clockwise, pulling the tape from left to right.
+        reel (c1, packL, (float) angle);
+        reel (c2, packR, (float) angle2);
 
         g.setColour (juce::Colours::black.withAlpha (0.6f));
         g.drawRect (r, 1.0f);
@@ -722,126 +734,129 @@ namespace polish
     {
         const int t = (int) proc.apvts.getRawParameterValue ("roomType")->load();
         const float d = proc.apvts.getRawParameterValue ("distancia")->load();
-        if (t == shownRoom && std::abs (d - shownDist) < 0.5f) return false;
-        shownRoom = t; shownDist = d;
+        const float m = proc.apvts.getRawParameterValue ("cuarto")->load();
+        if (t == shownRoom && std::abs (d - shownDist) < 0.5f && std::abs (m - shownMix) < 0.5f) return false;
+        shownRoom = t; shownDist = d; shownMix = m;
         repaint();
         return true;
     }
 
     void RoomScreen::paint (juce::Graphics& g)
     {
-        // Minimal line drawing of the room, in perspective. The back wall is bigger in a smaller room.
+        // The room seen from above, like an architect's plan: the walls, the amp, the mic,
+        // and the sound bouncing off each wall into the mic (brighter with more CUARTO).
         auto r = getLocalBounds().toFloat();
         const int type = juce::jlimit (0, tone::numRooms - 1, shownRoom);
-        const bool stone = type == 3, booth = type == 2;
-        g.setColour (juce::Colour (0xff0d0e12));
+        juce::ColourGradient bg (juce::Colour (0xff10141b), r.getCentreX(), r.getY(), juce::Colour (0xff080a0e), r.getCentreX(), r.getBottom(), false);
+        g.setGradientFill (bg);
         g.fillRect (r);
 
-        static const float wallW[4] = { 0.44f, 0.56f, 0.72f, 0.48f };
-        static const float wallH[4] = { 0.46f, 0.54f, 0.66f, 0.50f };
-        const float bw = r.getWidth() * wallW[type], bh = (r.getHeight() - 22.0f) * wallH[type];
-        const auto back = juce::Rectangle<float> (r.getCentreX() - bw * 0.5f, r.getY() + (r.getHeight() - 22.0f) * 0.16f, bw, bh);
-        const juce::Colour lineCol = (stone ? juce::Colour (0xffa5b2e5) : juce::Colour (0xffe0b37a)).withAlpha (0.55f);
-        const juce::Colour lightCol = stone ? juce::Colour (0xffccdcff) : juce::Colour (0xffffc46b);
+        auto area = r.withTrimmedBottom (22.0f).reduced (10.0f, 8.0f);
+        // Faint grid.
+        g.setColour (col::cyan.withAlpha (0.05f));
+        for (float x = area.getX(); x <= area.getRight(); x += 12.0f) g.drawVerticalLine ((int) x, r.getY(), r.getBottom() - 22.0f);
+        for (float y = r.getY() + 4.0f; y <= r.getBottom() - 22.0f; y += 12.0f) g.drawHorizontalLine ((int) y, r.getX(), r.getRight());
 
-        // Surfaces: floor, side walls, ceiling, back wall (flat, slightly different shades).
-        auto quad = [&] (juce::Point<float> a, juce::Point<float> b, juce::Point<float> c, juce::Point<float> d, juce::Colour fill)
+        static const float sizeW[4] = { 0.92f, 0.70f, 0.42f, 0.98f };
+        static const float sizeH[4] = { 0.92f, 0.78f, 0.62f, 0.92f };
+        const auto room = area.withSizeKeepingCentre (area.getWidth() * sizeW[type], area.getHeight() * sizeH[type]);
+        const bool stone = type == 3, booth = type == 2;
+        const juce::Colour wallCol = stone ? juce::Colour (0xffaab8c8) : (booth ? juce::Colour (0xff9aa3ad) : juce::Colour (0xffd9a86a));
+        const float mix = shownMix / 100.0f, dist = shownDist / 100.0f;
+
+        // Floor + walls.
+        g.setColour (wallCol.withAlpha (0.05f));
+        g.fillRect (room);
+        g.setColour (wallCol.withAlpha (0.9f));
+        g.drawRect (room, 2.0f);
+        g.setColour (wallCol.withAlpha (0.35f));
+        g.drawRect (room.reduced (4.0f), 1.0f);
+        // Wall finish: wood slats, foam squares, or stone blocks, between the two lines.
+        g.setColour (wallCol.withAlpha (0.3f));
+        auto finish = [&] (float step, auto&& draw)
         {
-            juce::Path p; p.startNewSubPath (a); p.lineTo (b); p.lineTo (c); p.lineTo (d); p.closeSubPath();
-            g.setColour (fill); g.fillPath (p);
-            g.setColour (lineCol.withAlpha (0.35f)); g.strokePath (p, juce::PathStrokeType (1.0f));
+            for (float x = room.getX() + step; x < room.getRight() - 2.0f; x += step) { draw (x, room.getY(), true); draw (x, room.getBottom() - 4.0f, true); }
+            for (float y = room.getY() + step; y < room.getBottom() - 2.0f; y += step) { draw (room.getX(), y, false); draw (room.getRight() - 4.0f, y, false); }
         };
-        const auto tl = r.getTopLeft(), tr = r.getTopRight(), bl = r.getBottomLeft(), br = r.getBottomRight();
-        const juce::Colour base = stone ? juce::Colour (0xff1b1d25) : juce::Colour (0xff1e1610);
-        quad (bl, br, back.getBottomRight(), back.getBottomLeft(), base.brighter (0.15f));
-        quad (tl, back.getTopLeft(), back.getBottomLeft(), bl, base.brighter (0.05f));
-        quad (tr, back.getTopRight(), back.getBottomRight(), br, base.brighter (0.05f));
-        quad (tl, tr, back.getTopRight(), back.getTopLeft(), base.darker (0.3f));
-        g.setColour (base.brighter (0.1f));
-        g.fillRect (back);
-
-        // Wall / floor texture lines.
-        g.setColour (lineCol.withAlpha (0.18f));
-        if (stone)
-        {
-            const float rowH = bh / 7.0f;
-            for (int row = 0; row < 7; ++row)
-            {
-                const float y = back.getY() + row * rowH;
-                g.drawHorizontalLine ((int) y, back.getX(), back.getRight());
-                for (float x = back.getX() + (row % 2 ? rowH : rowH * 2.0f); x < back.getRight(); x += rowH * 2.6f)
-                    g.drawVerticalLine ((int) x, y, y + rowH);
-            }
-        }
-        else if (booth)
-        {
-            const float cell = bw / 8.0f;
-            for (float x = back.getX(); x < back.getRight() - 1.0f; x += cell)
-                for (float y = back.getY(); y < back.getBottom() - 1.0f; y += cell)
-                    g.drawRect (juce::Rectangle<float> (x + 2.0f, y + 2.0f, cell - 4.0f, cell - 4.0f), 0.8f);
-        }
+        if (booth)
+            finish (5.0f, [&] (float x, float y, bool) { g.fillRect (x - 1.5f, y + 0.5f, 3.0f, 3.0f); });
+        else if (stone)
+            finish (9.0f, [&] (float x, float y, bool horiz) { if (horiz) g.drawVerticalLine ((int) x, y, y + 4.0f); else g.drawHorizontalLine ((int) y, x, x + 4.0f); });
         else
-            for (int k = 1; k < 10; ++k)
-                g.drawVerticalLine ((int) (back.getX() + bw * k / 10.0f), back.getY(), back.getBottom());
-        // Floor boards converge to the back wall.
-        for (int k = 1; k < 9; ++k)
+            finish (4.0f, [&] (float x, float y, bool horiz) { if (horiz) g.drawVerticalLine ((int) x, y + 1.0f, y + 3.0f); else g.drawHorizontalLine ((int) y, x + 1.0f, x + 3.0f); });
+        // Floor: boards in the wooden rooms, and a rug under the mic.
+        if (! stone && ! booth)
         {
-            const float f = k / 9.0f;
-            g.drawLine (bl.x + (br.x - bl.x) * f, bl.y, back.getX() + bw * f, back.getBottom(), 0.8f);
+            g.setColour (wallCol.withAlpha (0.07f));
+            for (float y = room.getY() + 9.0f; y < room.getBottom() - 6.0f; y += 7.0f) g.drawHorizontalLine ((int) y, room.getX() + 6.0f, room.getRight() - 6.0f);
         }
+        {
+            auto rug = room.reduced (room.getWidth() * 0.22f, room.getHeight() * 0.22f).translated (room.getWidth() * 0.06f, 0.0f);
+            g.setColour (juce::Colour (0xffc0502f).withAlpha (stone ? 0.06f : 0.12f));
+            g.fillRoundedRectangle (rug, 4.0f);
+            g.setColour (juce::Colour (0xffe08a50).withAlpha (0.18f));
+            g.drawRoundedRectangle (rug.reduced (3.0f), 3.0f, 0.8f);
+        }
+        // Door gap.
+        g.setColour (juce::Colour (0xff0a0c10));
+        g.fillRect (room.getRight() - room.getWidth() * 0.22f, room.getBottom() - 3.0f, room.getWidth() * 0.1f, 6.0f);
 
-        // Lamp and its light.
-        const float lx = r.getCentreX();
-        const float shadeY = back.getY() + bh * 0.12f;
-        const float floorY = back.getBottom() + (r.getBottom() - back.getBottom()) * 0.45f;
-        juce::Path cone;
-        cone.startNewSubPath (lx - 7.0f, shadeY + 6.0f);
-        cone.lineTo (lx + 7.0f, shadeY + 6.0f);
-        cone.lineTo (lx + bw * 0.42f, floorY);
-        cone.lineTo (lx - bw * 0.42f, floorY);
-        cone.closeSubPath();
-        juce::ColourGradient lg (lightCol.withAlpha (0.28f), lx, shadeY, lightCol.withAlpha (0.0f), lx, floorY, false);
-        g.setGradientFill (lg);
-        g.fillPath (cone);
-        juce::ColourGradient pool (lightCol.withAlpha (0.25f), lx, floorY, lightCol.withAlpha (0.0f), lx + bw * 0.5f, floorY, true);
-        g.setGradientFill (pool);
-        g.fillEllipse (lx - bw * 0.5f, floorY - 12.0f, bw, 24.0f);
-        g.setColour (lineCol);
-        g.drawLine (lx, r.getY() + (back.getY() - r.getY()) * 0.6f, lx, shadeY, 1.0f);
-        juce::Path shade;
-        shade.startNewSubPath (lx - 4.0f, shadeY); shade.lineTo (lx + 4.0f, shadeY);
-        shade.lineTo (lx + 8.0f, shadeY + 6.0f); shade.lineTo (lx - 8.0f, shadeY + 6.0f); shade.closeSubPath();
-        g.fillPath (shade);
-        g.setColour (lightCol);
-        g.fillEllipse (lx - 2.5f, shadeY + 4.5f, 5.0f, 3.5f);
+        // Amp (left) and mic: DISTANCIA moves the mic away from the amp.
+        const juce::Point<float> amp (room.getX() + room.getWidth() * 0.18f, room.getY() + room.getHeight() * 0.68f);
+        const juce::Point<float> mic (amp.x + 16.0f + dist * (room.getWidth() * 0.6f - 16.0f), amp.y - room.getHeight() * (0.06f + 0.3f * dist));
 
-        // The amp, and the mic: closer to the amp with low DISTANCIA, further with more.
-        const float ampH = (r.getBottom() - back.getBottom()) * 0.55f + bh * 0.25f;
-        auto amp = juce::Rectangle<float> (r.getX() + r.getWidth() * 0.16f, floorY - ampH * 0.85f, ampH * 1.1f, ampH);
-        g.setColour (juce::Colour (0xff121211));
-        g.fillRoundedRectangle (amp, 2.0f);
-        g.setColour (lineCol);
-        g.drawRoundedRectangle (amp, 2.0f, 1.2f);
-        auto grille = amp.reduced (amp.getWidth() * 0.12f).withTrimmedTop (amp.getHeight() * 0.18f);
-        g.setColour (lineCol.withAlpha (0.25f));
-        for (float y = grille.getY(); y < grille.getBottom(); y += 3.0f) g.drawHorizontalLine ((int) y, grille.getX(), grille.getRight());
-        g.setColour (lightCol.withAlpha (0.8f));
-        g.fillEllipse (amp.getRight() - 7.0f, amp.getY() + 3.0f, 3.0f, 3.0f);
+        // First reflections: amp -> each wall -> mic (mirror the mic across the wall).
+        const juce::Point<float> mirrors[4] = { { 2 * room.getX() - mic.x, mic.y }, { 2 * room.getRight() - mic.x, mic.y },
+                                                { mic.x, 2 * room.getY() - mic.y }, { mic.x, 2 * room.getBottom() - mic.y } };
+        const juce::Colour ray = stone ? juce::Colour (0xffcfe4ff) : col::amber;
+        for (int w = 0; w < 4; ++w)
+        {
+            const auto im = mirrors[w];
+            juce::Point<float> hit;
+            if (w < 2) { const float x = w == 0 ? room.getX() : room.getRight(); hit = { x, amp.y + (im.y - amp.y) * (x - amp.x) / (im.x - amp.x) }; }
+            else       { const float y = w == 2 ? room.getY() : room.getBottom(); hit = { amp.x + (im.x - amp.x) * (y - amp.y) / (im.y - amp.y), y }; }
+            juce::Path p;
+            p.startNewSubPath (amp); p.lineTo (hit); p.lineTo (mic);
+            const float a = 0.12f + 0.6f * mix;
+            g.setColour (ray.withAlpha (a * 0.35f));
+            g.strokePath (p, juce::PathStrokeType (3.0f));
+            g.setColour (ray.withAlpha (a));
+            float dashes[] = { 3.0f, 3.0f };
+            juce::Path dashed;
+            juce::PathStrokeType (1.0f).createDashedStroke (dashed, p, dashes, 2);
+            g.fillPath (dashed);
+            g.setColour (ray.withAlpha (a + 0.2f));
+            g.fillEllipse (hit.x - 2.0f, hit.y - 2.0f, 4.0f, 4.0f);
+        }
+        // Direct sound.
+        g.setColour (col::cyan.withAlpha (0.85f));
+        g.drawLine ({ amp, mic }, 1.6f);
 
-        const float dist = shownDist / 100.0f;
-        const float mx = amp.getRight() + 10.0f + dist * (r.getWidth() * 0.45f);
-        const float mScale = 1.0f - 0.35f * dist;
-        const float mTop = floorY - ampH * 1.05f * mScale;
-        g.setColour (lineCol.withAlpha (0.9f));
-        g.drawLine (mx, floorY + 2.0f, mx, mTop + 6.0f, 1.2f);
-        g.drawLine (mx - 7.0f * mScale, floorY + 3.0f, mx + 7.0f * mScale, floorY + 3.0f, 1.2f);
-        g.fillRoundedRectangle (mx - 2.5f * mScale, mTop, 5.0f * mScale, 9.0f * mScale, 2.0f);
+        // Amp: a box with sound waves in front of it.
+        auto ampBox = juce::Rectangle<float> (0.0f, 0.0f, 12.0f, 20.0f).withCentre (amp.translated (-6.0f, 0.0f));
+        g.setColour (juce::Colour (0xff15181e));
+        g.fillRoundedRectangle (ampBox, 2.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.85f));
+        g.drawRoundedRectangle (ampBox, 2.0f, 1.3f);
+        for (int k = 1; k <= 2; ++k)
+        {
+            juce::Path wave;
+            wave.addCentredArc (amp.x, amp.y, 4.0f * k + 2.0f, 4.0f * k + 2.0f, 0.0f, 0.5f, pi - 0.5f, true);
+            g.setColour (col::cyan.withAlpha (0.6f / k));
+            g.strokePath (wave, juce::PathStrokeType (1.2f));
+        }
+        // Mic: a ring with a dot.
+        g.setColour (col::cyan.withAlpha (0.3f));
+        g.fillEllipse (mic.x - 8.0f, mic.y - 8.0f, 16.0f, 16.0f);
+        g.setColour (juce::Colours::white);
+        g.drawEllipse (mic.x - 4.5f, mic.y - 4.5f, 9.0f, 9.0f, 1.4f);
+        g.fillEllipse (mic.x - 1.5f, mic.y - 1.5f, 3.0f, 3.0f);
 
         // Name band + arrows.
         auto band = r.removeFromBottom (22.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
         g.fillRect (band);
-        engraved (g, tone::roomInfo (type).name, band, 11.0f, juce::Justification::centred, lightCol.withAlpha (0.9f));
+        engraved (g, tone::roomInfo (type).name, band, 11.0f, juce::Justification::centred, wallCol.brighter (0.3f));
         auto chevron = [&] (float cx, bool left)
         {
             juce::Path p;
@@ -863,6 +878,7 @@ namespace polish
         g.setColour (juce::Colours::black.withAlpha (0.6f));
         g.drawRect (getLocalBounds().toFloat(), 1.0f);
     }
+
     void RoomScreen::mouseUp (const juce::MouseEvent& e)
     {
         int delta = 0;

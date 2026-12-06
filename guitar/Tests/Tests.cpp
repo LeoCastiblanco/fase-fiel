@@ -456,6 +456,29 @@ namespace
                 juce::PNGImageFormat png;
                 check (os.openedOk() && png.writeImageToStream (img, os), "picture saved: " + out.getFullPathName());
             }
+            if (pngPath.isNotEmpty())
+            {
+                // The four rooms side by side (cuartos.png next to the main picture).
+                juce::Image rooms (juce::Image::ARGB, 4 * 2 * 250, 2 * 140, true);
+                {
+                    juce::Graphics rg (rooms);
+                    for (int t = 0; t < tone::numRooms; ++t)
+                    {
+                        auto* rt = proc.apvts.getParameter ("roomType");
+                        rt->setValueNotifyingHost (rt->convertTo0to1 ((float) t));
+                        ed->getPanel().refreshNow();
+                        auto shot = ed->createComponentSnapshot ({ 931, 116, 250, 140 }, true, 2.0f);
+                        rg.drawImageAt (shot, t * 500, 0);
+                    }
+                }
+                juce::File out (juce::File::getCurrentWorkingDirectory().getChildFile (pngPath).getSiblingFile ("cuartos.png"));
+                out.deleteFile();
+                juce::FileOutputStream os (out);
+                juce::PNGImageFormat png;
+                png.writeImageToStream (rooms, os);
+                auto* rt = proc.apvts.getParameter ("roomType");
+                rt->setValueNotifyingHost (0.0f);
+            }
             ed->setSize (polish::Panel::W * 3 / 4, polish::Panel::H * 3 / 4);
             check (ed->getWidth() == polish::Panel::W * 3 / 4, "resizable (75 %)");
         }

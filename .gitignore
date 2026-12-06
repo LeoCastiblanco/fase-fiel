@@ -2,3 +2,4 @@ build/
 *.png.tmp
 .DS_Store
 guitar/interfaz.png
+guitar/cuartos.png

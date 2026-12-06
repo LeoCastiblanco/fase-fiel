@@ -65,6 +65,10 @@ public:
     float getCompReductionDb() const noexcept { return engine.getCompReductionDb(); }
     double getTapeTravel() const noexcept { return engine.getTapeTravel(); }
     bool isActive() const noexcept { return active.load(); }
+    /** The song is playing in the DAW (the tape reels turn), and where it is (seconds). */
+    bool isSongPlaying() const noexcept { return songPlaying.load(); }
+    bool hasTransport() const noexcept { return transportKnown.load(); }
+    double getSongSeconds() const noexcept { return songSeconds.load(); }
     double eqResponseDb (double f) const { return engine.eqResponseDb (f); }
     float getExtraCutDb (int band) const noexcept { return engine.getExtraCutDb (band); }
 
@@ -73,7 +77,8 @@ public:
 private:
     tone::Engine engine;
     std::atomic<float> outPeak[2] {}, outVu[2] {};
-    std::atomic<bool> clipped { false }, active { false };
+    std::atomic<bool> clipped { false }, active { false }, songPlaying { false }, transportKnown { false };
+    std::atomic<double> songSeconds { 0.0 };
     float vuState[2] {};
     int silentBlocks = 0;
     juce::AudioBuffer<float> work;

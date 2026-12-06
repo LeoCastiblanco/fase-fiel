@@ -147,6 +147,14 @@ void PolishProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     work.copyFrom (0, 0, buffer, 0, 0, n);
     work.copyFrom (1, 0, buffer, (inCh > 1 ? 1 : 0), 0, n);
 
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            transportKnown = true;
+            songPlaying = pos->getIsPlaying();
+            if (auto t = pos->getTimeInSeconds()) songSeconds = *t;
+        }
+
     engine.setParams (readParams());
     engine.process (work.getWritePointer (0), work.getWritePointer (1), n);
 

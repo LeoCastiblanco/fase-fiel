@@ -112,8 +112,8 @@ namespace polish
         void paint (juce::Graphics&) override;
     private:
         PolishProcessor& proc;
-        double angle = 0.0, lastTravel = 0.0;
-        float shownAmount = -1.0f;
+        double angle = 0.0, angle2 = 0.7, lastTravel = 0.0;
+        float shownAmount = -1.0f, pack1 = 0.88f, pack2 = 0.30f;
         bool on = true;
     };
 
@@ -128,7 +128,7 @@ namespace polish
     private:
         PolishProcessor& proc;
         int shownRoom = -1;
-        float shownDist = -1.0f;
+        float shownDist = -1.0f, shownMix = -1.0f;
     };
 
     /** Bottom row: the order of the modules. Drag one onto another to swap them. */
