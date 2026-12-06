@@ -834,6 +834,8 @@ MainPanel::MainPanel (ChordsProcessor& p)
         addAndMakeVisible (c);
     addAndMakeVisible (chordsPage);
     addChildComponent (soundPage);
+    help.setContent (chordsHelp(), amber);
+    addAndMakeVisible (help);
     refreshPresetMenu();
     showPage (false);
     startTimerHz (30);
@@ -930,6 +932,14 @@ void MainPanel::resized()
     masterVolume.setBounds (794, 4, 58, 60);
     meter.setBounds (856, 16, 120, 42);
     chordsPage.setBounds (0, 66, getWidth(), getHeight() - 66);
+    if (logo.isValid())
+    {
+        // Help hotspot over "CHORDS" (drawn in paint), stopping before the ACORDES tab (x 300).
+        const float x = 24.0f + 34.0f * logo.getWidth() / (float) logo.getHeight() + 24.0f;
+        const float w = lach::textWidth (wide (24.0f, 0.3f, true), "CHORDS");
+        help.setBounds (juce::Rectangle<float> (x - 4.0f, 17.0f, juce::jmin (w + 16.0f, 298.0f - x), 36.0f).toNearestInt());
+        help.setBadgeSize (13.0f);
+    }
     soundPage.setBounds (0, 66, getWidth(), getHeight() - 66);
 }
 

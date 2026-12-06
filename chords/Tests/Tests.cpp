@@ -484,6 +484,7 @@ static void clickTests()
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (lach::helpShotRequested<ChordsProcessor>()) return 0; // LACH_HELP_SHOT=picture.png: just the help panel
     theoryTests();
     clickTests();
     processorTests (argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getParentDirectory() : juce::File());

@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "HelpText.h"
 #include "ChordsLook.h"
 
 using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -208,6 +209,7 @@ private:
     Knob masterVolume;                       // the sound's Volumen, always visible next to the meter
     juce::ComboBox presetBox;
     OutputMeter meter;
+    lach::HelpHotspot help; // click the plugin's name: what every control does
     ChordsPage chordsPage;
     SoundPage soundPage;
     juce::String shownPreset;
