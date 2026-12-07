@@ -733,8 +733,12 @@ namespace polish
     bool RoomScreen::update()
     {
         const int t = (int) proc.apvts.getRawParameterValue ("roomType")->load();
-        if (t == shownRoom) return false;
-        shownRoom = t;
+        // DISTANCIA: the amp glides closer / farther (eased, so it looks like it moves).
+        const float target = proc.apvts.getRawParameterValue ("distancia")->load() / 100.0f;
+        if (shownDist < 0.0f) shownDist = target;
+        const float next = std::abs (target - shownDist) < 0.002f ? target : shownDist + 0.25f * (target - shownDist);
+        if (t == shownRoom && next == shownDist) return false;
+        shownRoom = t; shownDist = next;
         repaint();
         return true;
     }
@@ -800,14 +804,18 @@ namespace polish
         g.drawLine ({ br, back.getBottomRight() }, 1.0f);
 
         // Soft light from above onto the floor.
-        const auto floorC = juce::Point<float> (view.getCentreX(), back.getBottom() + (view.getBottom() - back.getBottom()) * 0.45f);
+        const float dl = juce::jlimit (0.0f, 1.0f, shownDist);
+        const auto floorC = juce::Point<float> (view.getCentreX(), juce::jmap (dl, view.getBottom() - 6.0f, back.getBottom() + 6.0f));
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xfffff0d0).withAlpha (0.16f), floorC.x, floorC.y,
                                                  juce::Colours::transparentWhite, floorC.x + view.getWidth() * 0.35f, floorC.y, true));
         g.fillEllipse (floorC.x - view.getWidth() * 0.35f, floorC.y - 20.0f, view.getWidth() * 0.7f, 40.0f);
 
-        // The amp: a combo standing on the floor.
-        const float ah = view.getHeight() * 0.42f, aw = ah * 1.35f;
-        const auto amp = juce::Rectangle<float> (view.getCentreX() - aw * 0.5f, floorC.y - ah, aw, ah);
+        // The amp: a combo standing on the floor. Close mic (DISTANCIA 0) = the amp right in
+        // front of you, big; far = small, back against the wall.
+        const float d = juce::jlimit (0.0f, 1.0f, shownDist);
+        const float ah = view.getHeight() * (0.62f - 0.40f * d), aw = ah * 1.35f;
+        const float ampBottom = juce::jmap (d, view.getBottom() - 3.0f, back.getBottom() + 3.0f);
+        const auto amp = juce::Rectangle<float> (view.getCentreX() - aw * 0.5f, ampBottom - ah, aw, ah);
         g.setColour (juce::Colours::black.withAlpha (0.45f));
         g.fillEllipse (amp.getX() - 4.0f, amp.getBottom() - 4.0f, aw + 8.0f, 9.0f);                                // shadow
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2a2c), amp.getX(), amp.getY(), juce::Colour (0xff111113), amp.getX(), amp.getBottom(), false));
@@ -1122,8 +1130,8 @@ namespace polish
           release (p, "release", "RELEASE", juce::Colours::transparentBlack, juce::String::fromUTF8 ("Qué tan rápido suelta. Lento: más sustain y bombeo.")),
           compLevel (p, "compLevel", "NIVEL", juce::Colours::transparentBlack, juce::String::fromUTF8 ("Volumen después del compresor (ya sube solo lo que baja; aquí lo ajustas).")),
           tape (p),
-          cinta (p, "cinta", "CINTA", col::amber, juce::String::fromUTF8 ("Cuánta cinta: saturación suave, un poquito más de graves y un agudo más dulce. 0: apagado."), true),
-          wow (p, "wow", "WOW", juce::Colours::transparentBlack, juce::String::fromUTF8 ("Cuánto se mueve la afinación como en una cinta real (wow y flutter). 0: nada.")),
+          cinta (p, "cinta", "CINTA", col::amber, juce::String::fromUTF8 ("Cuánta cinta: de un toque suave hasta muy saturada, con más graves y un agudo más dulce. El volumen se mantiene igual. 0: apagado."), true),
+          wow (p, "wow", "WOW", juce::Colours::transparentBlack, juce::String::fromUTF8 ("Cuánto se desafina como una cinta vieja (wow y flutter). Funciona aunque CINTA esté en 0. 0: nada, 100 %: muy desafinado.")),
           room (p),
           cuarto (p, "cuarto", "CUARTO", col::cyan, juce::String::fromUTF8 ("Cuánto cuarto se oye (seco / mojado). 0: apagado.")),
           distancia (p, "distancia", "DISTANCIA", col::cyan, juce::String::fromUTF8 ("El micrófono cerca (izquierda) o lejos (derecha) del amplificador.")),

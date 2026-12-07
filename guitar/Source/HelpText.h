@@ -39,9 +39,9 @@ inline lach::HelpContent guitarPolishHelp()
             } },
             { u8 ("CINTA"), {
                 { u8 ("Botón de encendido"), u8 ("Prende o apaga la cinta.") },
-                { u8 ("Pantalla de la cinta"), u8 ("Solo para ver: los carretes giran mientras suena.") },
-                { u8 ("CINTA"), u8 ("Cuánta cinta: saturación suave, un poquito más de graves y un agudo más dulce. 0: apagado.") },
-                { u8 ("WOW"), u8 ("Cuánto se mueve la afinación como en una cinta real (wow y flutter). 0: nada.") },
+                { u8 ("Pantalla de la cinta"), u8 ("Solo para ver: los carretes giran mientras la canción está en Play.") },
+                { u8 ("CINTA"), u8 ("Cuánta cinta: de un toque suave hasta muy saturada, con más graves y un agudo más dulce. El volumen se mantiene igual. 0: apagado.") },
+                { u8 ("WOW"), u8 ("Cuánto se desafina como una cinta vieja (wow y flutter). Funciona aunque CINTA esté en 0. 0: nada, 100 %: muy desafinado.") },
             } },
             { u8 ("CUARTO"), {
                 { u8 ("Botón de encendido"), u8 ("Prende o apaga el cuarto.") },

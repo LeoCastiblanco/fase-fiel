@@ -41,7 +41,7 @@ namespace tone
         float compLevelDb = 0.0f;
         // CINTA
         float cinta = 0.25f;     // 0 = does nothing
-        float wow = 0.5f;        // how much of the pitch wobble (0.5 = normal)
+        float wow = 0.2f;        // pitch wobble, works on its own (0 = none)
         // CUARTO
         int roomType = 0;
         float cuarto = 0.15f;    // dry/wet, 0 = does nothing
@@ -158,6 +158,7 @@ namespace tone
         int driftCount = 0;
         unsigned int rng = 0x1234567u;
         float tapePrevX[2] {}, tapeDcX[2] {}, tapeDcY[2] {};
+        float tapePowIn = 0.0f, tapePowOut = 0.0f, tapeMakeup = 1.0f;
         std::array<Svf, 2> tapeBump, tapeTop;
         bool tapeTopOn = false;
         void controlTape();

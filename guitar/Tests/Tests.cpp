@@ -189,12 +189,12 @@ namespace
 
             tone::Params p;
             p.on[tone::modEq] = false;
-            p.comp = 0; p.cinta = 0; p.cuarto = 0;
+            p.comp = 0; p.cinta = 0; p.wow = 0; p.cuarto = 0;
             p.lowCutHz = 20.0f; p.highCutHz = 20000.0f;
             out = run (p, g);
             diff = 0;
             for (size_t i = 0; i < g.size(); ++i) diff = std::max (diff, std::abs (out.l[i] - g[i]));
-            check (diff < 1.0e-6f, "COMP, CINTA, CUARTO at 0: identical audio");
+            check (diff < 1.0e-6f, "COMP, CINTA, WOW, CUARTO at 0: identical audio");
         }
 
         // 4. Zero latency (you can record through it).
@@ -247,9 +247,10 @@ namespace
             const double thdDb = 10.0 * std::log10 (resid / tot);
             std::cout << "    tape: fundamental " << h3 << " dB, harmonics+change " << thdDb << " dB" << std::endl;
             check (std::abs (h3) < 3.0, "CINTA 100 %: level stays about the same");
-            check (thdDb > -45.0 && thdDb < -6.0, "CINTA 100 %: warm harmonics, not destroyed");
+            check (thdDb > -20.0 && thdDb < -2.0, "CINTA 100 %: clearly saturated");
 
             p.wow = 1.0f;
+            p.cinta = 0.0f;   // WOW works on its own
             const auto w = run (p, sine ((int) sr * 4, 1000.0, 0.1f));
             // Wow: the zero crossings drift compared with a steady sine.
             int crossings[2] = { 0, 0 };
@@ -267,7 +268,7 @@ namespace
             }
             const double cents = 1200.0 * std::log2 (1.0 + maxDev / (sr / 1000.0));
             std::cout << "    wow: max pitch wobble " << cents << " cents" << std::endl;
-            check (cents > 2.0 && cents < 40.0, "WOW: gentle pitch wobble like real tape");
+            check (cents > 15.0 && cents < 90.0, "WOW 100 %: clearly out of tune, like an old tape (even with CINTA at 0)");
         }
 
         // 7. Room: early reflections + a short tail that dies away, wide stereo.
@@ -478,6 +479,25 @@ namespace
                 png.writeImageToStream (rooms, os);
                 auto* rt = proc.apvts.getParameter ("roomType");
                 rt->setValueNotifyingHost (0.0f);
+
+                // DISTANCIA 0 / 50 / 100 %: the amp comes close or goes back (distancia.png).
+                juce::Image dists (juce::Image::ARGB, 3 * 2 * 250, 2 * 140, true);
+                {
+                    juce::Graphics dg (dists);
+                    auto* dp = proc.apvts.getParameter ("distancia");
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        dp->setValueNotifyingHost (k * 0.5f);
+                        for (int i = 0; i < 40; ++i) ed->getPanel().refreshNow();
+                        dg.drawImageAt (ed->createComponentSnapshot ({ 931, 116, 250, 140 }, true, 2.0f), k * 500, 0);
+                    }
+                    dp->setValueNotifyingHost (0.3f);
+                }
+                juce::File dout (juce::File::getCurrentWorkingDirectory().getChildFile (pngPath).getSiblingFile ("distancia.png"));
+                dout.deleteFile();
+                juce::FileOutputStream dos (dout);
+                juce::PNGImageFormat dpng;
+                dpng.writeImageToStream (dists, dos);
             }
             ed->setSize (polish::Panel::W * 3 / 4, polish::Panel::H * 3 / 4);
             check (ed->getWidth() == polish::Panel::W * 3 / 4, "resizable (75 %)");

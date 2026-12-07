@@ -118,7 +118,7 @@ namespace tone
         ctlCoef = 1.0f - std::exp (-(float) sub / (float) (0.03 * sr)); // ~30 ms smoothing
 
         int size = 1;
-        while (size < (int) (0.01 * sr) + 8) size <<= 1;
+        while (size < (int) (0.02 * sr) + 8) size <<= 1;
         for (auto& b : tapeBuf) b.assign ((size_t) size, 0.0f);
         tapeMask = size - 1;
 
@@ -324,8 +324,8 @@ namespace tone
         const float c = clamp01 (cur.cinta);
         for (int ch = 0; ch < 2; ++ch)
         {
-            tapeBump[(size_t) ch].setBell (sr, 95.0, 0.8, 2.0 * c);
-            const double top = 20000.0 * std::pow (2.0, -0.9 * c);
+            tapeBump[(size_t) ch].setBell (sr, 95.0, 0.8, 3.0 * c);
+            const double top = 20000.0 * std::pow (2.0, -1.2 * c);
             tapeTopOn = top < 0.45 * sr;
             if (tapeTopOn) tapeTop[(size_t) ch].setLowpass (sr, top, 0.6);
             else           tapeTop[(size_t) ch].setThrough();
@@ -336,11 +336,14 @@ namespace tone
     {
         controlTape();
         const float c = clamp01 (cur.cinta);
-        const float wobble = c * 2.0f * clamp01 (cur.wow);      // 0..2
-        const float drive = 1.0f + 3.0f * c;
-        const float bias = 0.12f * c;
+        // WOW works on its own (even with CINTA at 0): up to about +-30 cents of slow wow + flutter.
+        const float wobble = clamp01 (cur.wow);
+        // CINTA: up to +30 dB into the tape, so it really saturates; an automatic gain keeps the volume.
+        const float drive = std::pow (10.0f, 1.5f * c);
+        const float bias = 0.25f * c;
         const float biasOut = std::tanh (bias);
-        const double wowInc = 2.0 * pi * 0.55 / sr, flutInc = 2.0 * pi * 6.3 / sr;
+        const double wowInc = 2.0 * pi * 0.9 / sr, flutInc = 2.0 * pi * 6.3 / sr;
+        const float powA = 1.0f - std::exp (-1.0f / (float) (0.3 * sr));
         const float dcA = 1.0f - std::exp (-2.0f * (float) pi * 5.0f / (float) sr);
 
         for (int i = 0; i < n; ++i)
@@ -352,9 +355,9 @@ namespace tone
             if (wowPhase > 2.0 * pi) wowPhase -= 2.0 * pi;
             if (flutterPhase > 2.0 * pi) flutterPhase -= 2.0 * pi;
             const float delay = (float) sr * wobble
-                              * (0.0009f * (1.0f + (float) std::sin (wowPhase))
-                               + 0.00003f * (1.0f + (float) std::sin (flutterPhase))
-                               + 0.00015f * (1.0f + driftNow));
+                              * (0.0031f * (1.0f + (float) std::sin (wowPhase))
+                               + 0.00008f * (1.0f + (float) std::sin (flutterPhase))
+                               + 0.0005f * (1.0f + driftNow));
 
             float in[2] = { subL[i], subR[i] };
             float out[2];
@@ -381,12 +384,18 @@ namespace tone
                     // Remove the DC the asymmetry leaves.
                     const float hp = y - tapeDcX[ch] + (1.0f - dcA) * tapeDcY[ch];
                     tapeDcX[ch] = y; tapeDcY[ch] = hp;
-                    x = tapeTop[(size_t) ch].process (tapeBump[(size_t) ch].process (hp));
+                    // Same loudness in and out (slow, so the saturation itself is heard, not undone).
+                    tapePowIn += powA * (x * x - tapePowIn);
+                    tapePowOut += powA * (hp * hp - tapePowOut);
+                    const float makeup = std::clamp (std::sqrt ((tapePowIn + 1.0e-12f) / (tapePowOut + 1.0e-12f)), 0.5f, 16.0f);
+                    tapeMakeup += 0.001f * (makeup - tapeMakeup);
+                    x = tapeTop[(size_t) ch].process (tapeBump[(size_t) ch].process (hp * tapeMakeup));
                 }
                 else
                 {
                     tapePrevX[ch] = x * drive + bias;
                     tapeDcX[ch] = tapeDcY[ch] = 0.0f;
+                    tapePowIn = tapePowOut = 0.0f; tapeMakeup = 1.0f;
                 }
                 out[ch] = x;
             }

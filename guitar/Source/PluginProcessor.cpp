@@ -71,7 +71,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PolishProcessor::createLayou
     l.add (decibels ("compLevel", "Nivel Comp", -12.0f, 12.0f, 0.0f));
 
     l.add (percent ("cinta", "Cinta", 25.0f));
-    l.add (percent ("wow", "Wow", 50.0f));
+    l.add (percent ("wow", "Wow", 20.0f));
 
     juce::StringArray rooms;
     for (int i = 0; i < tone::numRooms; ++i) rooms.add (tone::roomInfo (i).name);
