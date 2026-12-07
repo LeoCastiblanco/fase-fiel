@@ -1,0 +1,25 @@
+De la tonalidad|C|I
+De la tonalidad|Dm|ii
+De la tonalidad|Em|iii
+De la tonalidad|F|IV
+De la tonalidad|G|V
+De la tonalidad|Am|vi
+De la tonalidad|B°|vii°
+Dominantes secundarias|A7|V7/ii
+Dominantes secundarias|B7|V7/iii
+Dominantes secundarias|C7|V7/IV
+Dominantes secundarias|D7|V7/V
+Dominantes secundarias|E7|V7/vi
+Prestados|Fm|iv
+Prestados|Ab|bVI
+Prestados|Bb|bVII
+Prestados|Eb|bIII
+Prestados|Gm|v
+Prestados|Dm7b5|iiø7
+Disminuidos de paso|C#°7|#i°7
+Disminuidos de paso|D#°7|#ii°7
+Disminuidos de paso|F#°7|#iv°7
+Disminuidos de paso|B°7|vii°7
+Color|G7sus4|V7sus4
+Color|Db7|subV7
+Color|Fmaj7|IVmaj7

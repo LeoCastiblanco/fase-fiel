@@ -24,6 +24,7 @@ Instrumento (VST3 y AU) que **toca acordes completos con una sola tecla**, siemp
 | **TOCAR CON EL DAW** | Toca la progresión sola cuando le das play, 1 acorde por compás (o 2 tiempos / 2 compases). |
 | **VOLUMEN** | La perilla arriba a la derecha, al lado del medidor: el volumen general (es el mismo Volumen del sonido, se guarda con cada preset). |
 | **DESHACER / REHACER** | Las flechas arriba, al lado de SONIDO: deshacen o rehacen el último cambio (perillas, acordes, presets). |
+| **PROGRESIONES** | 144 progresiones: 16 por género (POP, REGGAETÓN, TRAP, AFROBEAT, R&B, LO-FI, HITS, LATINO, GOSPEL). Las de canciones famosas dicen ★ HIT (con nombre propio). Lista completa en docs/progresiones.md. **Clic derecho en una tarjeta** cambia ese acorde (tonalidad, dominantes secundarias, prestados, disminuidos de paso, color). |
 | **COLOR** | Añade 7, 9, 11, 6, add9, **10** (la 3ª del acorde, mayor o menor, repetida arriba como nota más aguda), o cambia la 3ª por sus2/sus4. Un click deja solo ese color; **Shift + click** combina varios (por ejemplo sus4 + 9). **TIPO** fuerza Mayor, Menor, Disminuido o Aumentado. Las tensiones salen de la escala (por ejemplo F con 11 en C mayor da Fmaj7(#11)); si una tensión sería "nota de evitar" se omite y el pad dice "sin 11". En los dominantes se permiten b9 y b13 (E7(b9) en La menor armónica). |
 | **REGISTRO** | Qué tan agudos o graves suenan los acordes. |
 | **RASGUEO** | Separa las notas como una guitarra. |

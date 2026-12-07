@@ -17,7 +17,7 @@ juce::StringArray scaleNames()
 
 juce::StringArray genreNames()
 {
-    return { "POP", juce::String::fromUTF8 ("REGGAETÓN"), "TRAP", "AFROBEAT", "R&B", "LO-FI", "HITS" };
+    return { "POP", juce::String::fromUTF8 ("REGGAETÓN"), "TRAP", "AFROBEAT", "R&B", "LO-FI", "HITS", "LATINO", "GOSPEL" };
 }
 
 const std::array<int, 7>& scaleSteps (int scale)
@@ -172,6 +172,11 @@ juce::String chordName (const Chord& c, int keyPc, int scale)
     if (c.has (20)) alt << (alt.isEmpty() ? "" : ",") << "b13";
 
     juce::String n = noteName (c.root, keyPc, scale);
+    if (c.romanText != nullptr && (c.romanText[0] == 'b' || juce::String (c.romanText).startsWith ("subV")))
+    {
+        static const char* flats[] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+        n = flats[c.root % 12];                         // borrowed "flat" chords are spelled with flats
+    }
     juce::String q;
 
     if (aug)       q = s7 == 10 ? "+7" : "+";
@@ -203,6 +208,7 @@ juce::String chordName (const Chord& c, int keyPc, int scale)
 
 juce::String roman (const Chord& c)
 {
+    if (c.romanText != nullptr) return juce::String::fromUTF8 (c.romanText);
     static const char* up[] = { "I", "II", "III", "IV", "V", "VI", "VII" };
     juce::String r = up[juce::jlimit (0, 6, c.degree)];
     const bool min3 = c.has (3) && ! c.has (4);
@@ -407,7 +413,7 @@ const std::vector<Progression>& library()
         { "Costa (verso)",      6, M, { {3,0},{0,0},{5,0},{1,0},{4,0} } },
         { "Vaivén",             6, m, { {3,0},{5,0},{0,0},{6,0} } },
         { "Amor de Barrio",     6, m, { {0,0},{2,0},{6,0},{5,0} } },
-        { "Estadio",            6, m, { {0,0},{5,0},{2,0},{6,0} } },
+        { "Estadio",            6, m, { {0,add9},{5,0},{2,0},{6,add9} } },
         { "Brillo Etéreo",      6, X, { {0,0},{4,s7},{6,add9},{3,0} } },
         { "Autopista Nocturna", 6, D, { {0,0},{4,0},{6,0},{3,0} } },
         { "Disco Espacial",     6, m, { {0,s7},{4,s7},{3,s7},{3,s7} } },
@@ -416,8 +422,168 @@ const std::vector<Progression>& library()
         { "Recuerdo de Playa",  6, m, { {5,0},{3,0},{4,0},{0,0} } },
         { "Perreo Nocturno",    6, m, { {5,0},{3,0},{0,0},{6,0} } },
         { "Andaluza",           6, m, { {0,0},{6,0},{5,0},{4,0,typeMajor} } },
+        // ---- 2026-12 expansion (appended so older progressions keep their numbers) ----
+        // POP
+        { "Puente",             0, M, { {0,0},{2,0},{3,0},{4,0} } },
+        { "Coro Grande",        0, M, { {0,0},{2,0},{5,0},{3,0} }, true },
+        { "Balada 80",          0, M, { {0,0},{5,0},{1,0},{4,0} } },
+        { "Adolescente",        0, M, { {0,add9},{4,0},{5,0},{3,add9} }, true },
+        { "Retorno",            0, M, { {5,0},{4,0},{3,0},{4,0} } },
+        { "Escalera",           0, M, { {0,0},{1,0},{2,0},{3,0} } },
+        { "Prestado",           0, M, { {0,0},{3,0},{3,0,typeMinor},{0,0} }, true },
+        { "Rock de Radio",      0, X, { {0,0},{6,0},{3,0},{0,0} }, true },
+        { "Final Feliz",        0, M, { {1,s7},{3,0},{0,0},{4,0} } },
+        // REGGAETÓN
+        { "Calle",              1, m, { {0,0},{6,0},{3,0},{5,0} }, true },
+        { "Mar Abierto",        1, m, { {5,0},{6,0},{0,0},{4,0} }, true },
+        { "Nostalgia Urbana",   1, m, { {0,0},{5,0},{6,0},{4,0} } },
+        { "Discoteca",          1, m, { {0,0},{4,0},{3,0},{6,0} } },
+        { "Sensual",            1, m, { {0,s7},{3,s7},{5,0},{6,0} } },
+        { "Lunes",              1, m, { {0,0},{2,0},{6,0},{3,0} } },
+        { "Verano",             1, M, { {0,0},{4,0},{5,0},{3,0} }, true },
+        { "Dos Acordes",        1, m, { {0,0},{3,0},{0,0},{3,0} }, true },
+        { "Armónica",           1, H, { {0,0},{3,0},{4,0},{0,0} } },
+        // TRAP
+        { "Drill",              2, H, { {0,0},{3,0},{5,0},{4,0} } },
+        { "Tensa",              2, m, { {0,0},{4,0},{5,0},{3,0} } },
+        { "Fantasma",           2, m, { {0,0},{2,0},{3,0},{5,0} } },
+        { "Hielo",              2, m, { {0,0},{3,0},{0,0},{5,0} } },
+        { "Melancolía",         2, m, { {5,0},{0,0},{4,0},{3,0} } },
+        { "Cadena",             2, H, { {0,0},{6,0},{5,0},{4,0} } },
+        { "Dorado",             2, m, { {0,s9},{3,s9},{5,s7},{4,s7} } },
+        { "Noche Sola",         2, m, { {0,0},{0,0},{5,0},{6,0} } },
+        { "Lamento",            2, m, { {0,0},{6,0},{5,0},{5,0} } },
+        { "Sirena",             2, H, { {0,0},{5,0},{1,0},{4,0} } },
+        // AFROBEAT
+        { "Atardecer Afro",     3, M, { {3,0},{4,0},{5,0},{5,0} }, true },
+        { "Vibra",              3, M, { {3,0},{4,0},{5,0},{0,0} }, true },
+        { "Noche en Lagos",     3, M, { {5,s7},{3,s7},{0,0},{4,0} }, true },
+        { "Afro Jazz",          3, M, { {1,s7},{4,s7},{2,s7},{5,s7} } },
+        { "Afro Love",          3, M, { {0,add9},{5,s7},{3,s7},{4,0} }, true },
+        { "Afroswing",          3, M, { {5,s7},{1,s7},{4,s7},{0,s7} } },
+        { "Highlife",           3, M, { {0,0},{3,0},{4,0},{3,0} } },
+        { "Log Drum",           3, m, { {0,s9},{3,s9},{6,s7},{2,s7} } },
+        { "Isla",               3, M, { {3,s7},{2,s7},{1,s7},{0,s7} } },
+        { "Danza",              3, M, { {0,0},{4,0},{3,0},{3,0} } },
+        // R&B
+        { "Slow Jam",           4, M, { {1,s7},{4,s7},{0,s7},{5,s7} }, true },
+        { "Terciopelo",         4, M, { {0,s7},{3,s7},{0,s7},{3,s7} } },
+        { "Medianoche",         4, M, { {5,s9},{1,s9},{4,s9},{0,s9} } },
+        { "Sedosa",             4, M, { {0,s9},{5,s9},{1,s9},{4,s7} }, true },
+        { "Lluvia de Verano",   4, M, { {2,s7},{5,s7},{1,s7},{4,s7} } },
+        { "Groove Dórico",      4, D, { {0,s9},{1,s7},{3,s7},{3,s7} } },
+        { "Retro Soul",         4, X, { {0,s7},{3,s7},{0,s7},{4,s7} } },
+        { "Confesión",          4, M, { {5,s7},{3,s7},{0,s7},{4,add9} }, true },
+        { "Gospel R&B",         4, M, { {3,s9},{4,s9},{2,s7},{5,s9} } },
+        { "Seda Menor",         4, m, { {0,s9},{3,s9},{6,s9},{2,s7} } },
+        // LO-FI
+        { "Estudio",            5, M, { {1,s7},{4,s7},{0,s7},{0,s7} } },
+        { "Tarde Gris",         5, M, { {5,s7},{3,s7},{1,s7},{4,s7} } },
+        { "Té",                 5, M, { {3,s7},{2,s7},{5,s7},{5,s7} } },
+        { "Ventana",            5, m, { {0,s9},{3,s9},{0,s9},{5,s7} } },
+        { "Cassette",           5, M, { {0,s9},{5,s9},{0,s9},{5,s9} } },
+        { "Bus Nocturno",       5, D, { {0,s7},{3,s7},{4,s7},{0,s7} } },
+        { "Polvo",              5, M, { {2,s7},{5,s7},{3,s7},{4,s7} } },
+        { "Siesta",             5, L, { {0,s7},{4,s7},{1,s7},{0,s7} } },
+        { "Diario",             5, M, { {0,s7},{2,s7},{3,s7},{3,s7,typeMinor} }, true },
+        { "Niebla",             5, m, { {5,s7},{3,s7},{0,s7},{0,s7} } },
+        // LATINO (bachata, salsa, bolero, cumbia...)
+        { "Bachata Clásica",    7, H, { {0,0},{3,0},{4,0},{0,0} }, true },
+        { "Amargue",            7, H, { {0,0},{6,0},{5,0},{4,0} } },
+        { "Bachata Romántica",  7, M, { {0,0},{5,0},{3,0},{4,0} }, true },
+        { "Merengue",           7, M, { {0,0},{4,0},{0,0},{4,0} } },
+        { "Montuno",            7, M, { {0,0},{3,0},{4,0},{3,0} }, true },
+        { "Cumbia",             7, m, { {0,0},{6,0},{0,0},{4,0,typeMajor} } },
+        { "Vallenato",          7, M, { {0,0},{3,0},{4,0},{0,0} } },
+        { "Bolero",             7, M, { {0,s7},{5,s7},{1,s7},{4,s7} }, true },
+        { "Son",                7, H, { {0,0},{3,0},{4,0},{4,s7} } },
+        { "Tango",              7, H, { {0,0},{5,0},{4,0},{0,0} } },
+        { "Balada Latina",      7, M, { {3,0},{4,0},{2,0},{5,0} }, true },
+        { "Ranchera",           7, M, { {0,0},{4,0},{4,s7},{0,0} } },
+        { "Bossa",              7, M, { {1,s9},{4,s7},{0,s9},{5,s7} }, true },
+        { "Flamenco",           7, F, { {0,0},{1,0},{2,0},{1,0} } },
+        { "Champeta",           7, M, { {0,0},{4,0},{3,0},{4,0} } },
+        { "Corrido",            7, M, { {0,0},{4,s7},{0,0},{3,0} } },
+        // GOSPEL
+        { "Coro",               8, M, { {0,s7},{3,s7},{0,s7},{4,s7} } },
+        { "Iglesia",            8, M, { {3,s9},{4,s9},{2,s7},{5,s7} }, true },
+        { "Aleluya",            8, M, { {0,0},{2,0},{3,0},{3,0} } },
+        { "Vuelta 2-5-1",       8, M, { {1,s9},{4,s9},{0,s9},{0,s9} } },
+        { "Ciclo",              8, M, { {2,s7},{5,s7},{1,s7},{4,s7} } },
+        { "Amén",               8, M, { {3,0},{0,0},{3,0},{0,0} } },
+        { "Shout",              8, M, { {0,s7},{3,s7},{4,s7},{3,s7} } },
+        { "Alabanza",           8, M, { {0,add9},{4,0},{5,0},{3,add9} }, true },
+        { "Adoración",          8, M, { {3,s9},{0,s9},{5,s9},{4,sus4} } },
+        { "Fe",                 8, M, { {5,s9},{3,s9},{0,s9},{4,s9} } },
+        { "Spiritual",          8, H, { {0,0},{3,0},{0,0},{4,s7} } },
+        { "Predicador",         8, X, { {0,s7},{3,s7},{0,s7},{4,s7} } },
+        { "Sus Gospel",         8, M, { {0,sus4},{3,0},{4,sus4},{4,0} } },
+        { "Luz",                8, M, { {0,s9},{5,s9},{3,s9},{4,s9} } },
+        { "Altar",              8, M, { {3,s7},{3,s7,typeMinor},{0,s7},{0,s7} }, true },
+        { "Gracia",             8, M, { {1,s7},{2,s7},{3,s7},{4,s7} } },
     };
     return lib;
+}
+
+bool isHit (const Progression& p) { return p.hit || p.genre == 6; }
+
+const std::vector<Alternative>& alternatives (int table)
+{
+    static const std::vector<Alternative> major {
+        { "Dominantes secundarias", "V7/ii",  9, q7 },
+        { "Dominantes secundarias", "V7/iii", 11, q7 },
+        { "Dominantes secundarias", "V7/IV",  0, q7 },
+        { "Dominantes secundarias", "V7/V",   2, q7 },
+        { "Dominantes secundarias", "V7/vi",  4, q7 },
+        { "Prestados", "iv",   5, qMin },
+        { "Prestados", "bVI",  8, qMaj },
+        { "Prestados", "bVII", 10, qMaj },
+        { "Prestados", "bIII", 3, qMaj },
+        { "Prestados", "v",    7, qMin },
+        { "Prestados", "iiø7", 2, qHalfDim },
+        { "Disminuidos de paso", "#i°7",  1, qDim7 },
+        { "Disminuidos de paso", "#ii°7", 3, qDim7 },
+        { "Disminuidos de paso", "#iv°7", 6, qDim7 },
+        { "Disminuidos de paso", "vii°7", 11, qDim7 },
+        { "Color", "V7sus4", 7, q7sus4 },
+        { "Color", "subV7",  1, q7 },
+        { "Color", "IVmaj7", 5, qMaj7 },
+    };
+    static const std::vector<Alternative> minor {
+        { "Dominantes secundarias", "V7",     7, q7 },
+        { "Dominantes secundarias", "V7/iv",  0, q7 },
+        { "Dominantes secundarias", "V7/III", 10, q7 },
+        { "Dominantes secundarias", "V7/VI",  3, q7 },
+        { "Dominantes secundarias", "V7/VII", 5, q7 },
+        { "Prestados", "IV",  5, qMaj },
+        { "Prestados", "I",   0, qMaj },
+        { "Prestados", "ii",  2, qMin },
+        { "Prestados", "bII", 1, qMaj },
+        { "Disminuidos de paso", "vii°7", 11, qDim7 },
+        { "Disminuidos de paso", "#iv°7", 6, qDim7 },
+        { "Disminuidos de paso", "ii°7",  2, qDim7 },
+        { "Color", "Vsus4", 7, qSus4 },
+        { "Color", "subV7", 1, q7 },
+        { "Color", "i(maj7)", 0, qMaj7 },
+    };
+    return table == 0 ? major : minor;
+}
+
+Chord customChord (int keyPc, int scale, const Alternative& a)
+{
+    static const std::array<std::vector<int>, 12> shapes {{
+        { 0, 4, 7 }, { 0, 3, 7 }, { 0, 3, 6 }, { 0, 4, 8 }, { 0, 4, 7, 10 }, { 0, 4, 7, 11 },
+        { 0, 3, 7, 10 }, { 0, 3, 6, 10 }, { 0, 3, 6, 9 }, { 0, 5, 7 }, { 0, 2, 7 }, { 0, 5, 7, 10 } }};
+    Chord c;
+    // "i(maj7)" in minor: minor triad with a major 7th
+    std::vector<int> iv = shapes[(size_t) juce::jlimit (0, 11, a.quality)];
+    if (a.quality == qMaj7 && isMinorLike (scale) && a.semis == 0) iv = { 0, 3, 7, 11 };
+    c.root = (keyPc + a.semis) % 12;
+    c.count = (int) iv.size();
+    for (int i = 0; i < c.count; ++i) c.iv[(size_t) i] = iv[(size_t) i];
+    c.degree = degreeForPitchClass (keyPc, scale, c.root);
+    c.romanText = a.roman;
+    return c;
 }
 
 std::vector<int> progressionsForGenre (int genre)

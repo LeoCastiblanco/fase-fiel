@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "HelpText.h"
 #include "ChordsLook.h"
 
 using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -47,7 +48,7 @@ private:
 };
 
 /** The progression: one card per chord; the one playing lights up. Click a card to hear it. */
-class CardStrip : public juce::Component
+class CardStrip : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit CardStrip (ChordsProcessor&);
@@ -58,6 +59,9 @@ public:
 private:
     ChordsProcessor& proc;
     int pressed = -1, shownStep = -2, shownProg = -1, shownKey = -1, shownScale = -1, shownColours = -1, shownType = -1;
+    juce::String shownEdits;
+    void showReplaceMenu (int step);
+    int cardAt (float x) const;
 };
 
 /** Two octaves of piano: chord notes in amber, bass in blue. Click a key to play its chord. */
@@ -208,6 +212,7 @@ private:
     Knob masterVolume;                       // the sound's Volumen, always visible next to the meter
     juce::ComboBox presetBox;
     OutputMeter meter;
+    lach::HelpHotspot help; // click the plugin's name: what every control does
     ChordsPage chordsPage;
     SoundPage soundPage;
     juce::String shownPreset;

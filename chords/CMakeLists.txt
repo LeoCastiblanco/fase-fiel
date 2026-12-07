@@ -28,7 +28,7 @@ if(APPLE)
 endif()
 
 juce_add_plugin(LACHChords
-    COMPANY_NAME "LEO"
+    COMPANY_NAME "LACH Music"
     BUNDLE_ID com.lachmusic.lachchords
     PLUGIN_MANUFACTURER_CODE Leom
     PLUGIN_CODE Lcho

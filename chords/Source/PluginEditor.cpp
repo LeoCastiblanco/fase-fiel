@@ -182,14 +182,20 @@ void PadRow::mouseUp (const juce::MouseEvent&)
 }
 
 //==============================================================================
-CardStrip::CardStrip (ChordsProcessor& p) : proc (p) {}
+CardStrip::CardStrip (ChordsProcessor& p) : proc (p)
+{
+    setTooltip (juce::String::fromUTF8 ("Clic: escuchar el acorde. Clic derecho: cambiarlo por otro (de la tonalidad, dominantes secundarias, prestados, disminuidos...)."));
+}
 
 bool CardStrip::refresh()
 {
     const int step = anythingSounding (proc) ? proc.getPlayingStep() : -1;
     const int prog = proc.currentProgressionIndex();
+    juce::String edits;
+    for (int i = 0; i < 8; ++i) edits << proc.getCardEdit (i) << ",";
     if (step == shownStep && prog == shownProg && proc.getKey() == shownKey && proc.getScale() == shownScale
-        && proc.getColours() == shownColours && proc.getTypeOverride() == shownType) return false;
+        && proc.getColours() == shownColours && proc.getTypeOverride() == shownType && edits == shownEdits) return false;
+    shownEdits = edits;
     shownStep = step; shownProg = prog; shownKey = proc.getKey(); shownScale = proc.getScale();
     shownColours = proc.getColours(); shownType = proc.getTypeOverride();
     repaint();
@@ -222,13 +228,62 @@ void CardStrip::paint (juce::Graphics& g)
         g.setFont (wide (10.0f, 0.3f, false));
         g.setColour (textDim);
         g.drawText (Theory::roman (chord), r.withTrimmedTop (r.getHeight() * 0.6f).withTrimmedBottom (6.0f), juce::Justification::centred, false);
+        if (proc.getCardEdit (i) != 0)
+        {
+            // pink dot: this chord was changed by you (right click to change it again)
+            g.setColour (pink);
+            g.fillEllipse (r.getRight() - 14.0f, r.getY() + 7.0f, 7.0f, 7.0f);
+        }
     }
+}
+
+int CardStrip::cardAt (float x) const
+{
+    const int n = (int) proc.currentProgression().steps.size();
+    return juce::jlimit (0, n - 1, (int) (x / (float) getWidth() * n));
+}
+
+void CardStrip::showReplaceMenu (int step)
+{
+    const int key = proc.getKey(), scale = proc.getScale();
+    const int table = Theory::alternativeTable (scale);
+    const int current = proc.getCardEdit (step);
+    juce::PopupMenu menu;
+    menu.addSectionHeader (juce::String::fromUTF8 ("CAMBIAR ACORDE ") + juce::String (step + 1));
+    menu.addItem (1, juce::String::fromUTF8 ("Volver al original"), current != 0);
+    menu.addSectionHeader ("De la tonalidad");
+    for (int d = 0; d < 7; ++d)
+    {
+        const auto c = Theory::diatonic (key, scale, d, proc.getColours(), proc.getTypeOverride());
+        menu.addItem (100 + d, Theory::chordName (c, key, scale) + "   " + Theory::roman (c), true, current == 1000 + d);
+    }
+    const auto& alts = Theory::alternatives (table);
+    juce::String group;
+    for (int i = 0; i < (int) alts.size(); ++i)
+    {
+        if (group != alts[(size_t) i].group) { group = alts[(size_t) i].group; menu.addSectionHeader (juce::String::fromUTF8 (alts[(size_t) i].group)); }
+        const auto c = Theory::customChord (key, scale, alts[(size_t) i]);
+        const int code = 2000 + table * 100 + i;
+        menu.addItem (200 + i, Theory::chordName (c, key, scale) + "   " + juce::String::fromUTF8 (alts[(size_t) i].roman), true, current == code);
+    }
+    juce::Component::SafePointer<CardStrip> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
+        [safe, step, table] (int r)
+        {
+            if (safe == nullptr || r == 0) return;
+            int code = 0;
+            if (r >= 200) code = 2000 + table * 100 + (r - 200);
+            else if (r >= 100) code = 1000 + (r - 100);
+            safe->proc.setCardEdit (step, code);
+            safe->refresh();
+            safe->repaint();
+        });
 }
 
 void CardStrip::mouseDown (const juce::MouseEvent& e)
 {
-    const int n = (int) proc.currentProgression().steps.size();
-    pressed = juce::jlimit (0, n - 1, (int) (e.position.x / getWidth() * n));
+    if (e.mods.isPopupMenu()) { showReplaceMenu (cardAt (e.position.x)); return; }
+    pressed = cardAt (e.position.x);
     proc.uiPress (ChordsProcessor::Source::card, pressed, 0.85f);
     repaint();
 }
@@ -572,7 +627,8 @@ void ChordsPage::updateProgressionUi()
     for (int i = 0; i < genres.size(); ++i) genres[i]->setToggleState (i == g, juce::dontSendNotification);
     const auto list = Theory::progressionsForGenre (g);
     const int pos = list.empty() ? 0 : pi % (int) list.size();
-    progName.setText (u8 ("Nº ") + juce::String (pos + 1) + u8 (" · ") + upper (juce::String::fromUTF8 (proc.currentProgression().name)),
+    progName.setText (u8 ("Nº ") + juce::String (pos + 1) + u8 (" · ") + upper (juce::String::fromUTF8 (proc.currentProgression().name))
+                      + (Theory::isHit (proc.currentProgression()) ? u8 ("  ★ HIT") : juce::String()),
                       juce::dontSendNotification);
     shownGenre = g; shownProg = pi;
 }
@@ -592,7 +648,7 @@ void ChordsPage::paint (juce::Graphics& g)
     drawPanel (g, { 24, 8, 222, 100 }, "TONALIDAD");
     drawPanel (g, { 258, 8, 360, 100 }, "ESTILO");
     drawPanel (g, { 630, 8, 346, 100 }, u8 ("PROGRESIÓN"));
-    drawPanel (g, { 24, 384, 676, 94 }, "ARPEGIADOR");
+    drawPanel (g, { 24, 384, 676, 94 }, "ARPEGGIATOR");
     drawPanel (g, { 712, 384, 264, 94 }, "RITMO");
     drawPanel (g, { 24, 488, 262, 222 }, "COLOR");
     drawPanel (g, { 298, 488, 330, 222 }, "FORMA");
@@ -619,7 +675,7 @@ void ChordsPage::resized()
     scale.setBounds (126, 44, 106, 30);
 
     for (int i = 0; i < genres.size(); ++i)
-        genres[i]->setBounds (272 + (i % 4) * 83, 40 + (i / 4) * 32, 79, 28);
+        genres[i]->setBounds (272 + (i % 5) * 67, 40 + (i / 5) * 32, 64, 28);
 
     prevProg.setBounds (646, 40, 28, 28);
     progName.setBounds (676, 40, 196, 28);
@@ -668,24 +724,24 @@ void ChordsPage::resized()
 SoundPage::SoundPage (ChordsProcessor& p)
     : proc (p), s (p.apvts),
       engine (s, "engine", "", u8 ("Analógico: ondas y filtro. FM: campanas y pianos digitales. Piano eléctrico: tipo Rhodes/Wurli.")),
-      wave1 (s, "wave1", "Onda 1"), wave2 (s, "wave2", "Onda 2"), osc2Oct (s, "osc2Oct", "Octava 2"), fmRatio (s, "fmRatio", "Ratio"),
-      detune (s, "detune", "Desafinar"), oscMix (s, "oscMix", "Mezcla"), sub (s, "sub", "Sub"), noise (s, "noise", "Ruido"),
-      fmIndex (s, "fmIndex", u8 ("Índice"), u8 ("Cuánto brillo/metal tiene el sonido FM.")), fmDecay (s, "fmDecay", u8 ("Caída")),
+      wave1 (s, "wave1", "Wave 1"), wave2 (s, "wave2", "Wave 2"), osc2Oct (s, "osc2Oct", "Octave 2"), fmRatio (s, "fmRatio", "Ratio"),
+      detune (s, "detune", "Detune"), oscMix (s, "oscMix", "Osc Mix"), sub (s, "sub", "Sub"), noise (s, "noise", "Noise"),
+      fmIndex (s, "fmIndex", "Index", u8 ("Cuánto brillo/metal tiene el sonido FM.")), fmDecay (s, "fmDecay", "Decay"),
       fmFeedback (s, "fmFeedback", "Feedback"),
       epHard (s, "epHard", "Dureza", u8 ("Qué tan fuerte golpea el martillo: más dureza = más ataque y brillo.")),
       epBell (s, "epBell", "Campana", u8 ("El 'ding' metálico del ataque del piano eléctrico.")),
-      cutoff (s, "cutoff", "Filtro"), reso (s, "reso", "Reson."), filterEnv (s, "filterEnv", "Env."),
-      filA (s, "filA", "Ataque"), filD (s, "filD", u8 ("Caída")), filS (s, "filS", "Sost."), filR (s, "filR", "Final"),
-      ampA (s, "ampA", "Ataque"), ampD (s, "ampD", u8 ("Caída")), ampS (s, "ampS", "Sost."), ampR (s, "ampR", "Final"),
-      lfoRate (s, "lfoRate", "LFO vel."), vibrato (s, "vibrato", "Vibrato"), lfoFilter (s, "lfoFilter", "LFO filtro"),
-      tremolo (s, "tremolo", u8 ("Trémolo")), analog (s, "analog", u8 ("Analógico"), u8 ("Imperfección: cada nota se desafina un poco distinto, como un sinte viejo.")),
-      velSens (s, "velSens", "Velocidad", u8 ("Cuánto cambia el sonido según la fuerza con que tocas.")), width (s, "width", "Ancho"),
-      chorusMix (s, "chorusMix", "Chorus"), chorusRate (s, "chorusRate", "Velocidad"), chorusDepth (s, "chorusDepth", "Profund."),
-      tapeDrive (s, "tapeDrive", "Cinta", u8 ("Saturación cálida de cinta.")), tapeWow (s, "tapeWow", "Wow", u8 ("El 'wow' de una cinta vieja: la afinación ondula suave.")),
-      tone (s, "tone", "Tono"), delayMix (s, "delayMix", "Delay"), delayFb (s, "delayFb", "Repetic."),
-      reverbMix (s, "reverbMix", "Reverb"), reverbSize (s, "reverbSize", u8 ("Tamaño")),
-      delayDiv (s, "delayDiv", "Tiempo"), bassType (s, "bassType", "Sonido del bajo"),
-      bassLevel (s, "bassLevel", "Nivel bajo"), volume (s, "volume", "Volumen")
+      cutoff (s, "cutoff", "Cutoff"), reso (s, "reso", "Reso"), filterEnv (s, "filterEnv", "Env Amt"),
+      filA (s, "filA", "Attack"), filD (s, "filD", "Decay"), filS (s, "filS", "Sustain"), filR (s, "filR", "Release"),
+      ampA (s, "ampA", "Attack"), ampD (s, "ampD", "Decay"), ampS (s, "ampS", "Sustain"), ampR (s, "ampR", "Release"),
+      lfoRate (s, "lfoRate", "LFO Rate"), vibrato (s, "vibrato", "Vibrato"), lfoFilter (s, "lfoFilter", "LFO Filter"),
+      tremolo (s, "tremolo", "Tremolo"), analog (s, "analog", "Analog", u8 ("Imperfección: cada nota se desafina un poco distinto, como un sinte viejo.")),
+      velSens (s, "velSens", "Velocity", u8 ("Cuánto cambia el sonido según la fuerza con que tocas.")), width (s, "width", "Width"),
+      chorusMix (s, "chorusMix", "Chorus"), chorusRate (s, "chorusRate", "Rate"), chorusDepth (s, "chorusDepth", "Depth"),
+      tapeDrive (s, "tapeDrive", "Drive", u8 ("Saturación cálida de cinta.")), tapeWow (s, "tapeWow", "Wow", u8 ("El 'wow' de una cinta vieja: la afinación ondula suave.")),
+      tone (s, "tone", "Tone"), delayMix (s, "delayMix", "Delay"), delayFb (s, "delayFb", "Feedback"),
+      reverbMix (s, "reverbMix", "Reverb"), reverbSize (s, "reverbSize", "Size"),
+      delayDiv (s, "delayDiv", "Time"), bassType (s, "bassType", "Sonido del bajo"),
+      bassLevel (s, "bassLevel", "Nivel bajo"), volume (s, "volume", "Volume")
 {
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &engine, &wave1, &wave2, &osc2Oct, &fmRatio, &detune, &oscMix, &sub, &noise, &fmIndex, &fmDecay, &fmFeedback, &epHard, &epBell,
@@ -714,17 +770,17 @@ void SoundPage::refresh()
 
 void SoundPage::paint (juce::Graphics& g)
 {
-    drawPanel (g, { 24, 8, 392, 250 }, "MOTOR");
-    drawPanel (g, { 428, 8, 330, 250 }, "FILTRO");
-    drawPanel (g, { 770, 8, 206, 250 }, "VOLUMEN");
-    drawPanel (g, { 24, 270, 560, 150 }, "MOVIMIENTO");
+    drawPanel (g, { 24, 8, 392, 250 }, "ENGINE");
+    drawPanel (g, { 428, 8, 330, 250 }, "FILTER");
+    drawPanel (g, { 770, 8, 206, 250 }, "AMP");
+    drawPanel (g, { 24, 270, 560, 150 }, "MODULATION");
     drawPanel (g, { 596, 270, 380, 150 }, "BAJO Y SALIDA");
-    drawPanel (g, { 24, 432, 952, 282 }, "EFECTOS");
+    drawPanel (g, { 24, 432, 952, 282 }, "EFFECTS");
 
     g.setFont (wide (9.5f, 0.25f, false));
     g.setColour (textDim);
     g.drawText ("CHORUS", juce::Rectangle<float> (40, 500, 240, 14), juce::Justification::centred, false);
-    g.drawText ("CINTA", juce::Rectangle<float> (290, 500, 240, 14), juce::Justification::centred, false);
+    g.drawText ("TAPE", juce::Rectangle<float> (290, 500, 240, 14), juce::Justification::centred, false);
     g.drawText ("DELAY", juce::Rectangle<float> (540, 500, 240, 14), juce::Justification::centred, false);
     g.drawText ("REVERB", juce::Rectangle<float> (790, 500, 170, 14), juce::Justification::centred, false);
     g.setColour (edge);
@@ -734,7 +790,7 @@ void SoundPage::paint (juce::Graphics& g)
     g.setColour (textDim);
     g.drawFittedText (u8 ("Ajusta las perillas y presiona GUARDAR (arriba) para crear tu propio sonido."),
                       juce::Rectangle<int> (612, 364, 146, 48), juce::Justification::topLeft, 3);
-    g.drawText (u8 ("ENVOLVENTE DEL FILTRO"), juce::Rectangle<float> (444, 148, 300, 14), juce::Justification::centredLeft, false);
+    g.drawText (u8 ("FILTER ENVELOPE"), juce::Rectangle<float> (444, 148, 300, 14), juce::Justification::centredLeft, false);
 }
 
 void SoundPage::resized()
@@ -834,6 +890,8 @@ MainPanel::MainPanel (ChordsProcessor& p)
         addAndMakeVisible (c);
     addAndMakeVisible (chordsPage);
     addChildComponent (soundPage);
+    help.setContent (chordsHelp(), amber);
+    addAndMakeVisible (help);
     refreshPresetMenu();
     showPage (false);
     startTimerHz (30);
@@ -930,6 +988,14 @@ void MainPanel::resized()
     masterVolume.setBounds (794, 4, 58, 60);
     meter.setBounds (856, 16, 120, 42);
     chordsPage.setBounds (0, 66, getWidth(), getHeight() - 66);
+    if (logo.isValid())
+    {
+        // Help hotspot over "CHORDS" (drawn in paint), stopping before the ACORDES tab (x 300).
+        const float x = 24.0f + 34.0f * logo.getWidth() / (float) logo.getHeight() + 24.0f;
+        const float w = lach::textWidth (wide (24.0f, 0.3f, true), "CHORDS");
+        help.setBounds (juce::Rectangle<float> (x - 4.0f, 17.0f, juce::jmin (w + 16.0f, 298.0f - x), 36.0f).toNearestInt());
+        help.setBadgeSize (13.0f);
+    }
     soundPage.setBounds (0, 66, getWidth(), getHeight() - 66);
 }
 

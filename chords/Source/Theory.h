@@ -10,7 +10,7 @@
 namespace Theory
 {
     constexpr int numScales = 7;
-    constexpr int numGenres = 7;
+    constexpr int numGenres = 9;
 
     juce::StringArray keyNames();      // C, C#/Db ...
     juce::StringArray scaleNames();    // Mayor, Menor, ...
@@ -32,6 +32,7 @@ namespace Theory
         std::array<int, 8> iv {};     // semitones above the root, ascending, iv[0] == 0
         int degree = 0;               // 0..6 in the key
         int dropped = 0;              // colours left out because they'd be "avoid notes" in this scale
+        const char* romanText = nullptr;   // custom roman numeral (chords from outside the key)
         int tenth = -1;               // "10": the chord's 3rd (semitones above root) doubled as the top voice
         bool has (int semis) const noexcept;
     };
@@ -78,7 +79,18 @@ namespace Theory
         int genre;
         int scale;                    // scale it is written in
         std::vector<Step> steps;
+        bool hit = false;             // the progression of a well-known hit (own name, never the song's)
     };
+    bool isHit (const Progression&);
+
+    /** Replacement chords for a progression card (right click): chords from outside the key that work.
+        Secondary dominants, borrowed chords, passing diminished chords and colour chords. */
+    enum Quality : int { qMaj = 0, qMin, qDim, qAug, q7, qMaj7, qMin7, qHalfDim, qDim7, qSus4, qSus2, q7sus4 };
+    struct Alternative { const char* group; const char* roman; int semis; int quality; };
+    /** table 0 = major-like keys, 1 = minor-like keys. */
+    const std::vector<Alternative>& alternatives (int table);
+    inline int alternativeTable (int scale) { return isMinorLike (scale) ? 1 : 0; }
+    Chord customChord (int keyPc, int scale, const Alternative&);
     const std::vector<Progression>& library();
     /** Indexes into library() for one genre. */
     std::vector<int> progressionsForGenre (int genre);

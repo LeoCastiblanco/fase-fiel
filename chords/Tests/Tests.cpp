@@ -100,7 +100,96 @@ static void theoryTests()
         for (auto& s : p.steps) ok = ok && s.degree >= 0 && s.degree < 7 && ! p.steps.empty();
     CHECK (ok && Theory::library().size() >= 36, "biblioteca: " + juce::String ((int) Theory::library().size()) + " progresiones");
     for (int g = 0; g < Theory::numGenres; ++g)
-        CHECK (Theory::progressionsForGenre (g).size() >= 5, "género " + Theory::genreNames()[g] + " tiene progresiones");
+        CHECK (Theory::progressionsForGenre (g).size() == 16, "género " + Theory::genreNames()[g] + " tiene 16 progresiones (" + juce::String ((int) Theory::progressionsForGenre (g).size()) + ")");
+    CHECK (Theory::genreNames().size() == Theory::numGenres, "9 géneros con nombre");
+    {
+        // IV - V - vi in afrobeat (the Beéle-style loop), and every hit is marked
+        bool found = false; int hitCount = 0;
+        for (int i : Theory::progressionsForGenre (3))
+        {
+            const auto& p = Theory::library()[(size_t) i];
+            if (p.steps.size() >= 3 && p.steps[0].degree == 3 && p.steps[1].degree == 4 && p.steps[2].degree == 5 && p.scale == 0) found = true;
+        }
+        for (auto& p : Theory::library()) if (Theory::isHit (p)) ++hitCount;
+        CHECK (found, "AFROBEAT tiene IV - V - vi");
+        CHECK (hitCount >= 40, "progresiones marcadas HIT: " + juce::String (hitCount));
+        // names must be unique inside a genre
+        bool unique = true;
+        for (int g = 0; g < Theory::numGenres; ++g)
+        {
+            juce::StringArray names;
+            for (int i : Theory::progressionsForGenre (g)) names.add (juce::String::fromUTF8 (Theory::library()[(size_t) i].name));
+            const int n = names.size(); names.removeDuplicates (false);
+            unique = unique && names.size() == n;
+        }
+        CHECK (unique, "nombres de progresión sin repetir dentro de cada género");
+        bool noDup = true;
+        for (int g = 0; g < Theory::numGenres; ++g)
+        {
+            const auto list = Theory::progressionsForGenre (g);
+            for (size_t i = 0; i < list.size(); ++i)
+                for (size_t j = i + 1; j < list.size(); ++j)
+                {
+                    const auto& a = Theory::library()[(size_t) list[i]];
+                    const auto& b = Theory::library()[(size_t) list[j]];
+                    bool same = a.scale == b.scale && a.steps.size() == b.steps.size();
+                    for (size_t s = 0; same && s < a.steps.size(); ++s)
+                        same = a.steps[s].degree == b.steps[s].degree && a.steps[s].colours == b.steps[s].colours && a.steps[s].type == b.steps[s].type;
+                    if (same) { noDup = false; std::cout << "  repetida: " << a.name << " = " << b.name << "\n"; }
+                }
+        }
+        CHECK (noDup, "ninguna progresión repetida dentro de un género");
+        // printable list of the whole library (docs/progresiones.md), shown in C (major-like) or A (minor-like)
+        juce::String md ("# LACH Chords: progresiones\n\n");
+        for (int g = 0; g < Theory::numGenres; ++g)
+        {
+            md << "## " << Theory::genreNames()[g] << "\n\n";
+            int k = 0;
+            for (int i : Theory::progressionsForGenre (g))
+            {
+                const auto& p = Theory::library()[(size_t) i];
+                const int key = Theory::isMinorLike (p.scale) ? 9 : 0;
+                juce::StringArray ch, ro;
+                for (auto& s : p.steps)
+                {
+                    const auto c = Theory::diatonic (key, p.scale, s.degree, s.colours, s.type);
+                    ch.add (Theory::chordName (c, key, p.scale)); ro.add (Theory::roman (c));
+                }
+                md << ++k << ". **" << juce::String::fromUTF8 (p.name) << "**" << (Theory::isHit (p) ? juce::String::fromUTF8 (" ★ HIT") : juce::String())
+                   << " (" << Theory::scaleNames()[p.scale] << "): " << ch.joinIntoString (" - ") << "  (" << ro.joinIntoString (" - ") << ")\n";
+            }
+            md << "\n";
+        }
+        juce::File::getCurrentWorkingDirectory().getChildFile ("docs/progresiones.md").replaceWithText (md);
+    }
+    {
+        // Right-click replacements (C major and A minor)
+        auto nameOf = [] (int table, const char* roman, int key, int scale)
+        {
+            for (auto& a : Theory::alternatives (table))
+                if (juce::String::fromUTF8 (a.roman) == juce::String::fromUTF8 (roman))
+                    return Theory::chordName (Theory::customChord (key, scale, a), key, scale);
+            return juce::String ("?");
+        };
+        CHECK (nameOf (0, "V7/V", 0, 0) == "D7", "C mayor: V7/V = D7 (" + nameOf (0, "V7/V", 0, 0) + ")");
+        CHECK (nameOf (0, "V7/vi", 0, 0) == "E7", "C mayor: V7/vi = E7");
+        CHECK (nameOf (0, "bVII", 0, 0) == "Bb", "C mayor: bVII = Bb (" + nameOf (0, "bVII", 0, 0) + ")");
+        CHECK (nameOf (0, "iv", 0, 0) == "Fm", "C mayor: iv prestado = Fm");
+        CHECK (nameOf (0, "#iv°7", 0, 0) == juce::String::fromUTF8 ("F#°7"), "C mayor: #iv°7 = F#°7 (" + nameOf (0, "#iv°7", 0, 0) + ")");
+        CHECK (nameOf (1, "V7", 9, 1) == "E7", "A menor: V7 = E7");
+        CHECK (nameOf (1, "bII", 9, 1) == "Bb", "A menor: bII (napolitano) = Bb (" + nameOf (1, "bII", 9, 1) + ")");
+        bool allNamed = true;
+        for (int tb = 0; tb < 2; ++tb)
+            for (auto& a : Theory::alternatives (tb))
+                allNamed = allNamed && Theory::chordName (Theory::customChord (0, tb == 0 ? 0 : 1, a), 0, tb == 0 ? 0 : 1).isNotEmpty();
+        CHECK (allNamed, "todos los acordes de reemplazo tienen nombre");
+        // menu listing for C major (used for the picture in the docs)
+        juce::String menu;
+        for (int d = 0; d < 7; ++d) { auto c = Theory::diatonic (0, 0, d, 0); menu << "De la tonalidad|" << Theory::chordName (c, 0, 0) << "|" << Theory::roman (c) << "\n"; }
+        for (auto& a : Theory::alternatives (0))
+            menu << juce::String::fromUTF8 (a.group) << "|" << Theory::chordName (Theory::customChord (0, 0, a), 0, 0) << "|" << juce::String::fromUTF8 (a.roman) << "\n";
+        juce::File::getCurrentWorkingDirectory().getChildFile ("docs/menu-clic-derecho.txt").replaceWithText (menu);
+    }
 }
 
 static void processorTests (const juce::File& pics)
@@ -357,6 +446,35 @@ static void processorTests (const juce::File& pics)
         setP ("arpOn", 0.0f); setP ("bassMode", 1.0f);
     }
 
+    // Right click: replace a card's chord (undoable, cleared when the progression changes)
+    {
+        proc.selectProgression (0, 0);          // POP Clásica: I V vi IV
+        proc.apvts.getParameter ("key")->setValueNotifyingHost (proc.apvts.getParameter ("key")->convertTo0to1 (0.0f));
+        proc.apvts.getParameter ("scale")->setValueNotifyingHost (0.0f);
+        for (auto id : { "col7", "col9", "col11", "colSus2", "colSus4", "colAdd9", "col6", "col10" })
+            if (auto* p = proc.apvts.getParameter (id)) p->setValueNotifyingHost (0.0f);
+        proc.apvts.getParameter ("chordType")->setValueNotifyingHost (0.0f);
+        auto nameAt = [&] (int s) { return Theory::chordName (proc.chordForStep (s), proc.getKey(), proc.getScale()); };
+        const auto before = nameAt (1);
+        int vOfV = -1;
+        const auto& alts = Theory::alternatives (0);
+        for (int i = 0; i < (int) alts.size(); ++i) if (juce::String (alts[(size_t) i].roman) == "V7/V") vOfV = i;
+        proc.setCardEdit (1, 2000 + vOfV);
+        CHECK (before == "G" && nameAt (1) == "D7", "clic derecho: G cambiado por D7 (" + before + " -> " + nameAt (1) + ")");
+        proc.setCardEdit (2, 1000 + 3);
+        CHECK (nameAt (2) == "F" && nameAt (0) == "C", "clic derecho: Am cambiado por F, los demás igual");
+        proc.undoManager.undo();
+        CHECK (nameAt (2) == "Am" && nameAt (1) == "D7", "deshacer el cambio de acorde");
+        juce::MemoryBlock mb; proc.getStateInformation (mb);
+        proc.selectProgression (0, 1);
+        CHECK (proc.getCardEdit (1) == 0, "otra progresión: sin cambios de acorde");
+        proc.setStateInformation (mb.getData(), (int) mb.getSize());
+        CHECK (nameAt (1) == "D7", "el cambio de acorde se guarda con la sesión");
+        proc.setCardEdit (1, 0);
+        CHECK (nameAt (1) == "G", "volver al original");
+        proc.undoManager.clearUndoHistory();
+    }
+
     // Hits genre: borrowed V (major) in the Andalusian cadence
     {
         const auto hits = Theory::progressionsForGenre (6);
@@ -400,6 +518,9 @@ static void processorTests (const juce::File& pics)
             if (auto os = file.createOutputStream()) png.writeImageToStream (img, *os);
             CHECK (file.existsAsFile(), "imagen " + name);
         };
+        proc.selectProgression (3, 6);                   // AFROBEAT "Atardecer Afro" (IV V vi vi), a HIT
+        proc.apvts.getParameter ("key")->setValueNotifyingHost (proc.apvts.getParameter ("key")->convertTo0to1 (0.0f));
+        proc.setCardEdit (3, 2000 + 4);                   // last card changed by right click (V7/vi)
         save ("interfaz.png");
         panel.showPage (true);
         save ("interfaz-sonido.png");
@@ -484,6 +605,7 @@ static void clickTests()
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (lach::helpShotRequested<ChordsProcessor>()) return 0; // LACH_HELP_SHOT=picture.png: just the help panel
     theoryTests();
     clickTests();
     processorTests (argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getParentDirectory() : juce::File());

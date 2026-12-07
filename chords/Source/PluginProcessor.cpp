@@ -59,51 +59,51 @@ APVTS::ParameterLayout ChordsProcessor::createLayout()
 
     // --- Sound (everything a preset stores)
     choice ("engine", "Motor", Sound::engineNames(), 0);
-    choice ("wave1", "Onda 1", Sound::waveNames(), 0);
-    choice ("wave2", "Onda 2", Sound::waveNames(), 0);
-    choice ("osc2Oct", "Octava 2", { "-1", "0", "+1" }, 1);
-    lin ("detune", "Desafinar", 0.0f, 50.0f, 7.0f, "ct");
-    lin ("oscMix", "Mezcla", 0.0f, 1.0f, 0.5f);
+    choice ("wave1", "Wave 1", Sound::waveNames(), 0);
+    choice ("wave2", "Wave 2", Sound::waveNames(), 0);
+    choice ("osc2Oct", "Octave 2", { "-1", "0", "+1" }, 1);
+    lin ("detune", "Detune", 0.0f, 50.0f, 7.0f, "ct");
+    lin ("oscMix", "Osc Mix", 0.0f, 1.0f, 0.5f);
     lin ("sub", "Sub", 0.0f, 1.0f, 0.0f);
-    lin ("noise", "Ruido", 0.0f, 1.0f, 0.0f);
+    lin ("noise", "Noise", 0.0f, 1.0f, 0.0f);
     choice ("fmRatio", "Ratio FM", Sound::fmRatioNames(), 1);
-    lin ("fmIndex", u ("Índice FM"), 0.0f, 10.0f, 2.0f);
-    flt ("fmDecay", u ("Caída FM"), skewed (0.02f, 5.0f, 0.6f), 0.8f, "s");
+    lin ("fmIndex", "FM Index", 0.0f, 10.0f, 2.0f);
+    flt ("fmDecay", "FM Decay", skewed (0.02f, 5.0f, 0.6f), 0.8f, "s");
     lin ("fmFeedback", "Feedback FM", 0.0f, 1.0f, 0.0f);
     lin ("epHard", "Dureza", 0.0f, 1.0f, 0.5f);
     lin ("epBell", "Campana", 0.0f, 1.0f, 0.3f);
-    flt ("cutoff", "Filtro", skewed (30.0f, 20000.0f, 1500.0f), 4000.0f, "Hz");
-    lin ("reso", "Resonancia", 0.0f, 1.0f, 0.2f);
-    lin ("filterEnv", "Env. filtro", -1.0f, 1.0f, 0.3f);
-    flt ("ampA", "Ataque", skewed (0.001f, 5.0f, 0.3f), 0.01f, "s");
-    flt ("ampD", u ("Caída"), skewed (0.01f, 8.0f, 0.8f), 0.4f, "s");
-    lin ("ampS", "Sostenido", 0.0f, 1.0f, 0.8f);
-    flt ("ampR", "Final", skewed (0.01f, 8.0f, 0.8f), 0.5f, "s");
-    flt ("filA", "Ataque F", skewed (0.001f, 5.0f, 0.3f), 0.01f, "s");
-    flt ("filD", u ("Caída F"), skewed (0.01f, 8.0f, 0.8f), 0.4f, "s");
-    lin ("filS", "Sostenido F", 0.0f, 1.0f, 0.3f);
-    flt ("filR", "Final F", skewed (0.01f, 8.0f, 0.8f), 0.5f, "s");
-    flt ("lfoRate", "Velocidad LFO", skewed (0.05f, 12.0f, 2.0f), 4.0f, "Hz");
+    flt ("cutoff", "Cutoff", skewed (30.0f, 20000.0f, 1500.0f), 4000.0f, "Hz");
+    lin ("reso", "Resonance", 0.0f, 1.0f, 0.2f);
+    lin ("filterEnv", "Filter Env Amt", -1.0f, 1.0f, 0.3f);
+    flt ("ampA", "Attack", skewed (0.001f, 5.0f, 0.3f), 0.01f, "s");
+    flt ("ampD", "Decay", skewed (0.01f, 8.0f, 0.8f), 0.4f, "s");
+    lin ("ampS", "Sustain", 0.0f, 1.0f, 0.8f);
+    flt ("ampR", "Release", skewed (0.01f, 8.0f, 0.8f), 0.5f, "s");
+    flt ("filA", "Filter Attack", skewed (0.001f, 5.0f, 0.3f), 0.01f, "s");
+    flt ("filD", "Filter Decay", skewed (0.01f, 8.0f, 0.8f), 0.4f, "s");
+    lin ("filS", "Filter Sustain", 0.0f, 1.0f, 0.3f);
+    flt ("filR", "Filter Release", skewed (0.01f, 8.0f, 0.8f), 0.5f, "s");
+    flt ("lfoRate", "LFO Rate", skewed (0.05f, 12.0f, 2.0f), 4.0f, "Hz");
     lin ("vibrato", "Vibrato", 0.0f, 40.0f, 0.0f, "ct");
-    lin ("lfoFilter", "LFO filtro", 0.0f, 1.0f, 0.0f);
-    lin ("tremolo", u ("Trémolo"), 0.0f, 1.0f, 0.0f);
-    lin ("analog", u ("Analógico"), 0.0f, 1.0f, 0.3f);
-    lin ("velSens", "Velocidad", 0.0f, 1.0f, 0.5f);
-    lin ("width", "Ancho", 0.0f, 1.0f, 0.5f);
+    lin ("lfoFilter", "LFO Filter", 0.0f, 1.0f, 0.0f);
+    lin ("tremolo", "Tremolo", 0.0f, 1.0f, 0.0f);
+    lin ("analog", "Analog", 0.0f, 1.0f, 0.3f);
+    lin ("velSens", "Velocity", 0.0f, 1.0f, 0.5f);
+    lin ("width", "Width", 0.0f, 1.0f, 0.5f);
     lin ("chorusMix", "Chorus", 0.0f, 1.0f, 0.2f);
-    flt ("chorusRate", "Vel. chorus", skewed (0.05f, 3.0f, 0.6f), 0.6f, "Hz");
-    lin ("chorusDepth", "Prof. chorus", 0.0f, 1.0f, 0.3f);
-    lin ("tapeDrive", "Cinta", 0.0f, 1.0f, 0.2f);
-    lin ("tapeWow", u ("Ondulación"), 0.0f, 1.0f, 0.2f);
-    lin ("tone", "Tono", 0.0f, 1.0f, 0.85f);
+    flt ("chorusRate", "Chorus Rate", skewed (0.05f, 3.0f, 0.6f), 0.6f, "Hz");
+    lin ("chorusDepth", "Chorus Depth", 0.0f, 1.0f, 0.3f);
+    lin ("tapeDrive", "Tape Drive", 0.0f, 1.0f, 0.2f);
+    lin ("tapeWow", "Tape Wow", 0.0f, 1.0f, 0.2f);
+    lin ("tone", "Tone", 0.0f, 1.0f, 0.85f);
     lin ("delayMix", "Delay", 0.0f, 1.0f, 0.0f);
-    choice ("delayDiv", "Tiempo delay", Sound::delayDivisionNames(), 3);
-    lin ("delayFb", u ("Repeticiones"), 0.0f, 0.9f, 0.3f);
+    choice ("delayDiv", "Delay Time", Sound::delayDivisionNames(), 3);
+    lin ("delayFb", "Delay Feedback", 0.0f, 0.9f, 0.3f);
     lin ("reverbMix", "Reverb", 0.0f, 1.0f, 0.2f);
-    lin ("reverbSize", u ("Tamaño"), 0.0f, 1.0f, 0.5f);
+    lin ("reverbSize", "Reverb Size", 0.0f, 1.0f, 0.5f);
     choice ("bassType", "Sonido bajo", Sound::bassTypeNames(), 0);
     lin ("bassLevel", "Nivel bajo", -30.0f, 6.0f, -6.0f, "dB");
-    lin ("volume", "Volumen", -24.0f, 6.0f, 0.0f, "dB");
+    lin ("volume", "Volume", -24.0f, 6.0f, 0.0f, "dB");
     return l;
 }
 
@@ -113,6 +113,37 @@ ChordsProcessor::ChordsProcessor()
 {
     apvts.state.setProperty ("presetName", Presets::factory().front().name, nullptr);
     applyValues (Presets::factory().front().values);
+    for (auto& c : cardEdit) c = 0;
+    apvts.state.addListener (this);
+}
+
+void ChordsProcessor::syncCardEdits()
+{
+    auto parts = juce::StringArray::fromTokens (apvts.state.getProperty ("cardEdits").toString(), ",", "");
+    for (int i = 0; i < (int) cardEdit.size(); ++i) cardEdit[(size_t) i] = i < parts.size() ? parts[i].getIntValue() : 0;
+    cardEditProg = (int) apvts.state.getProperty ("cardEditsProg", -1);
+}
+
+int ChordsProcessor::getCardEdit (int step) const
+{
+    if (cardEditProg.load() != currentProgressionIndex()) return 0;
+    const int n = (int) currentProgression().steps.size();
+    return cardEdit[(size_t) ((((step % n) + n) % n) & 7)].load();
+}
+
+void ChordsProcessor::setCardEdit (int step, int code)
+{
+    const int cur = currentProgressionIndex();
+    juce::StringArray parts;
+    for (int i = 0; i < (int) cardEdit.size(); ++i)
+        parts.add (juce::String (cardEditProg.load() == cur ? cardEdit[(size_t) i].load() : 0));
+    parts.set (juce::jlimit (0, 7, step), juce::String (code));
+    apvts.copyState();
+    beginUndoStep();
+    apvts.state.setProperty ("cardEditsProg", cur, &undoManager);
+    apvts.state.setProperty ("cardEdits", parts.joinIntoString (","), &undoManager);
+    syncCardEdits();
+    undoManager.beginNewTransaction();
 }
 
 bool ChordsProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -189,6 +220,15 @@ Theory::Chord ChordsProcessor::chordForStep (int step) const
 {
     const auto& prog = currentProgression();
     const auto& s = prog.steps[(size_t) (((step % (int) prog.steps.size()) + (int) prog.steps.size()) % (int) prog.steps.size())];
+    const int edit = getCardEdit (step);
+    if (edit >= 2000)
+    {
+        const auto& alts = Theory::alternatives ((edit - 2000) / 100);
+        const int idx = (edit - 2000) % 100;
+        if (idx < (int) alts.size()) return Theory::customChord (getKey(), getScale(), alts[(size_t) idx]);
+    }
+    if (edit >= 1000)
+        return Theory::diatonic (getKey(), getScale(), juce::jlimit (0, 6, edit - 1000), getColours(), getTypeOverride());
     return Theory::diatonic (getKey(), getScale(), s.degree, s.colours | getColours(), s.type != 0 ? s.type : getTypeOverride());
 }
 
@@ -806,7 +846,10 @@ void ChordsProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
+        {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            syncCardEdits();
+        }
 }
 
 juce::AudioProcessorEditor* ChordsProcessor::createEditor() { return new ChordsEditor (*this); }

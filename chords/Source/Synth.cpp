@@ -5,8 +5,8 @@ namespace Sound
 {
 static constexpr double twoPi = juce::MathConstants<double>::twoPi;
 
-juce::StringArray waveNames()      { return { "Sierra", "Cuadrada", juce::String::fromUTF8 ("Triángulo"), "Seno" }; }
-juce::StringArray engineNames()    { return { juce::String::fromUTF8 ("ANALÓGICO"), "FM", juce::String::fromUTF8 ("PIANO ELÉCTRICO") }; }
+juce::StringArray waveNames()      { return { "Saw", "Square", "Triangle", "Sine" }; }
+juce::StringArray engineNames()    { return { "ANALOG", "FM", "E-PIANO" }; }
 juce::StringArray bassTypeNames()  { return { "Sub", "808", juce::String::fromUTF8 ("Sintético"), "Redondo" }; }
 juce::StringArray fmRatioNames()   { return { "0.5", "1", "1.5", "2", "3", "4", "5", "7", "9", "14" }; }
 float fmRatioValue (int i)
@@ -54,6 +54,25 @@ void Voice::prepare (double sampleRate)
     sr = sampleRate;
     amp.setSampleRate (sr);
     fenv.setSampleRate (sr);
+    smCoef = 1.0f - (float) std::exp (-1.0 / (0.02 * sr / 5.0));   // one-pole, ~20 ms to settle
+}
+
+void Voice::snapSmoothed (const Params& p) noexcept
+{
+    sm.oscMix = p.oscMix; sm.sub = p.sub; sm.noise = p.noise; sm.fmIndex = p.fmIndex; sm.tremolo = p.tremolo;
+    sm.logCutoff = std::log2 (juce::jmax (1.0f, p.cutoff)); sm.reso = p.reso;
+}
+
+void Voice::stepSmoothed (const Params& p) noexcept
+{
+    const float c = smCoef;
+    sm.oscMix += c * (p.oscMix - sm.oscMix);
+    sm.sub += c * (p.sub - sm.sub);
+    sm.noise += c * (p.noise - sm.noise);
+    sm.fmIndex += c * (p.fmIndex - sm.fmIndex);
+    sm.tremolo += c * (p.tremolo - sm.tremolo);
+    sm.logCutoff += c * (std::log2 (juce::jmax (1.0f, p.cutoff)) - sm.logCutoff);   // glides in octaves, like the ear hears it
+    sm.reso += c * (p.reso - sm.reso);
 }
 
 void Voice::start (int n, float velocity, const Params& p, juce::Random& r, float cap, float gain)
@@ -80,6 +99,7 @@ void Voice::start (int n, float velocity, const Params& p, juce::Random& r, floa
     idxEnv = bellEnv = hammerEnv = 1.0f;
     ic1eq = ic2eq = ic1eqB = ic2eqB = 0.0f;
     coefCounter = 0;
+    snapSmoothed (p);                                   // a new chord starts at the knob values
 
     const float a = attackCap > 0.0f ? juce::jmin (p.ampA, attackCap) : p.ampA;
     const float fa = attackCap > 0.0f ? juce::jmin (p.filA, attackCap) : p.filA;
@@ -121,6 +141,7 @@ void Voice::render (float* left, float* right, int num, const Params& p)
     {
         advance (phLfo, p.lfoRate / sr);
         advance (phDrift, 0.27 / sr);
+        if ((i & 7) == 0) stepSmoothed (p);          // every 8 samples is plenty smooth (and light on CPU)
         const float lfo = (float) std::sin (twoPi * phLfo);
         const float cents = p.vibrato * lfo + driftCents + 3.0f * p.analogDrift * (float) std::sin (twoPi * phDrift);
         const double f = baseHz * std::pow (2.0, cents / 1200.0);
@@ -131,21 +152,21 @@ void Voice::render (float* left, float* right, int num, const Params& p)
         {
             case analog:
             {
-                s = (1.0f - p.oscMix) * osc (p.wave1, ph1, dt1) + p.oscMix * osc (p.wave2, ph2, dt2);
-                if (p.sub > 0.0f)   s += p.sub * (phSub < 0.5 ? 0.8f : -0.8f);
-                if (p.noise > 0.0f) s += p.noise * (rnd.nextFloat() * 2.0f - 1.0f) * 0.5f;
+                s = (1.0f - sm.oscMix) * osc (p.wave1, ph1, dt1) + sm.oscMix * osc (p.wave2, ph2, dt2);
+                if (sm.sub > 0.0001f)   s += sm.sub * (phSub < 0.5 ? 0.8f : -0.8f);
+                if (sm.noise > 0.0001f) s += sm.noise * (rnd.nextFloat() * 2.0f - 1.0f) * 0.5f;
                 advance (ph1, dt1); advance (ph2, dt2); advance (phSub, dt1 * 0.5);
                 break;
             }
             case fm:
             {
                 const double fm = f * p.fmRatio;
-                const float idx = p.fmIndex * (0.25f + 0.75f * idxEnv) * (0.6f + 0.4f * vel);
+                const float idx = sm.fmIndex * (0.25f + 0.75f * idxEnv) * (0.6f + 0.4f * vel);
                 const float m = (fm < nyq) ? (float) std::sin (twoPi * phMod + p.fmFeedback * 2.5f * modPrev) : 0.0f;
                 modPrev = m;
                 const float c1 = (float) std::sin (twoPi * ph1 + idx * m);
                 const float c2 = (float) std::sin (twoPi * ph2 + idx * m);
-                s = (1.0f - 0.5f * p.oscMix) * c1 + 0.5f * p.oscMix * c2;
+                s = (1.0f - 0.5f * sm.oscMix) * c1 + 0.5f * sm.oscMix * c2;
                 advance (phMod, fm / sr); advance (ph1, dt1); advance (ph2, f * std::pow (2.0, p.detune / 1200.0) / sr);
                 idxEnv *= idxCoef;
                 break;
@@ -163,15 +184,15 @@ void Voice::render (float* left, float* right, int num, const Params& p)
             }
         }
 
-        // Filter (24 dB low-pass), coefficients refreshed every 16 samples.
+        // Filter (24 dB low-pass), coefficients refreshed every 8 samples from the glided knobs.
         const float fe = fenv.getNextSample();
         if (coefCounter-- <= 0)
         {
-            coefCounter = 16;
-            const float oct = p.filterEnv * fe * 5.0f + p.lfoFilter * lfo * 1.5f + key + velBright;
-            const double fc = juce::jlimit (20.0, nyq, (double) p.cutoff * std::pow (2.0, (double) oct));
+            coefCounter = 8;
+            const float oct = sm.logCutoff + p.filterEnv * fe * 5.0f + p.lfoFilter * lfo * 1.5f + key + velBright;
+            const double fc = juce::jlimit (20.0, nyq, std::pow (2.0, (double) oct));
             g = (float) std::tan (juce::MathConstants<double>::pi * fc / sr);
-            k = 2.0f - 1.9f * p.reso;
+            k = 2.0f - 1.9f * sm.reso;
         }
         auto svf = [&] (float v0, float& a, float& b, float kk)
         {
@@ -185,7 +206,7 @@ void Voice::render (float* left, float* right, int num, const Params& p)
         float y = svf (s, ic1eq, ic2eq, k);
         y = svf (y, ic1eqB, ic2eqB, 1.414f);
 
-        const float trem = 1.0f - p.tremolo * (0.5f + 0.5f * lfo);
+        const float trem = 1.0f - sm.tremolo * (0.5f + 0.5f * lfo);
         const float a = amp.getNextSample();
         y *= a * velGain * trem * 0.16f * fadeGain * noteGain;
         left[i]  += y * gl;
@@ -347,6 +368,7 @@ void Effects::prepare (double sampleRate, int maxBlock)
     dlyR.assign (dlyL.size(), 0.0f);
     volume.reset (sr, 0.05);
     delayTime.reset (sr, 0.2);
+    for (auto* s : { &tapeDriveSm, &tapeWowSm, &toneSm, &delayMixSm, &delayFbSm, &delayIn }) s->reset (sr, 0.03);
     reset();
 }
 
@@ -358,6 +380,9 @@ void Effects::reset()
     std::fill (dlyL.begin(), dlyL.end(), 0.0f);   std::fill (dlyR.begin(), dlyR.end(), 0.0f);
     tapePos = dlyPos = 0;
     toneL = toneR = fbLpL = fbLpR = 0.0f;
+    delayIn.setCurrentAndTargetValue (0.0f);
+    delayMixSm.setCurrentAndTargetValue (0.0f);
+    delayHoldMix = 0.0f; delayTail = 0.0f;
 }
 
 void Effects::process (juce::AudioBuffer<float>& buf, const juce::AudioBuffer<float>& bassBuf,
@@ -377,56 +402,93 @@ void Effects::process (juce::AudioBuffer<float>& buf, const juce::AudioBuffer<fl
         chorus.process (juce::dsp::ProcessContextReplacing<float> (sub));
     }
 
-    // 2. Tape: wow & flutter, warm saturation, tone.
+    // 2. Tape: wow & flutter, warm saturation, tone. All three knobs glide, and the wow and
+    //    the saturation cross-fade in from zero instead of switching on (no clicks).
+    tapeDriveSm.setTargetValue (p.tapeDrive);
+    tapeWowSm.setTargetValue (p.tapeWow);
+    toneSm.setTargetValue (p.tone);
     {
         const int size = (int) tapeL.size();
-        const float drive = 1.0f + p.tapeDrive * 4.0f;
-        const float norm = 1.0f / std::tanh (drive);
-        const double toneHz = 2000.0 * std::pow (10.0, (double) p.tone);  // 2 kHz .. 20 kHz
-        const float ta = 1.0f - (float) std::exp (-twoPi * juce::jmin (toneHz, 0.45 * sr) / sr);
         const double wowInc = 0.55 / sr, flutInc = 6.3 / sr;
+        const bool moving = tapeDriveSm.isSmoothing() || toneSm.isSmoothing();
+        float drv = tapeDriveSm.getCurrentValue();
+        float drive = 1.0f + drv * 4.0f, norm = 1.0f / std::tanh (drive), satWet = juce::jmin (1.0f, drv * 20.0f);
+        float ta = 1.0f - (float) std::exp (-twoPi * juce::jmin (2000.0 * std::pow (10.0, (double) toneSm.getCurrentValue()), 0.45 * sr) / sr);
         for (int i = 0; i < num; ++i)
         {
-            tapeL[(size_t) tapePos] = L[i];
-            tapeR[(size_t) tapePos] = R[i];
+            if (moving)
+            {
+                drv = tapeDriveSm.getNextValue();
+                drive = 1.0f + drv * 4.0f; norm = 1.0f / std::tanh (drive); satWet = juce::jmin (1.0f, drv * 20.0f);
+                if ((i & 15) == 0)
+                    ta = 1.0f - (float) std::exp (-twoPi * juce::jmin (2000.0 * std::pow (10.0, (double) toneSm.getCurrentValue()), 0.45 * sr) / sr);
+                toneSm.getNextValue();
+            }
+            const float wow = tapeWowSm.getNextValue();
+            const float wowWet = juce::jmin (1.0f, wow * 20.0f);
+            const float dryL = L[i], dryR = R[i];
+            tapeL[(size_t) tapePos] = dryL;
+            tapeR[(size_t) tapePos] = dryR;
             advance (wowPh, wowInc); advance (flutPh, flutInc);
-            const double dMs = 4.0 + p.tapeWow * (1.6 * std::sin (twoPi * wowPh) + 0.22 * std::sin (twoPi * flutPh));
+            const double dMs = 4.0 + wow * (1.6 * std::sin (twoPi * wowPh) + 0.22 * std::sin (twoPi * flutPh));
             const double d = dMs * 0.001 * sr;
             double rp = tapePos - d; while (rp < 0) rp += size;
             const int i0 = (int) rp; const float fr = (float) (rp - i0);
             const int i1 = (i0 + 1) % size;
             float l = tapeL[(size_t) i0] + fr * (tapeL[(size_t) i1] - tapeL[(size_t) i0]);
             float r = tapeR[(size_t) i0] + fr * (tapeR[(size_t) i1] - tapeR[(size_t) i0]);
-            if (p.tapeWow < 0.001f) { l = L[i]; r = R[i]; }
-            if (p.tapeDrive > 0.001f) { l = std::tanh (drive * l) * norm; r = std::tanh (drive * r) * norm; }
+            l = dryL + wowWet * (l - dryL); r = dryR + wowWet * (r - dryR);
+            if (satWet > 0.0f)
+            {
+                l += satWet * (std::tanh (drive * l) * norm - l);
+                r += satWet * (std::tanh (drive * r) * norm - r);
+            }
             toneL += ta * (l - toneL); toneR += ta * (r - toneR);
             L[i] = toneL; R[i] = toneR;
             if (++tapePos >= size) tapePos = 0;
         }
     }
 
-    // 3. Ping-pong delay, synced to the song tempo.
-    if (p.delayMix > 0.001f)
+    // 3. Ping-pong delay, synced to the song tempo. Mix and repeats glide. Turning the delay
+    //    to zero stops feeding it but lets the echoes already sounding ring out (no cut).
+    const double dTime = juce::jlimit (0.02, 2.9, 60.0 / juce::jmax (30.0, bpm) * delayDivisionBeats (p.delayDiv));
+    const bool delayWanted = p.delayMix > 0.001f;
+    if (delayWanted) delayHoldMix = p.delayMix;
+    delayHoldFb = p.delayFb;
+    delayMixSm.setTargetValue (delayHoldMix);
+    delayFbSm.setTargetValue (delayHoldFb);
+    delayIn.setTargetValue (delayWanted ? 1.0f : 0.0f);
+    if (delayWanted || delayIn.getCurrentValue() > 0.0f || delayTail > 1.0e-5f)
     {
         const int size = (int) dlyL.size();
-        delayTime.setTargetValue ((float) juce::jlimit (0.02, 2.9, 60.0 / juce::jmax (30.0, bpm) * delayDivisionBeats (p.delayDiv)));
+        delayTime.setTargetValue ((float) dTime);
         const float a = 1.0f - (float) std::exp (-twoPi * 4500.0 / sr);
+        float peak = 0.0f;
         for (int i = 0; i < num; ++i)
         {
+            const float mix = delayMixSm.getNextValue(), fb = delayFbSm.getNextValue(), in = delayIn.getNextValue();
             const double d = delayTime.getNextValue() * sr;
             double rp = dlyPos - d; while (rp < 0) rp += size;
             const int i0 = (int) rp; const float fr = (float) (rp - i0); const int i1 = (i0 + 1) % size;
             const float ol = dlyL[(size_t) i0] + fr * (dlyL[(size_t) i1] - dlyL[(size_t) i0]);
             const float orr = dlyR[(size_t) i0] + fr * (dlyR[(size_t) i1] - dlyR[(size_t) i0]);
             fbLpL += a * (ol - fbLpL); fbLpR += a * (orr - fbLpR);
-            dlyL[(size_t) dlyPos] = 0.5f * (L[i] + R[i]) + p.delayFb * fbLpR;
-            dlyR[(size_t) dlyPos] = p.delayFb * fbLpL;
-            L[i] += p.delayMix * ol;
-            R[i] += p.delayMix * orr;
+            dlyL[(size_t) dlyPos] = in * 0.5f * (L[i] + R[i]) + fb * fbLpR;
+            dlyR[(size_t) dlyPos] = fb * fbLpL;
+            L[i] += mix * ol;
+            R[i] += mix * orr;
+            peak = juce::jmax (peak, std::abs (ol), std::abs (orr));
             if (++dlyPos >= size) dlyPos = 0;
         }
+        delayTail = (delayWanted || delayIn.getCurrentValue() > 0.0f) ? 1.0f : peak;
+        if (! delayWanted && delayIn.getCurrentValue() <= 0.0f && peak < 1.0e-5f)
+        {
+            std::fill (dlyL.begin(), dlyL.end(), 0.0f); std::fill (dlyR.begin(), dlyR.end(), 0.0f);
+            fbLpL = fbLpR = 0.0f;
+            delayTail = 0.0f;
+        }
     }
-    else delayTime.setCurrentAndTargetValue ((float) (60.0 / juce::jmax (30.0, bpm) * delayDivisionBeats (p.delayDiv)));
+    else delayTime.setCurrentAndTargetValue ((float) dTime);
 
     // 4. Reverb
     if (p.reverbMix > 0.001f)

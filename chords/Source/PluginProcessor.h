@@ -10,7 +10,7 @@
     with smooth voice leading, an automatic bass, genre progressions and its own warm synth.
     Chords also go out as MIDI (channel 1 = chords, channel 2 = bass), and the progression can
     be dragged into the DAW as a MIDI clip. */
-class ChordsProcessor : public juce::AudioProcessor
+class ChordsProcessor : public juce::AudioProcessor, private juce::ValueTree::Listener
 {
 public:
     ChordsProcessor();
@@ -39,6 +39,14 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
+    std::array<std::atomic<int>, 8> cardEdit {};
+    std::atomic<int> cardEditProg { -1 };
+    void syncCardEdits();
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier& id) override
+    {
+        if (id.toString() == "cardEdits" || id.toString() == "cardEditsProg") syncCardEdits();
+    }
+public:
     juce::UndoManager undoManager;            // DESHACER / REHACER (declared before apvts)
     juce::AudioProcessorValueTreeState apvts;
     /** Starts a new undo step for a change made from code (preset, progression...). */
@@ -74,6 +82,10 @@ public:
     /** Selects a progression (genre list position) and switches the scale to the one it's written in. */
     void selectProgression (int genre, int positionInGenre);
     Theory::Chord chordForStep (int step) const;
+    /** Right click on a progression card: replace that chord. code 0 = original,
+        1000 + degree = chord of the key, 2000 + table * 100 + index = Theory::alternatives(). Undoable. */
+    void setCardEdit (int step, int code);
+    int getCardEdit (int step) const;
 
     /** Writes the progression as a MIDI file (chords or bass) for drag & drop. */
     juce::File writeProgressionMidi (bool bassOnly) const;
