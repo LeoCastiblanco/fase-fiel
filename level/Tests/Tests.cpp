@@ -691,6 +691,41 @@ void testPlugin (const juce::String& screenshot)
             check ((int) d.segments.size() == count && std::abs (d.curveDb[(size_t) f] - before[(size_t) f]) < 0.01f, "right-click removes the pieces again");
         }
 
+        // Cmd + drag: drawing the white line by hand, millimetric, with undo and saving.
+        {
+            proc.getDisplay (d, gen);
+            const int f0 = (int) d.curveDb.size() / 2;
+            const auto before = d.curveDb;
+            proc.beginHandStroke();
+            proc.drawHand (f0, 6.0f, f0 + 20, 6.0f);
+            proc.drawHand (f0 + 20, 6.0f, f0 + 40, -6.0f);
+            proc.endHandStroke();
+            proc.getDisplay (d, gen);
+            const bool flat = std::abs (d.curveDb[(size_t) f0 + 10] - 6.0f) < 0.1f;
+            const bool slope = std::abs (d.curveDb[(size_t) f0 + 30] - 0.0f) < 0.4f;
+            const bool outside = std::abs (d.curveDb[(size_t) f0 - 20] - before[(size_t) f0 - 20]) < 0.01f;
+            juce::MemoryBlock state;
+            proc.getStateInformation (state);
+            LevelProcessor again;
+            again.setStateInformation (state.getData(), (int) state.getSize());
+            LevelProcessor::Display d2; int g2 = -1;
+            again.getDisplay (d2, g2);
+            const bool saved = d2.curveDb.size() == d.curveDb.size() && std::abs (d2.curveDb[(size_t) f0 + 10] - 6.0f) < 0.1f;
+            proc.undo();
+            proc.getDisplay (d, gen);
+            const bool undone = std::abs (d.curveDb[(size_t) f0 + 10] - before[(size_t) f0 + 10]) < 0.01f;
+            proc.redo();
+            proc.getDisplay (d, gen);
+            const bool redone = std::abs (d.curveDb[(size_t) f0 + 10] - 6.0f) < 0.1f;
+            proc.clearHand (0, (int) d.curveDb.size());
+            proc.getDisplay (d, gen);
+            const bool cleared = std::abs (d.curveDb[(size_t) f0 + 10] - before[(size_t) f0 + 10]) < 0.01f;
+            std::cout << "         drawn: flat " << flat << " slope " << slope << " outside untouched " << outside << " saved " << saved
+                      << " undo " << undone << " redo " << redone << " rubbed out " << cleared << std::endl;
+            check (flat && slope && outside && saved && undone && redone && cleared,
+                   "Cmd + drag draws the white line exactly where the mouse goes; saved with the song; DESHACER/REHACER; Cmd + right-click rubs it out");
+        }
+
         // Cmd + click: listening inside the plugin while the song is stopped.
         {
             head.playing = false;
@@ -938,6 +973,25 @@ void testPlugin (const juce::String& screenshot)
             proc.resetBreath (idx);
             e->getPanel().getScreen().setView (0.0, 1.0);
             e->getPanel().getScreen().selectSegment (-1);
+        }
+        // Cmd + drag: a hand-drawn dip and bump on the white line.
+        {
+            LevelProcessor::Display d;
+            int gen = -1;
+            proc.getDisplay (d, gen);
+            const double n = (double) d.peak.size();
+            const int f0 = 1300;
+            proc.beginHandStroke();
+            proc.drawHand (f0, -2.0f, f0 + 60, -9.0f);
+            proc.drawHand (f0 + 60, -9.0f, f0 + 120, -9.0f);
+            proc.drawHand (f0 + 120, -9.0f, f0 + 180, 4.0f);
+            proc.drawHand (f0 + 180, 4.0f, f0 + 260, 2.0f);
+            proc.endHandStroke();
+            e->getPanel().getScreen().setView ((f0 - 200) / n, 700.0 / n);
+            e->refreshNow();
+            save (*ed, out.getSiblingFile (out.getFileNameWithoutExtension() + "-dibujo.png"), 2.0f);
+            proc.clearHand (0, (int) n);
+            e->getPanel().getScreen().setView (0.0, 1.0);
         }
         head.playing = false;
 

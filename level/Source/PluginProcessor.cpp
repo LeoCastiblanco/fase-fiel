@@ -548,6 +548,61 @@ int LevelProcessor::addVoicePiece (int start, int end)
     return idx;
 }
 
+void LevelProcessor::beginHandStroke()
+{
+    commitPendingKnobs();
+    const juce::ScopedLock l (analysisLock);
+    if (! analysis.isValid()) { strokeBase.clear(); return; }
+    auto noHand = analysis;
+    noHand.handDb.clear();
+    strokeBase = LevelEngine::computeCurve (noHand, currentSettings());
+    if (analysis.handDb.size() != (size_t) analysis.numFrames())
+        analysis.handDb.assign ((size_t) analysis.numFrames(), 0.0f);
+}
+
+void LevelProcessor::drawHand (int f0, float db0, int f1, float db1)
+{
+    {
+        const juce::ScopedLock l (analysisLock);
+        const int n = analysis.numFrames();
+        if (strokeBase.size() != (size_t) n || analysis.handDb.size() != (size_t) n) return;
+        if (f1 < f0) { std::swap (f0, f1); std::swap (db0, db1); }
+        const int a = juce::jlimit (0, n - 1, f0), b = juce::jlimit (0, n - 1, f1);
+        for (int f = a; f <= b; ++f)
+        {
+            if (strokeBase[(size_t) f] <= -79.9f) continue; // a muted breath stays muted
+            const float t = f1 > f0 ? (float) (f - f0) / (float) (f1 - f0) : 0.0f;
+            const float want = juce::jlimit (-24.0f, 24.0f, db0 + t * (db1 - db0));
+            analysis.handDb[(size_t) f] = want - strokeBase[(size_t) f];
+        }
+    }
+    markEdited();
+    rebuildCurve();
+}
+
+void LevelProcessor::endHandStroke()
+{
+    strokeBase.clear();
+    strokeBase.shrink_to_fit();
+}
+
+void LevelProcessor::clearHand (int f0, int f1)
+{
+    commitPendingKnobs();
+    {
+        const juce::ScopedLock l (analysisLock);
+        auto& h = analysis.handDb;
+        if (h.empty()) return;
+        const int n = (int) h.size();
+        for (int f = juce::jlimit (0, n, juce::jmin (f0, f1)); f < juce::jlimit (0, n, juce::jmax (f0, f1)); ++f) h[(size_t) f] = 0.0f;
+        bool any = false;
+        for (auto v : h) any = any || v != 0.0f;
+        if (! any) h.clear();
+    }
+    markEdited();
+    rebuildCurve();
+}
+
 void LevelProcessor::removeSegment (int segment)
 {
     commitPendingKnobs();
@@ -623,7 +678,7 @@ bool LevelProcessor::UndoState::sameAs (const UndoState& o) const noexcept
 {
     for (int i = 0; i < 6; ++i)
         if (! juce::approximatelyEqual (values[i], o.values[i])) return false;
-    if (analysisId != o.analysisId || segments.size() != o.segments.size()) return false;
+    if (analysisId != o.analysisId || segments.size() != o.segments.size() || handDb != o.handDb) return false;
     for (size_t i = 0; i < segments.size(); ++i)
     {
         const auto& a = segments[i]; const auto& b = o.segments[i];
@@ -640,6 +695,7 @@ LevelProcessor::UndoState LevelProcessor::captureUndoState() const
         if (auto* v = apvts.getRawParameterValue (undoParamIds[i])) u.values[i] = v->load();
     const juce::ScopedLock l (analysisLock);
     u.segments = analysis.segments;
+    u.handDb = analysis.handDb;
     u.analysisId = analysisId;
     return u;
 }
@@ -662,6 +718,7 @@ void LevelProcessor::applyUndoState (const UndoState& u)
         if (u.analysisId == analysisId) // a cut changes how many pieces there are: restore them all
         {
             analysis.segments = u.segments;
+            analysis.handDb = u.handDb;
             segs = true;
         }
     }

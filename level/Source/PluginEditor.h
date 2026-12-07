@@ -53,6 +53,10 @@ private:
     float dragStartDb = 0.0f;
     double panAnchor = -1.0;
     bool draggingBreath = false, voicePending = false, selecting = false;
+    bool cmdPending = false, drawingHand = false;
+    int lastDrawFrame = 0;
+    float lastDrawDb = 0.0f, drawCursorDb = 0.0f, drawCursorX = 0.0f;
+    float dbAtY (float y) const;
     int selA = -1, selB = -1, candidate = -1;
     int pressFrame = 0;
     int voicePieceAtX (float x) const;

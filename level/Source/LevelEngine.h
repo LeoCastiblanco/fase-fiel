@@ -47,6 +47,7 @@ namespace LevelEngine
         std::vector<std::uint8_t> peak;    // waveform overview per frame (0..255, dB scale)
         std::vector<Segment> segments;     // every unpitched run (breaths and consonants)
         float referenceDb = -20.0f;        // typical loudness of the voice in this take
+        std::vector<float> handDb;         // dB drawn by hand on the white line (Cmd + drag), on top of everything; empty = none
 
         bool isValid() const noexcept { return hop > 0 && ! envelope.empty() && envelope.size() == kind.size(); }
         int numFrames() const noexcept { return (int) envelope.size(); }
