@@ -944,6 +944,8 @@ CleanPanel::CleanPanel (CleanProcessor& p)
              &screen, &dragTile, &meter, &captureButton, &listen, &loadButton, &clearButton, &exportButton, &undoButton, &redoButton,
              &threshold, &pre, &tail, &join })
         addAndMakeVisible (c);
+    help.setContent (cleanHelp(), amber);
+    addAndMakeVisible (help);
     setSize (CleanEditor::baseWidth, CleanEditor::baseHeight);
     startTimerHz (30);
 }
@@ -1009,6 +1011,14 @@ void CleanPanel::resized()
     exportButton.setBounds (656, 638, 156, 52);
     dragTile.setBounds (818, 638, 146, 52);
     listen.setBounds (970, 650, 206, 28);
+
+    // Help hotspot over "CLEAN" (drawn in paint, right after the LACH logo).
+    float x = 28.0f;
+    if (brandLogo.isValid())
+        x += 26.0f * (float) brandLogo.getWidth() / (float) juce::jmax (1, brandLogo.getHeight()) + 16.0f;
+    const float w = juce::GlyphArrangement::getStringWidth (wide (24.0f, 0.12f), "CLEAN");
+    help.setBounds (juce::Rectangle<float> (x - 4.0f, 19.0f, w + 24.0f, 36.0f).toNearestInt());
+    help.setBadgeSize (14.0f);
 }
 
 void CleanPanel::paint (juce::Graphics& g)
