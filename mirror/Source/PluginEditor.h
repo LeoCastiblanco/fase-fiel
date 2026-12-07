@@ -133,7 +133,7 @@ private:
     juce::TextButton newTakeButton { juce::String::fromUTF8 ("NUEVA TOMA") };
     juce::TextButton undoButton { "DESHACER" }, redoButton { "REHACER" };
     juce::TextButton voz { "VOZ" }, guitarra { "GUITARRA" };
-    juce::TextButton v1 { "1" }, v2 { "2" }, v4 { "4" };
+    juce::TextButton v1 { "1" }, v2 { "2" };
     // Mixer: ORIGINAL, DOBLE L, DOBLE R, each with M (mute), S (solo) and a volume fader.
     juce::TextButton muteB[3], soloB[3];
     juce::Slider chanVol[3];

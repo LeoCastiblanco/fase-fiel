@@ -48,6 +48,8 @@ LabelledKnob::LabelledKnob (juce::AudioProcessorValueTreeState& state, const juc
     slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.22f, juce::MathConstants<float>::pi * 2.78f, true);
     addAndMakeVisible (slider);
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
+    // The value under the knob follows the knob (also while the song plays).
+    slider.onValueChange = [this] { repaint(); };
     if (auto* p = state.getParameter (paramId))
         slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
 }
@@ -797,18 +799,16 @@ MirrorPanel::MirrorPanel (MirrorProcessor& p)
     redoButton.onClick = [this] { proc.redo(); timerCallback(); };
     setWantsKeyboardFocus (true);
 
-    for (auto* b : { &voz, &guitarra, &v1, &v2, &v4 })
+    for (auto* b : { &voz, &guitarra, &v1, &v2 })
         b->getProperties().set ("segment", true);
     voz.onClick = [this] { setChoice ("source", 0); };
     guitarra.onClick = [this] { setChoice ("source", 1); };
     v1.onClick = [this] { setChoice ("voices", 0); };
     v2.onClick = [this] { setChoice ("voices", 1); };
-    v4.onClick = [this] { setChoice ("voices", 2); };
     voz.setTooltip (juce::String::fromUTF8 ("Para voces: cambia afinación, vibrato y formantes, y hace el aire nuevo."));
     guitarra.setTooltip (juce::String::fromUTF8 ("Para guitarras y acordes: mueve el tiempo nota por nota con una afinación muy lenta, como cinta."));
     v1.setTooltip (juce::String::fromUTF8 ("Un doble (igual en los dos lados)."));
     v2.setTooltip (juce::String::fromUTF8 ("Dos dobles: uno a la izquierda y otro a la derecha."));
-    v4.setTooltip (juce::String::fromUTF8 ("Cuatro dobles: dos por lado, más grueso."));
 
     {
         const char* const ids[3] = { "orig", "dubl", "dubr" };
@@ -849,7 +849,7 @@ MirrorPanel::MirrorPanel (MirrorProcessor& p)
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &meter, &captureButton, &newTakeButton, &loadButton, &clearButton, &undoButton, &redoButton,
-             &voz, &guitarra, &v1, &v2, &v4,
+             &voz, &guitarra, &v1, &v2,
              &timing, &pitch, &vibrato, &vari, &formant, &ess, &breath, &width })
         addAndMakeVisible (c);
     help.setContent (mirrorHelp(), juce::Colour (0xff2cc6dc));
@@ -913,7 +913,6 @@ void MirrorPanel::timerCallback()
     guitarra.setToggleState (src == 1, juce::dontSendNotification);
     v1.setToggleState (vo == 0, juce::dontSendNotification);
     v2.setToggleState (vo == 1, juce::dontSendNotification);
-    v4.setToggleState (vo == 2, juce::dontSendNotification);
 
     const auto status = statusText();
     const bool rendering = proc.isRendering();
@@ -935,9 +934,8 @@ void MirrorPanel::resized()
 
     voz.setBounds (24, 406, 78, 28);
     guitarra.setBounds (102, 406, 104, 28);
-    v1.setBounds (24, 456, 60, 28);
-    v2.setBounds (84, 456, 60, 28);
-    v4.setBounds (144, 456, 62, 28);
+    v1.setBounds (24, 456, 91, 28);
+    v2.setBounds (115, 456, 91, 28);
     for (int c = 0; c < 3; ++c)
     {
         const int y = 506 + c * 27;

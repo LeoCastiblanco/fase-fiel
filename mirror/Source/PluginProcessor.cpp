@@ -92,7 +92,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout MirrorProcessor::createLayou
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "source", 1 }, "Fuente",
                                                         StringArray { "VOZ", "GUITARRA" }, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "voices", 1 }, "Dobles",
-                                                        StringArray { "1", "2", "4" }, 1));
+                                                        StringArray { "1", "2" }, 1));
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "seed", 1 }, "Toma", 1, 9999, 1));
     // Mixer. The original starts muted: the plugin goes on a copy of the track, so by default
     // only the two doubles sound (one left, one right, nothing in the centre).
@@ -161,7 +161,7 @@ MirrorEngine::Settings MirrorProcessor::mirrorSettings() const
     m.formant = formantParam->load() / 100.0f;
     m.guitar = sourceParam->load() > 0.5f;
     const int vi = juce::roundToInt (voicesParam->load());
-    m.voices = vi == 0 ? 1 : (vi == 2 ? 4 : 2);
+    m.voices = vi == 0 ? 1 : 2;
     m.seed = juce::roundToInt (seedParam->load());
     return m;
 }
