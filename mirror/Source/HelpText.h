@@ -30,13 +30,14 @@ inline lach::HelpContent mirrorHelp()
                 { u8 ("Shift + rueda / Shift + arrastrar"), u8 ("Te mueves hacia los lados.") },
                 { u8 ("Arrastrar un archivo encima"), u8 ("Suelta aquí la voz o la guitarra ya consolidada (Cmd+J) en vez de capturarla.") },
             } },
-            { u8 ("FUENTE, DOBLES y SALIDA"), {
+            { u8 ("FUENTE, DOBLES y MEZCLA"), {
                 { u8 ("VOZ"), u8 ("Para voces: cambia afinación, vibrato y formantes, y hace el aire nuevo.") },
                 { u8 ("GUITARRA"), u8 ("Para guitarras y acordes: mueve el tiempo nota por nota con una afinación muy lenta, como cinta.") },
                 { u8 ("DOBLES: 1 / 2 / 4"), u8 ("1: un doble (igual en los dos lados). 2: uno a la izquierda y otro a la derecha. 4: dos por lado, más grueso.") },
-                { u8 ("SALIDA"), u8 ("SOLO DOBLES L/R: nada en el centro (pon el plugin en una copia de la pista). ORIGINAL L + DOBLE R: tu toma a la izquierda y un doble a la derecha. "
-                                     "ORIGINAL + DOBLES: todo junto.") },
-                { u8 ("VOLUMEN DOBLES"), u8 ("Volumen de los dobles. Doble clic: 0 dB.") },
+                { u8 ("MEZCLA: ORIGINAL / DOBLE L / DOBLE R"), u8 ("Un canal para tu voz original (al centro) y uno para cada doble. La barra es el volumen (doble clic: 0 dB). "
+                                                                 "La original empieza en mute, porque el plugin va en una copia de la pista: así solo suenan los dobles, uno a cada lado.") },
+                { u8 ("M (mute)"), u8 ("Silencia ese canal.") },
+                { u8 ("S (solo)"), u8 ("Escuchas solo ese canal; si prendes varios solos, suenan esos. Por ejemplo S en DOBLE L para oír solo el doble izquierdo.") },
             } },
             { u8 ("Perillas"), {
                 { u8 ("TIMING"), u8 ("Qué tan lejos cae cada sílaba de la original (unos ms antes o después, distinto en cada sílaba). 15 a 25 ms suena a otra toma real.") },

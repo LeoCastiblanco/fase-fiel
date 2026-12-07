@@ -134,10 +134,11 @@ private:
     juce::TextButton undoButton { "DESHACER" }, redoButton { "REHACER" };
     juce::TextButton voz { "VOZ" }, guitarra { "GUITARRA" };
     juce::TextButton v1 { "1" }, v2 { "2" }, v4 { "4" };
-    juce::ComboBox outputBox;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> outputAtt;
-    juce::Slider dubVol;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> dubVolAtt;
+    // Mixer: ORIGINAL, DOBLE L, DOBLE R, each with M (mute), S (solo) and a volume fader.
+    juce::TextButton muteB[3], soloB[3];
+    juce::Slider chanVol[3];
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> muteAtt[3], soloAtt[3];
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> volAtt[3];
     bool keyPressed (const juce::KeyPress&) override;
     std::unique_ptr<juce::FileChooser> chooser;
     bool dragHover = false;

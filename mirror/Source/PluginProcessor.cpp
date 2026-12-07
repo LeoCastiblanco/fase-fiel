@@ -31,8 +31,13 @@ MirrorProcessor::MirrorProcessor()
     sourceParam  = apvts.getRawParameterValue ("source");
     voicesParam  = apvts.getRawParameterValue ("voices");
     seedParam    = apvts.getRawParameterValue ("seed");
-    outputParam  = apvts.getRawParameterValue ("output");
-    dubVolParam  = apvts.getRawParameterValue ("dubvol");
+    const char* const chanIds[3] = { "orig", "dubl", "dubr" };
+    for (int c = 0; c < 3; ++c)
+    {
+        volParam[c]  = apvts.getRawParameterValue (juce::String (chanIds[c]) + "vol");
+        muteParam[c] = apvts.getRawParameterValue (juce::String (chanIds[c]) + "mute");
+        soloParam[c] = apvts.getRawParameterValue (juce::String (chanIds[c]) + "solo");
+    }
     for (auto& c : chunks) c.store (nullptr);
     startTimerHz (10);
 }
@@ -89,10 +94,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout MirrorProcessor::createLayou
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "voices", 1 }, "Dobles",
                                                         StringArray { "1", "2", "4" }, 1));
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "seed", 1 }, "Toma", 1, 9999, 1));
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "output", 1 }, "Salida",
-                                                        StringArray { "SOLO DOBLES L/R", "ORIGINAL L + DOBLE R", "ORIGINAL + DOBLES" }, 0));
-    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "dubvol", 1 }, "Volumen dobles",
-                                                       NormalisableRange<float> (-24.0f, 6.0f, 0.1f), 0.0f, db));
+    // Mixer. The original starts muted: the plugin goes on a copy of the track, so by default
+    // only the two doubles sound (one left, one right, nothing in the centre).
+    const char* const chanIds[3] = { "orig", "dubl", "dubr" };
+    const char* const chanNames[3] = { "Original", "Doble L", "Doble R" };
+    for (int c = 0; c < 3; ++c)
+    {
+        const String id (chanIds[c]), nm (chanNames[c]);
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "vol", 1 }, nm + " volumen",
+                                                           NormalisableRange<float> (-30.0f, 6.0f, 0.1f), 0.0f, db));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { id + "mute", 1 }, nm + " mute", c == 0));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { id + "solo", 1 }, nm + " solo", false));
+    }
     return layout;
 }
 
@@ -107,9 +120,12 @@ bool MirrorProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void MirrorProcessor::prepareToPlay (double sampleRate, int)
 {
     currentRate = sampleRate;
-    volSmooth.reset (sampleRate, 0.03);
     widthSmooth.reset (sampleRate, 0.03);
-    volSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (dubVolParam->load()));
+    for (int c = 0; c < 3; ++c)
+    {
+        chanSmooth[c].reset (sampleRate, 0.02);
+        chanSmooth[c].setCurrentAndTargetValue (channelGain (c));
+    }
     widthSmooth.setCurrentAndTargetValue (widthParam->load() / 100.0f);
 
     // A curve made at another sample rate no longer lines up with the song.
@@ -126,6 +142,13 @@ LevelEngine::Settings MirrorProcessor::currentSettings() const
     s.speed = 1;
     s.essDb = essParam->load();
     return s;
+}
+
+float MirrorProcessor::channelGain (int c) const noexcept
+{
+    const bool anySolo = soloParam[0]->load() > 0.5f || soloParam[1]->load() > 0.5f || soloParam[2]->load() > 0.5f;
+    const bool on = anySolo ? soloParam[c]->load() > 0.5f : muteParam[c]->load() < 0.5f;
+    return on ? juce::Decibels::decibelsToGain (volParam[c]->load()) : 0.0f;
 }
 
 MirrorEngine::Settings MirrorProcessor::mirrorSettings() const
@@ -169,6 +192,19 @@ void MirrorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         const float p = peakOf (buffer.getReadPointer (juce::jmin (c, numCh - 1)), n);
         outMeter[c] = juce::jmax (p, outMeter[c].load() * 0.88f);
         if (p > 1.0f) clipped = true;
+    }
+}
+
+void MirrorProcessor::applyOriginalOnly (juce::AudioBuffer<float>& buffer, int numCh)
+{
+    const int n = buffer.getNumSamples();
+    for (int c = 0; c < 3; ++c) chanSmooth[c].setTargetValue (channelGain (c));
+    for (int i = 0; i < n; ++i)
+    {
+        const float g = chanSmooth[0].getNextValue();
+        chanSmooth[1].getNextValue();
+        chanSmooth[2].getNextValue();
+        for (int c = 0; c < numCh; ++c) buffer.setSample (c, i, buffer.getSample (c, i) * g);
     }
 }
 
@@ -288,9 +324,8 @@ void MirrorProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
         return; // untouched until we know where the voice sits
     }
 
-    // --- The doubles: one hard left, one hard right (SALIDA chooses what goes with them).
-    const int mode = juce::jlimit (0, 2, juce::roundToInt (outputParam->load()));
-    volSmooth.setTargetValue (juce::Decibels::decibelsToGain (dubVolParam->load()));
+    // --- The mixer: the original (centre) and the doubles (one hard left, one hard right).
+    for (int c = 0; c < 3; ++c) chanSmooth[c].setTargetValue (channelGain (c));
     widthSmooth.setTargetValue (widthParam->load() / 100.0f);
     if (playing && previewOn.load()) previewOn = false;
     const bool previewing = st == Stage::ready && ! playing && (previewOn.load() || previewFade > 0.0f);
@@ -300,8 +335,9 @@ void MirrorProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
     if (st != Stage::ready || (! playing && ! previewing))
     {
         if (! playing) previewFade = 0.0f;
-        // Until the doubles exist the track sounds as it is; stopped, the doubles track is quiet.
-        if (st == Stage::ready && mode == 0) buffer.clear();
+        // Until the doubles exist the track sounds as it is; stopped, only the original
+        // (through its fader) can sound.
+        if (st == Stage::ready) applyOriginalOnly (buffer, numCh);
         currentGainDb = 0.0f;
         return;
     }
@@ -310,7 +346,7 @@ void MirrorProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
     const juce::SpinLock::ScopedTryLockType cl (curveLock);
     if (! dl.isLocked() || dubs == nullptr || ! dubs->res.isValid())
     {
-        if (mode == 0) buffer.clear();
+        applyOriginalOnly (buffer, numCh);
         return;
     }
     const auto& R = dubs->res;
@@ -345,15 +381,13 @@ void MirrorProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
             }
         }
         const float w = widthSmooth.getNextValue();
-        const float v = volSmooth.getNextValue() * fade;
+        const float go = chanSmooth[0].getNextValue();
+        l *= chanSmooth[1].getNextValue() * fade;
+        r *= chanSmooth[2].getNextValue() * fade;
         const float a = 0.5f + 0.5f * w, b = 0.5f - 0.5f * w;
-        const float L = (l * a + r * b) * v, Rr = (r * a + l * b) * v;
-        const float inL = ch[0][i], inR = ch[1] != nullptr ? ch[1][i] : inL;
-        const float inMono = 0.5f * (inL + inR);
-        float outL = L, outR = Rr;
-        if (previewing) { outL = L; outR = Rr; }
-        else if (mode == 1) { outL = inMono; outR = r * v; }
-        else if (mode == 2) { outL = inL + L; outR = inR + Rr; }
+        const float inL = previewing ? 0.0f : ch[0][i], inR = previewing ? 0.0f : (ch[1] != nullptr ? ch[1][i] : inL);
+        const float outL = inL * go + l * a + r * b;
+        const float outR = inR * go + r * a + l * b;
         if (ch[1] != nullptr) { ch[0][i] = outL; ch[1][i] = outR; }
         else ch[0][i] = 0.5f * (outL + outR);
         if (! previewing || previewFade > 0.0f || previewOn.load()) ++p;
@@ -666,9 +700,11 @@ void MirrorProcessor::resetBreath (int segment) { setBreathOffset (segment, 0.0f
 //==============================================================================
 namespace
 {
-    constexpr int numUndoParams = 13;
+    constexpr int numUndoParams = 20;
     const char* const undoParamIds[numUndoParams] = { "timing", "pitch", "vibrato", "vari", "formant", "ess", "breath",
-                                                      "width", "source", "voices", "seed", "output", "dubvol" };
+                                                      "width", "source", "voices", "seed",
+                                                      "origvol", "origmute", "origsolo", "dublvol", "dublmute", "dublsolo",
+                                                      "dubrvol", "dubrmute", "dubrsolo" };
 }
 
 bool MirrorProcessor::UndoState::sameAs (const UndoState& o) const noexcept
@@ -1027,9 +1063,10 @@ void MirrorProcessor::launchExport()
     const auto target = getExportFile();
     const int gen = exportedGeneration;
     const float w = widthParam->load() / 100.0f;
-    const float vol = juce::Decibels::decibelsToGain (dubVolParam->load());
+    const float volL = juce::Decibels::decibelsToGain (volParam[1]->load());
+    const float volR = juce::Decibels::decibelsToGain (volParam[2]->load());
     const double sr = captureRate > 0.0 ? captureRate : currentRate;
-    pool.addJob ([this, lin = std::move (lin), curveHop, origin, target, gen, w, vol, sr]
+    pool.addJob ([this, lin = std::move (lin), curveHop, origin, target, gen, w, volL, volR, sr]
     {
         juce::AudioBuffer<float> block (2, 8192);
         target.getParentDirectory().createDirectory();
@@ -1069,9 +1106,9 @@ void MirrorProcessor::launchExport()
                     const auto p = done + i;
                     const float gl = LevelEngine::gainAt (lin, curveHop, (juce::int64) (MirrorEngine::frameValueAt (R.srcLeft, R.hop, p) * R.hop));
                     const float gr = LevelEngine::gainAt (lin, curveHop, (juce::int64) (MirrorEngine::frameValueAt (R.srcRight, R.hop, p) * R.hop));
-                    const float l = R.left[(size_t) p] * gl, r = R.right[(size_t) p] * gr;
-                    block.setSample (0, i, (l * a + r * b) * vol);
-                    block.setSample (1, i, (r * a + l * b) * vol);
+                    const float l = R.left[(size_t) p] * gl * volL, r = R.right[(size_t) p] * gr * volR;
+                    block.setSample (0, i, l * a + r * b);
+                    block.setSample (1, i, r * a + l * b);
                 }
                 wr->writeFromAudioSampleBuffer (block, 0, count);
                 done += count;

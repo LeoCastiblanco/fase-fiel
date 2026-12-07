@@ -361,6 +361,24 @@ void testPlugin (const juce::String& screenshot)
         }
     check (breaths > 0 && breathsQuiet >= breaths * 3 / 4, "breaths taken out of the doubles (" + juce::String (breathsQuiet) + " of " + juce::String (breaths) + ")");
 
+    // Mixer: S on DOBLE L = only the left double; unmuting the original brings it back in the centre.
+    {
+        auto set = [&] (const char* id, float v) { auto* prm = proc.apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+        set ("dublsolo", 1.0f);
+        runPass (proc, false);
+        check (rmsDb (outR, 0, 16, sr) < -80.0 && rmsDb (outL, 0, 16, sr) > -40.0, "S on DOBLE L: only the left double sounds");
+        set ("dublsolo", 0.0f);
+        set ("origmute", 0.0f);
+        set ("dublmute", 1.0f);
+        set ("dubrmute", 1.0f);
+        runPass (proc, false);
+        check (corr (outL, song.audio) > 0.99, "ORIGINAL unmuted, doubles muted: the original voice comes through");
+        set ("origvol", -6.0f);
+        runPass (proc, false);
+        check (std::abs ((rmsDb (outL, 0, 16, sr) - rmsDb (song.audio, 0, 16, sr)) + 6.0) < 0.3, "ORIGINAL fader at -6 dB");
+        set ("origvol", 0.0f); set ("origmute", 1.0f); set ("dublmute", 0.0f); set ("dubrmute", 0.0f);
+    }
+
     // Save / restore (a reopened song): the doubles come back.
     juce::MemoryBlock state;
     proc.getStateInformation (state);

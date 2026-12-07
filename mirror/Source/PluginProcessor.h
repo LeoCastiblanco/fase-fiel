@@ -93,6 +93,8 @@ public:
     /** NUEVA TOMA: another random performance for the doubles. */
     void newTake();
     MirrorEngine::Settings mirrorSettings() const;
+    /** Mixer gain of a channel (0 ORIGINAL, 1 DOBLE L, 2 DOBLE R) after mute / solo. */
+    float channelGain (int c) const noexcept;
 
     Stage getStage() const noexcept { return stage.load(); }
     double getProgress() const noexcept { return progress.load(); }
@@ -142,6 +144,7 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void process (juce::AudioBuffer<float>&, juce::MidiBuffer&);
+    void applyOriginalOnly (juce::AudioBuffer<float>&, int numCh);
     void timerCallback() override;
     void cancelBackgroundWork();
     void launchAnalysis();
@@ -183,7 +186,7 @@ private:
 
     struct UndoState
     {
-        float values[13] {};
+        float values[20] {};
         std::vector<LevelEngine::Segment> segments;
         int analysisId = 0;
         bool sameAs (const UndoState&) const noexcept;
@@ -271,9 +274,12 @@ private:
     std::atomic<float>* sourceParam = nullptr;
     std::atomic<float>* voicesParam = nullptr;
     std::atomic<float>* seedParam = nullptr;
-    std::atomic<float>* outputParam = nullptr;
-    std::atomic<float>* dubVolParam = nullptr;
-    juce::LinearSmoothedValue<float> volSmooth, widthSmooth;
+    // Mixer: ORIGINAL, DOBLE L, DOBLE R (volume, mute, solo).
+    std::atomic<float>* volParam[3] {};
+    std::atomic<float>* muteParam[3] {};
+    std::atomic<float>* soloParam[3] {};
+    juce::LinearSmoothedValue<float> chanSmooth[3], widthSmooth;
+
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MirrorProcessor)
 };

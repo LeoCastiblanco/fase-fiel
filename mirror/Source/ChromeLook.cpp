@@ -161,7 +161,7 @@ void ChromeLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const
 {
     auto r = b.getLocalBounds().toFloat().reduced (1.0f);
     const bool isDark = (bool) b.getProperties().getWithDefault ("dark", false);
-    const bool on = b.getToggleState() && b.getClickingTogglesState() == false && (bool) b.getProperties().getWithDefault ("segment", false);
+    const bool on = b.getToggleState() && (bool) b.getProperties().getWithDefault ("segment", false);
     const float rad = 6.0f;
     g.setColour (juce::Colours::black.withAlpha (0.25f));
     g.fillRoundedRectangle (r.translated (0.0f, 1.5f), rad);

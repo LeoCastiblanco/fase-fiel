@@ -309,11 +309,13 @@ void MirrorScreen::paint (juce::Graphics& g)
             g.setColour (col);
             g.drawVerticalLine ((int) x, mid - hgt, mid + hgt);
         };
-        bar (0, po, recording ? rec : white.withAlpha (0.85f), juce::Colours::transparentBlack);
+        // A lane whose channel is muted (or not soloed) in the mixer is drawn faint.
+        auto dim = [&] (int ch, juce::Colour col) { return (! recording && proc.channelGain (ch) <= 0.0f) ? col.withMultipliedAlpha (0.3f) : col; };
+        bar (0, po, recording ? rec : dim (0, white.withAlpha (0.85f)), juce::Colours::transparentBlack);
         if (haveDubs)
         {
-            bar (1, pl, cyan, glowC);
-            bar (2, pr, green, glowG);
+            bar (1, pl, dim (1, cyan), dim (1, glowC));
+            bar (2, pr, dim (2, green), dim (2, glowG));
         }
     }
 
@@ -808,22 +810,46 @@ MirrorPanel::MirrorPanel (MirrorProcessor& p)
     v2.setTooltip (juce::String::fromUTF8 ("Dos dobles: uno a la izquierda y otro a la derecha."));
     v4.setTooltip (juce::String::fromUTF8 ("Cuatro dobles: dos por lado, más grueso."));
 
-    if (auto* op = dynamic_cast<juce::AudioParameterChoice*> (p.apvts.getParameter ("output")))
-        outputBox.addItemList (op->choices, 1);
-    outputBox.setTooltip (juce::String::fromUTF8 ("SOLO DOBLES L/R: nada en el centro (pon el plugin en una copia de la pista). "
-                                                  "ORIGINAL L + DOBLE R: tu toma a la izquierda y un doble a la derecha. ORIGINAL + DOBLES: todo junto."));
-    outputAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.apvts, "output", outputBox);
-    dubVol.setSliderStyle (juce::Slider::LinearHorizontal);
-    dubVol.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    dubVol.setColour (juce::Slider::rotarySliderFillColourId, cyan);
-    dubVol.setTooltip (juce::String::fromUTF8 ("Volumen de los dobles. Doble clic: 0 dB."));
-    dubVolAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "dubvol", dubVol);
-    dubVol.setDoubleClickReturnValue (true, 0.0);
-    dubVol.onValueChange = [this] { repaint (22, 548, 190, 18); };
+    {
+        const char* const ids[3] = { "orig", "dubl", "dubr" };
+        const juce::Colour cols[3] = { white.darker (0.35f), cyan, green };
+        const char* const names[3] = { "la voz original (centro)", "el doble izquierdo (L)", "el doble derecho (R)" };
+        for (int c = 0; c < 3; ++c)
+        {
+            const juce::String id (ids[c]);
+            for (auto* b : { &muteB[c], &soloB[c] })
+            {
+                b->getProperties().set ("segment", true);
+                b->setClickingTogglesState (true);
+                addAndMakeVisible (b);
+            }
+            muteB[c].setButtonText ("M");
+            soloB[c].setButtonText ("S");
+            muteB[c].setColour (juce::TextButton::textColourOnId, rec);
+            soloB[c].setColour (juce::TextButton::textColourOnId, juce::Colour (0xffe8c547));
+            muteB[c].setTooltip (juce::String::fromUTF8 ("Mute: silencia ") + juce::String::fromUTF8 (names[c]) + ".");
+            soloB[c].setTooltip (juce::String::fromUTF8 ("Solo: escuchas solo ") + juce::String::fromUTF8 (names[c])
+                                 + juce::String::fromUTF8 (" (puedes prender varios solos a la vez)."));
+            muteB[c].onStateChange = [this] { screen.repaint(); };
+            soloB[c].onStateChange = [this] { screen.repaint(); };
+            muteAtt[c] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, id + "mute", muteB[c]);
+            soloAtt[c] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, id + "solo", soloB[c]);
+            auto& v = chanVol[c];
+            v.setSliderStyle (juce::Slider::LinearHorizontal);
+            v.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+            v.setColour (juce::Slider::rotarySliderFillColourId, cols[c]);
+            v.setPopupDisplayEnabled (true, true, this);
+            v.setTooltip (juce::String::fromUTF8 ("Volumen de ") + juce::String::fromUTF8 (names[c]) + juce::String::fromUTF8 (". Doble clic: 0 dB."));
+            volAtt[c] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, id + "vol", v);
+            v.setDoubleClickReturnValue (true, 0.0);
+            v.onValueChange = [this] { repaint (22, 486, 190, 100); screen.repaint(); };
+            addAndMakeVisible (v);
+        }
+    }
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &meter, &captureButton, &newTakeButton, &loadButton, &clearButton, &undoButton, &redoButton,
-             &voz, &guitarra, &v1, &v2, &v4, &outputBox, &dubVol,
+             &voz, &guitarra, &v1, &v2, &v4,
              &timing, &pitch, &vibrato, &vari, &formant, &ess, &breath, &width })
         addAndMakeVisible (c);
     help.setContent (mirrorHelp(), juce::Colour (0xff2cc6dc));
@@ -907,13 +933,18 @@ void MirrorPanel::resized()
     meter.setBounds (800, 18, 278, 44);
     screen.setBounds (22, 74, 1056, 300);
 
-    voz.setBounds (24, 410, 78, 30);
-    guitarra.setBounds (102, 410, 104, 30);
-    v1.setBounds (24, 466, 60, 30);
-    v2.setBounds (84, 466, 60, 30);
-    v4.setBounds (144, 466, 62, 30);
-    outputBox.setBounds (24, 520, 182, 26);
-    dubVol.setBounds (24, 566, 182, 20);
+    voz.setBounds (24, 406, 78, 28);
+    guitarra.setBounds (102, 406, 104, 28);
+    v1.setBounds (24, 456, 60, 28);
+    v2.setBounds (84, 456, 60, 28);
+    v4.setBounds (144, 456, 62, 28);
+    for (int c = 0; c < 3; ++c)
+    {
+        const int y = 506 + c * 27;
+        muteB[c].setBounds (78, y, 26, 24);
+        soloB[c].setBounds (106, y, 26, 24);
+        chanVol[c].setBounds (136, y, 72, 24);
+    }
 
     LabelledKnob* knobs[] = { &timing, &pitch, &vibrato, &vari, &formant, &ess, &breath, &width };
     for (int i = 0; i < 8; ++i) knobs[i]->setBounds (218 + i * 90, 390, 90, 150);
@@ -977,12 +1008,18 @@ void MirrorPanel::paint (juce::Graphics& g)
         g.setColour (ink);
         g.drawText (t, juce::Rectangle<float> (cx, cy, 190.0f, 14.0f), juce::Justification::centredLeft, false);
     };
-    caption ("FUENTE", 26.0f, 392.0f);
-    caption ("DOBLES", 26.0f, 448.0f);
-    caption ("SALIDA", 26.0f, 503.0f);
+    caption ("FUENTE", 26.0f, 390.0f);
+    caption ("DOBLES", 26.0f, 440.0f);
+    caption ("MEZCLA", 26.0f, 490.0f);
     {
-        const float v = proc.apvts.getRawParameterValue ("dubvol")->load();
-        caption ("VOLUMEN DOBLES  " + juce::String (v > 0.05f ? "+" : "") + juce::String (v, 1) + " dB", 26.0f, 550.0f);
+        const char* const names[3] = { "ORIGINAL", "DOBLE L", "DOBLE R" };
+        const juce::Colour cols[3] = { ink, cyan.darker (0.45f), green.darker (0.45f) };
+        for (int c = 0; c < 3; ++c)
+        {
+            g.setFont (wide (10.0f, 0.06f));
+            g.setColour (cols[c]);
+            g.drawText (names[c], juce::Rectangle<float> (24.0f, 506.0f + c * 27.0f, 54.0f, 24.0f), juce::Justification::centredLeft, false);
+        }
     }
 
     // Status line under the knobs.
