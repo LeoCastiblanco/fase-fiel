@@ -1,0 +1,107 @@
+name: Build LACH Strummer
+
+on:
+  push:
+    branches: [ main, 'claude/**' ]
+    paths: [ 'strummer/**', '.github/workflows/strummer.yml' ]
+  pull_request:
+    paths: [ 'strummer/**', '.github/workflows/strummer.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # lets the build publish the download
+
+defaults:
+  run:
+    working-directory: strummer
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-15-intel   # arm64 runners had no capacity (2026-11-30); universal build either way
+            cmake_extra: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          - name: Windows
+            os: windows-latest
+            cmake_extra: ""
+          - name: Linux
+            os: ubuntu-24.04
+            cmake_extra: ""
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_extra }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Run tests
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a ./build/LACHStrummerTests_artefacts/Release/LACHStrummerTests interfaz.png && LACH_HELP_SHOT=$PWD/interfaz-ayuda.png xvfb-run -a ./build/LACHStrummerTests_artefacts/Release/LACHStrummerTests
+          elif [ -f build/LACHStrummerTests_artefacts/Release/LACHStrummerTests.exe ]; then
+            build/LACHStrummerTests_artefacts/Release/LACHStrummerTests.exe
+          else
+            build/LACHStrummerTests_artefacts/Release/LACHStrummerTests
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p LACHStrummer
+          cp -R "build/LACHStrummer_artefacts/Release/VST3/LACH Strummer.vst3" LACHStrummer/
+          if [ -d "build/LACHStrummer_artefacts/Release/AU/LACH Strummer.component" ]; then
+            cp -R "build/LACHStrummer_artefacts/Release/AU/LACH Strummer.component" LACHStrummer/
+          fi
+          cp README.md LACHStrummer/LEEME.md
+          case "${{ runner.os }}" in
+            macOS)
+              # Sign (ad-hoc) after everything is inside the bundle, so macOS and Ableton accept it.
+              for b in LACHStrummer/*.vst3 LACHStrummer/*.component; do
+                [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
+              done
+              ditto -c -k --keepParent LACHStrummer "LACHStrummer-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path LACHStrummer -DestinationPath LACHStrummer-Windows.zip" ;;
+            *)       zip -qr "LACHStrummer-Linux.zip" LACHStrummer ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LACHStrummer-${{ matrix.name }}
+          path: strummer/LACHStrummer-${{ matrix.name }}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: interfaz
+          path: strummer/interfaz*.png
+
+      # Every push refreshes one Release, so the newest build is always at
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/strummer-descarga/LACHStrummer-macOS.zip
+      - name: Publish release download
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: strummer-descarga
+          target_commitish: ${{ github.sha }}
+          name: LACH Strummer (ultima version)
+          body: |
+            Descarga el zip de tu sistema (Mac: LACHStrummer-macOS.zip), abrelo y sigue LEEME.md.
+          make_latest: false
+          files: strummer/LACHStrummer-${{ matrix.name }}.zip
