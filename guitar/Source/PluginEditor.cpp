@@ -221,6 +221,7 @@ namespace polish
             slider.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
         slider.onDragStart = [&p] { p.beginEdit(); };
         slider.onValueChange = [this] { repaint(); };
+        slider.addMouseListener (this, false);
         addAndMakeVisible (slider);
     }
 
@@ -230,14 +231,12 @@ namespace polish
         {
             const int d = getHeight();
             slider.setBounds (0, 0, d, d);
-            slider.addMouseListener (this, false);
             return;
         }
         auto r = getLocalBounds();
         r.removeFromBottom (big ? 18 : 15);
         const int d = juce::jmin (r.getWidth(), r.getHeight());
         slider.setBounds (r.withSizeKeepingCentre (d, d));
-        slider.addMouseListener (this, false);
     }
 
     void Knob::paint (juce::Graphics& g)

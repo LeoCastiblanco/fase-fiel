@@ -44,6 +44,10 @@ namespace polish
               const juce::String& tip, bool big = false);
         void resized() override;
         void paint (juce::Graphics&) override;
+        // The name comes back as soon as the mouse leaves the knob (value only while touching it).
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { repaint(); }
+        void mouseUp (const juce::MouseEvent&) override { repaint(); }
         juce::Slider slider;
         juce::String name;
         bool big;
@@ -242,5 +246,4 @@ private:
     PolishProcessor& proc;
     polish::Look look;
     polish::Panel panel;
-    juce::TooltipWindow tips { this, 900 };
 };
