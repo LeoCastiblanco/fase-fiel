@@ -44,7 +44,14 @@ namespace
         p.n = (int) a.loud.size();
         p.fs = frameSeconds (a);
         if (p.n == 0) return;
-        p.floorDb = percentile (a.loud, 0.05);
+        // Noise floor from the frames that have anything at all: digital silence (the empty
+        // start of a consolidated clip, a gap in a capture) is not the room's noise.
+        {
+            std::vector<float> heard;
+            heard.reserve (a.loud.size());
+            for (float l : a.loud) if (l > -105.0f) heard.push_back (l);
+            p.floorDb = heard.size() > 20 ? percentile (heard, 0.05) : percentile (a.loud, 0.05);
+        }
         p.peakDb = percentile (a.loud, 0.999);
         // Typical level: the engine's voice level when there is voice, otherwise the
         // loud part of the track.

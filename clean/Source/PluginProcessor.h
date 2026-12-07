@@ -13,7 +13,8 @@
 class CleanProcessor : public juce::AudioProcessor,
                        private juce::AudioProcessorValueTreeState::Listener,
                        private juce::AudioProcessorParameter::Listener,
-                       private juce::AsyncUpdater
+                       private juce::AsyncUpdater,
+                       private juce::Timer
 {
 public:
     CleanProcessor();
@@ -56,12 +57,28 @@ public:
         std::vector<CleanEngine::Override> overrides;
         CleanEngine::Result result;
         juce::File exported;
+        bool captured = false;        // recorded with CAPTURAR: cleaned live while the song plays
+        juce::int64 origin = 0;       // song position (samples) where the capture starts
 
         double seconds() const noexcept { return sampleRate > 0.0 ? (double) length / sampleRate : 0.0; }
         double frameSeconds() const noexcept { return CleanEngine::frameSeconds (analysis); }
     };
 
     static bool isAudioFile (const juce::String& path);
+
+    /** CAPTURAR: recording starts with the next PLAY and stops with STOP (or DETENER).
+        Then the track is analysed and, from then on, cleaned live every time the song plays. */
+    enum class Capture { off, armed, capturing, finishing };
+    void startCapture();
+    void stopCapture();
+    Capture getCaptureState() const noexcept { return capture.load(); }
+    double getCapturedSeconds() const noexcept { return captureRate > 0.0 ? (double) captureLength.load() / captureRate : 0.0; }
+    /** Waveform while recording: one value per 5 ms (0..255, dB scale). */
+    int getLiveFrames() const noexcept;
+    std::uint8_t getLivePeak (int frame) const noexcept;
+    /** Is the captured track being cleaned live right now? */
+    bool isCleaningLive() const noexcept { return liveReady.load(); }
+
     /** Drag and drop / CARGAR: the first audio file replaces the current track. */
     void addFiles (const juce::StringArray& paths);
     void removeTrack (int index);
@@ -129,6 +146,11 @@ private:
     void recompute();
     void touched();
     void analyseTrack (int uid);
+    void loadTrack (const juce::File&, bool captured, juce::int64 origin);
+    void timerCallback() override;
+    void finishCapture();
+    void freeChunks();
+    void publishLive();
     Track* findTrack (int uid);
 
     std::vector<std::unique_ptr<Track>> tracks;
@@ -163,6 +185,32 @@ private:
     std::atomic<juce::int64> previewPos { 0 };
     std::unique_ptr<juce::Thread> previewThread;
     double currentRate = 44100.0;
+
+    // Capture (the audio thread writes into chunks the message thread allocates ahead).
+    static constexpr int maxChunks = 1200;             // 20 minutes
+    std::array<std::atomic<float*>, (size_t) maxChunks> chunks {};
+    std::vector<std::unique_ptr<float[]>> ownedChunks;
+    int chunkLength = 48000, captureChannels = 2;
+    std::atomic<Capture> capture { Capture::off };
+    std::atomic<juce::int64> captureOrigin { 0 }, captureLength { 0 };
+    std::atomic<bool> stopRequested { false };
+    double captureRate = 0.0;
+    std::vector<std::uint8_t> livePeaks;               // per 5 ms frame while recording
+    int liveHop = 240;
+    juce::int64 freeRunningPos = 0;
+
+    // Live cleaning of a captured track (audio thread reads it).
+    struct LiveCurve
+    {
+        std::vector<float> gain;
+        int hop = 0;
+        juce::int64 origin = 0, length = 0;
+        double rate = 0.0;
+    };
+    std::unique_ptr<LiveCurve> live;
+    juce::SpinLock liveLock;
+    std::atomic<bool> liveReady { false };
+    float lastLiveGain = 1.0f;
 
     std::atomic<float> outMeter[2] { { 0.0f }, { 0.0f } };
     std::atomic<bool> clipped { false };

@@ -145,14 +145,20 @@ void CleanScreen::tick()
     const double pv = proc.getPreviewSeconds();
     if (gen != shownGen)
     {
-        if (shownGen < 0 || viewLen > totalSeconds() || viewStart + viewLen > totalSeconds() + 0.001
-            || (proc.getNumTracks() > 0 && viewLen == 10.0 && viewStart == 0.0))
+        // A new track (or its length just became known after the analysis): show all of it.
+        const double longest = proc.getLongestSeconds();
+        if (shownGen < 0 || longest != shownLongest || viewLen > totalSeconds() || viewStart + viewLen > totalSeconds() + 0.001)
+        {
+            viewStart = 0.0;
             viewLen = totalSeconds();
+            shownLongest = longest;
+        }
         shownGen = gen;
         clampView();
         repaint();
     }
     if (pv != shownPreview) { shownPreview = pv; repaint(); }
+    if (proc.getCaptureState() != CleanProcessor::Capture::off) repaint();
 }
 
 juce::String CleanScreen::hint() const
@@ -174,15 +180,25 @@ void CleanScreen::paint (juce::Graphics& g)
     g.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
 
     const int n = proc.getNumTracks();
+    const auto cap = proc.getCaptureState();
+    if (cap != CleanProcessor::Capture::off)
+    {
+        paintCapture (g, b);
+        return;
+    }
     if (n == 0)
     {
         g.setFont (wide (17.0f, 0.18f));
         g.setColour (amber);
-        g.drawText (juce::String::fromUTF8 ("ARRASTRA AQUÍ LA PISTA"), b.withTrimmedBottom (50.0f), juce::Justification::centred, false);
+        g.drawText (juce::String::fromUTF8 ("ARRASTRA AQUÍ LA PISTA   ·   O CAPTÚRALA CON PLAY"), b.withTrimmedBottom (70.0f), juce::Justification::centred, false);
         g.setFont (font (13.0f));
         g.setColour (textDim);
-        g.drawText (juce::String::fromUTF8 ("Consolídala desde el compás 1 (Cmd+J) y suéltala aquí, o usa CARGAR PISTA."),
-                    b.withTrimmedTop (20.0f), juce::Justification::centred, false);
+        g.drawText (juce::String::fromUTF8 ("Arrastrar: consolida la pista desde el compás 1 (Cmd+J) y suelta el clip aquí, o usa CARGAR PISTA. Luego EXPORTAR."),
+                    b.withTrimmedTop (0.0f), juce::Justification::centred, false);
+        g.drawText (juce::String::fromUTF8 ("Capturar (sirve en cualquier programa): pulsa CAPTURAR, pon el cursor al inicio, dale PLAY y STOP al final."),
+                    b.withTrimmedTop (44.0f), juce::Justification::centred, false);
+        g.drawText (juce::String::fromUTF8 ("Lo capturado se limpia solo cada vez que le das PLAY, sin exportar nada."),
+                    b.withTrimmedTop (88.0f), juce::Justification::centred, false);
         return;
     }
 
@@ -278,6 +294,49 @@ void CleanScreen::paint (juce::Graphics& g)
         g.setColour (cream.withAlpha (0.25f));
         g.fillRoundedRectangle (b.getRight() - 6.0f, y, 3.0f, h, 1.5f);
     }
+}
+
+void CleanScreen::paintCapture (juce::Graphics& g, juce::Rectangle<float> b)
+{
+    const auto cap = proc.getCaptureState();
+    const double secs = proc.getCapturedSeconds();
+    auto top = b.reduced (16.0f, 0.0f).withHeight (rulerHeight + 4.0f);
+    g.setFont (wide (12.0f, 0.14f));
+    if (cap == CleanProcessor::Capture::armed)
+    {
+        g.setColour (amber);
+        g.drawText (juce::String::fromUTF8 ("LISTO PARA CAPTURAR · DALE PLAY A LA CANCIÓN (STOP AL FINAL)"), b, juce::Justification::centred, false);
+        return;
+    }
+    const bool blink = (juce::Time::getMillisecondCounter() / 500) % 2 == 0;
+    g.setColour (rec.withAlpha (cap == CleanProcessor::Capture::capturing && blink ? 1.0f : 0.4f));
+    g.fillEllipse (top.getX(), top.getCentreY() - 5.0f, 10.0f, 10.0f);
+    g.setColour (cream);
+    g.drawText (cap == CleanProcessor::Capture::finishing ? juce::String::fromUTF8 ("GUARDANDO LA CAPTURA...")
+                                                          : "CAPTURANDO " + timeString (secs) + juce::String::fromUTF8 ("   ·   DALE STOP AL FINAL"),
+                top.withTrimmedLeft (18.0f), juce::Justification::centredLeft, false);
+    // The wave as it comes in, over at least 20 seconds.
+    auto w = b.reduced (16.0f, 0.0f).withTrimmedTop (rulerHeight + 10.0f).withTrimmedBottom (legendHeight);
+    const int frames = proc.getLiveFrames();
+    const double fps = 1.0 / LevelEngine::hopSeconds;
+    const int span = juce::jmax (frames, (int) (20.0 * fps));
+    const int cols = (int) w.getWidth();
+    const float mid = w.getCentreY(), half = w.getHeight() * 0.5f - 4.0f;
+    juce::Path p;
+    std::vector<float> h ((size_t) cols, 0.0f);
+    for (int c = 0; c < cols; ++c)
+    {
+        const int f0 = (int) ((double) span * c / cols), f1 = juce::jmax (f0 + 1, (int) ((double) span * (c + 1) / cols));
+        float pk = 0.0f;
+        for (int f = f0; f < juce::jmin (f1, frames); ++f) pk = juce::jmax (pk, LevelEngine::decodePeak (proc.getLivePeak (f)));
+        h[(size_t) c] = peakHeight (pk) * half;
+    }
+    p.startNewSubPath (w.getX(), mid);
+    for (int c = 0; c < cols; ++c) p.lineTo (w.getX() + c, mid - h[(size_t) c]);
+    for (int c = cols - 1; c >= 0; --c) p.lineTo (w.getX() + c, mid + h[(size_t) c]);
+    p.closeSubPath();
+    g.setColour (amber.withAlpha (0.75f));
+    g.fillPath (p);
 }
 
 void CleanScreen::paintLane (juce::Graphics& g, int ti, juce::Rectangle<float> r)
@@ -842,6 +901,17 @@ CleanPanel::CleanPanel (CleanProcessor& p)
 {
     brandLogo = juce::ImageCache::getFromMemory (BinaryData::lach_logo_png, BinaryData::lach_logo_pngSize);
 
+    captureButton.setTooltip (juce::String::fromUTF8 ("Para cualquier programa (Ableton, Logic...): pulsa CAPTURAR, pon el cursor al inicio de la canción, dale PLAY y STOP al final. "
+                                                      "La pista suena igual mientras graba. Después se limpia sola cada vez que le das PLAY."));
+    captureButton.onClick = [this]
+    {
+        if (proc.getCaptureState() == CleanProcessor::Capture::off) proc.startCapture();
+        else proc.stopCapture();
+        screen.clearSelection();
+        timerCallback();
+    };
+    listen.setTooltip (juce::String::fromUTF8 ("Solo para lo capturado: encendido, la pista suena limpia al darle PLAY. Apágalo para escuchar el original y comparar."));
+    listenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "listen", listen);
     loadButton.setTooltip (juce::String::fromUTF8 ("Elige el audio de la pista (consolídalo antes desde el compás 1 con Cmd+J). También puedes arrastrarlo a la pantalla."));
     loadButton.onClick = [this]
     {
@@ -871,7 +941,7 @@ CleanPanel::CleanPanel (CleanProcessor& p)
 
     setWantsKeyboardFocus (true);
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &screen, &dragTile, &meter, &loadButton, &clearButton, &exportButton, &undoButton, &redoButton,
+             &screen, &dragTile, &meter, &captureButton, &listen, &loadButton, &clearButton, &exportButton, &undoButton, &redoButton,
              &threshold, &pre, &tail, &join })
         addAndMakeVisible (c);
     setSize (CleanEditor::baseWidth, CleanEditor::baseHeight);
@@ -881,7 +951,14 @@ CleanPanel::CleanPanel (CleanProcessor& p)
 juce::String CleanPanel::statusText() const
 {
     const int n = proc.getNumTracks();
-    if (n == 0) return juce::String::fromUTF8 ("ARRASTRA LA PISTA A LA PANTALLA");
+    switch (proc.getCaptureState())
+    {
+        case CleanProcessor::Capture::armed:     return juce::String::fromUTF8 ("LISTO · DALE PLAY");
+        case CleanProcessor::Capture::capturing: return juce::String::fromUTF8 ("CAPTURANDO · STOP AL FINAL");
+        case CleanProcessor::Capture::finishing: return juce::String::fromUTF8 ("GUARDANDO...");
+        case CleanProcessor::Capture::off: break;
+    }
+    if (n == 0) return juce::String::fromUTF8 ("ARRASTRA O CAPTURA LA PISTA");
     if (proc.isExporting())
         return "EXPORTANDO " + juce::String (juce::roundToInt (proc.getExportProgress() * 100.0f)) + " %...";
     if (proc.isAnalysing())
@@ -891,6 +968,7 @@ juce::String CleanPanel::statusText() const
         return n == 1 ? juce::String ("ANALIZANDO...") : "ANALIZANDO " + juce::String (done) + " DE " + juce::String (n) + "...";
     }
     if (proc.isPreviewing()) return juce::String::fromUTF8 ("ESCUCHANDO · CMD+CLIC PARA PARAR");
+    if (proc.isCleaningLive()) return juce::String::fromUTF8 ("LIMPIA EN VIVO · DALE PLAY");
     if (proc.isExportCurrent()) return juce::String::fromUTF8 ("LISTO · ARRASTRA LA PISTA A ABLETON");
     return juce::String::fromUTF8 ("REVISA Y DALE EXPORTAR");
 }
@@ -900,13 +978,21 @@ void CleanPanel::timerCallback()
     screen.tick();
     dragTile.update();
     if (meter.update()) meter.repaint();
+    const auto cap = proc.getCaptureState();
+    const bool recording = cap == CleanProcessor::Capture::armed || cap == CleanProcessor::Capture::capturing;
+    captureButton.setButtonText (recording ? "DETENER" : "CAPTURAR");
+    captureButton.setColour (juce::TextButton::buttonOnColourId, rec);
+    captureButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    captureButton.setToggleState (recording, juce::dontSendNotification);
+    captureButton.setEnabled (cap != CleanProcessor::Capture::finishing);
+    loadButton.setEnabled (cap == CleanProcessor::Capture::off);
     undoButton.setEnabled (proc.canUndo());
     redoButton.setEnabled (proc.canRedo());
     clearButton.setEnabled (proc.getNumTracks() > 0);
     exportButton.setEnabled (proc.getNumTracks() > 0 && ! proc.isAnalysing() && ! proc.isExporting());
     exportButton.setToggleState (proc.getNumTracks() > 0 && ! proc.isAnalysing() && ! proc.isExportCurrent(), juce::dontSendNotification);
     const auto s = statusText();
-    if (s != shownStatus) { shownStatus = s; repaint (860, 556, 330, 30); }
+    if (s != shownStatus) { shownStatus = s; repaint (860, 546, 330, 30); }
 }
 
 void CleanPanel::resized()
@@ -916,11 +1002,13 @@ void CleanPanel::resized()
     redoButton.setBounds (710, 26, 104, 30);
     screen.setBounds (20, 76, 1160, 452);
     LabelledKnob* knobs[] = { &threshold, &pre, &tail, &join };
-    for (int i = 0; i < 4; ++i) knobs[i]->setBounds (70 + i * 180, 576, 120, 124);
-    loadButton.setBounds (858, 594, 156, 32);
-    clearButton.setBounds (1020, 594, 140, 32);
-    exportButton.setBounds (858, 634, 156, 52);
-    dragTile.setBounds (1020, 634, 140, 52);
+    for (int i = 0; i < 4; ++i) knobs[i]->setBounds (46 + i * 146, 576, 120, 124);
+    captureButton.setBounds (656, 582, 156, 40);
+    loadButton.setBounds (818, 582, 172, 40);
+    clearButton.setBounds (996, 582, 168, 40);
+    exportButton.setBounds (656, 638, 156, 52);
+    dragTile.setBounds (818, 638, 146, 52);
+    listen.setBounds (970, 650, 206, 28);
 }
 
 void CleanPanel::paint (juce::Graphics& g)
@@ -951,12 +1039,12 @@ void CleanPanel::paint (juce::Graphics& g)
         sp.addRoundedRectangle (screen.getBounds().toFloat(), 10.0f);
         juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 16, { 0, 7 }).drawForPath (g, sp);
     }
-    drawPanel (g, { 20.0f, 544.0f, 790.0f, 162.0f }, "LIMPIEZA");
-    drawPanel (g, { 818.0f, 544.0f, 362.0f, 162.0f }, "PISTA");
+    drawPanel (g, { 20.0f, 544.0f, 610.0f, 162.0f }, "LIMPIEZA");
+    drawPanel (g, { 640.0f, 544.0f, 540.0f, 162.0f }, "PISTA");
 
     g.setFont (wide (10.0f, 0.1f));
     g.setColour (proc.isExportCurrent() ? amber : cream.withAlpha (0.8f));
-    g.drawFittedText (shownStatus, juce::Rectangle<int> (1000, 548, 172, 22), juce::Justification::centredRight, 1, 0.7f);
+    g.drawFittedText (shownStatus, juce::Rectangle<int> (880, 548, 292, 22), juce::Justification::centredRight, 1, 0.7f);
 }
 
 bool CleanPanel::keyPressed (const juce::KeyPress& k)

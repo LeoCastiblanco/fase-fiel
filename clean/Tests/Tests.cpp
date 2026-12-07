@@ -203,6 +203,17 @@ int main (int argc, char** argv)
         check (minShare > 0.95, "every kick hit sounds with its decay");
         check (audibleShare (*bombo, 18.6, 19.8) < 0.05, "after the last kick it is silent");
     }
+    // A clip consolidated from bar 1 starts with digital silence: the noise must still go.
+    {
+        std::vector<float> padded ((size_t) (4.0 * sr), 0.0f);
+        padded.insert (padded.end(), session.voz.begin(), session.voz.end());
+        const auto fPad = writeWav (dir, "VOZ desde compas 1", padded);
+        CleanProcessor pp;
+        pp.addFiles ({ fPad.getFullPathName() });
+        waitFor ([&] { return ! pp.isAnalysing(); }, 60000);
+        check (pp.getNumTracks() == 1 && audibleShare (pp.getTrack (0), 8.6, 9.2) < 0.05,
+               "digital silence at the start does not hide the noise floor");
+    }
     // Knob undo / redo.
     {
         setParam (proc, "umbral", 12.0f);
@@ -275,6 +286,89 @@ int main (int argc, char** argv)
             }
         }
     }
+    // CAPTURAR: record while the song plays (the voice starts 3 s into the song), then the
+    // track is cleaned live at its place in the song.
+    {
+        struct Head : juce::AudioPlayHead
+        {
+            juce::int64 pos = 0; bool playing = false;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo p;
+                p.setIsPlaying (playing);
+                p.setTimeInSamples (pos);
+                return p;
+            }
+        } head;
+        CleanProcessor cp;
+        juce::AudioProcessor::BusesLayout layout;
+        layout.inputBuses.add (juce::AudioChannelSet::stereo());
+        layout.outputBuses.add (juce::AudioChannelSet::stereo());
+        cp.setBusesLayout (layout);
+        cp.setPlayHead (&head);
+        cp.setRateAndBufferSizeDetails (sr, 512);
+        cp.prepareToPlay (sr, 512);
+        const juce::int64 offset = (juce::int64) (3.0 * sr);
+        const int len = (int) session.voz.size();
+        juce::AudioBuffer<float> b (2, 512);
+        juce::MidiBuffer m;
+        std::vector<float> out ((size_t) len, 0.0f);
+        auto pass = [&]
+        {
+            head.playing = true;
+            for (int s0 = 0; s0 < len; s0 += 512)
+            {
+                const int nn = juce::jmin (512, len - s0);
+                head.pos = offset + s0;
+                b.setSize (2, nn, false, false, true);
+                for (int i = 0; i < nn; ++i) { b.setSample (0, i, session.voz[(size_t) (s0 + i)]); b.setSample (1, i, session.voz[(size_t) (s0 + i)]); }
+                cp.processBlock (b, m);
+                for (int i = 0; i < nn; ++i) out[(size_t) (s0 + i)] = b.getSample (0, i);
+                if ((s0 / 512) % 100 == 0) juce::MessageManager::getInstance()->runDispatchLoopUntil (2);
+            }
+            head.playing = false;
+            b.setSize (2, 512, false, false, true);
+            b.clear();
+            cp.processBlock (b, m); // the song stops
+        };
+        cp.startCapture();
+        check (cp.getCaptureState() == CleanProcessor::Capture::armed, "CAPTURAR waits for PLAY");
+        pass();
+        float diff = 0.0f;
+        for (int i = 0; i < len; ++i) diff = juce::jmax (diff, std::abs (out[(size_t) i] - session.voz[(size_t) i]));
+        check (diff == 0.0f, "while capturing, the track sounds exactly the same");
+        check (waitFor ([&] { return cp.getCaptureState() == CleanProcessor::Capture::off && cp.getNumTracks() == 1 && ! cp.isAnalysing(); }, 120000),
+               "STOP saves the capture and analyses it");
+        check (cp.getNumTracks() == 1 && cp.getTrack (0).captured && cp.getTrack (0).origin == offset, "the capture knows where it sits in the song");
+        check (cp.getNumTracks() == 1 && std::abs (cp.getTrack (0).length - len) < 1024, "the whole take was captured");
+        check (cp.isCleaningLive(), "the captured track is cleaned live");
+        pass();
+        float pause = 0.0f, phraseDiff = 0.0f;
+        for (int i = (int) (4.6 * sr); i < (int) (5.2 * sr); ++i) pause = juce::jmax (pause, std::abs (out[(size_t) i]));
+        for (int i = (int) (6.5 * sr); i < (int) (7.5 * sr); ++i) phraseDiff = juce::jmax (phraseDiff, std::abs (out[(size_t) i] - session.voz[(size_t) i]));
+        {
+            const auto& tr = cp.getTrack (0);
+            std::cout << "    pause peak " << pause << " gain@4.8 " << tr.result.gain[(size_t) (4.8 / tr.frameSeconds())]
+                      << " pieces " << tr.result.pieces << " len " << tr.length << std::endl;
+        }
+        check (pause == 0.0f, "PLAY: the pause is silent, live");
+        check (phraseDiff < 1.0e-6f, "PLAY: the phrase is the original, untouched");
+        setParam (cp, "listen", 0.0f);
+        pass();
+        pause = 0.0f;
+        for (int i = (int) (4.6 * sr); i < (int) (5.2 * sr); ++i) pause = juce::jmax (pause, std::abs (out[(size_t) i]));
+        check (pause > 0.0f, "ESCUCHAR LIMPIA off: the original again");
+        setParam (cp, "listen", 1.0f);
+        juce::MemoryBlock mb;
+        cp.getStateInformation (mb);
+        CleanProcessor again;
+        again.setRateAndBufferSizeDetails (sr, 512);
+        again.prepareToPlay (sr, 512);
+        again.setStateInformation (mb.getData(), (int) mb.getSize());
+        check (again.isCleaningLive(), "reopening the session keeps the live cleaning");
+        cp.getTrack (0).file.deleteFile();
+    }
+
     // The audio going through the track is never changed.
     {
         juce::AudioBuffer<float> b (2, 512);
@@ -313,6 +407,17 @@ int main (int argc, char** argv)
         std::unique_ptr<juce::AudioProcessorEditor> ed2 (empty.createEditor());
         dynamic_cast<CleanEditor*> (ed2.get())->getPanel().refreshNow();
         save (*ed2, out.getSiblingFile (out.getFileNameWithoutExtension() + "-vacio.png"));
+        // Dropping a file while the plugin window is open (the bug LEO found: it showed only
+        // the first second, which was silent).
+        empty.addFiles ({ fVoz.getFullPathName() });
+        dynamic_cast<CleanEditor*> (ed2.get())->getPanel().refreshNow();
+        waitFor ([&] { return ! empty.isAnalysing(); }, 60000);
+        dynamic_cast<CleanEditor*> (ed2.get())->getPanel().refreshNow();
+        save (*ed2, out.getSiblingFile (out.getFileNameWithoutExtension() + "-arrastrada.png"));
+        empty.startCapture();
+        dynamic_cast<CleanEditor*> (ed2.get())->getPanel().refreshNow();
+        save (*ed2, out.getSiblingFile (out.getFileNameWithoutExtension() + "-captura.png"));
+        empty.stopCapture();
     }
 
     dir.deleteRecursively();

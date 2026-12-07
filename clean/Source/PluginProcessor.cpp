@@ -38,17 +38,25 @@ CleanProcessor::CleanProcessor()
         apvts.addParameterListener (id, this);
         if (auto* p = apvts.getParameter (id)) p->addListener (this);
     }
+    startTimerHz (20);
 }
 
 CleanProcessor::~CleanProcessor()
 {
     *alive = false;
+    stopTimer();
     for (auto* id : paramIds)
         if (auto* p = apvts.getParameter (id)) p->removeListener (this);
     pool.removeAllJobs (true, 10000);
     if (exportThread) exportThread->stopThread (10000);
     if (previewThread) previewThread->stopThread (5000);
     cancelPendingUpdate();
+    capture = Capture::off;
+    {
+        const juce::SpinLock::ScopedLockType l (liveLock);
+        live.reset();
+    }
+    freeChunks();
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout CleanProcessor::createLayout()
@@ -66,6 +74,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanProcessor::createLayout
                                       juce::AudioParameterFloatAttributes().withStringFromValueFunction (ms)));
     v.push_back (std::make_unique<P> (juce::ParameterID { "unir", 1 }, "Unir", R (0.0f, 2000.0f, 1.0f, 0.5f), 350.0f,
                                       juce::AudioParameterFloatAttributes().withStringFromValueFunction (ms)));
+    v.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "listen", 1 }, "Escuchar limpia", true));
     return { v.begin(), v.end() };
 }
 
@@ -101,11 +110,81 @@ void CleanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     const int numCh = buffer.getNumChannels();
 
     bool hostPlaying = false;
+    juce::int64 pos = freeRunningPos;
+    bool hasTime = false;
     if (auto* ph = getPlayHead())
-        if (auto pos = ph->getPosition()) hostPlaying = pos->getIsPlaying();
+        if (auto info = ph->getPosition())
+        {
+            hostPlaying = info->getIsPlaying();
+            if (auto t = info->getTimeInSamples()) { pos = *t; hasTime = true; }
+        }
+    if (! hasTime) pos = freeRunningPos;
+    freeRunningPos = (hostPlaying ? pos : freeRunningPos) + n;
 
-    // The track's own audio passes untouched. The preview (Cmd + click) plays on top, only
-    // while the song is stopped.
+    // CAPTURAR: record what comes in, at its place in the song.
+    auto cap = capture.load();
+    if (cap == Capture::armed && hostPlaying)
+    {
+        captureOrigin = pos;
+        captureLength = 0;
+        captureRate = currentRate;
+        capture = cap = Capture::capturing;
+    }
+    if (cap == Capture::capturing)
+    {
+        if (! hostPlaying)
+            stopRequested = true;
+        else
+        {
+            const auto idx0 = pos - captureOrigin.load();
+            if (idx0 >= 0)
+            {
+                const int chs = juce::jmin (captureChannels, numCh);
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto idx = idx0 + i;
+                    const auto ci = idx / chunkLength;
+                    if (ci >= maxChunks) { stopRequested = true; break; }
+                    float* c = chunks[(size_t) ci].load();
+                    if (c == nullptr) continue;
+                    const auto off = (int) (idx % chunkLength);
+                    float pk = 0.0f;
+                    for (int ch = 0; ch < captureChannels; ++ch)
+                    {
+                        const float v = buffer.getSample (juce::jmin (ch, chs - 1), i);
+                        c[ch * chunkLength + off] = v;
+                        pk = juce::jmax (pk, std::abs (v));
+                    }
+                    const auto f = (size_t) (idx / liveHop);
+                    if (f < livePeaks.size())
+                        livePeaks[f] = juce::jmax (livePeaks[f], LevelEngine::encodePeak (pk));
+                }
+                if (idx0 + n > captureLength.load()) captureLength = idx0 + n;
+            }
+        }
+    }
+
+    // A captured track: clean it live, at its place in the song.
+    const bool listen = apvts.getRawParameterValue ("listen")->load() > 0.5f;
+    if (hostPlaying && listen && cap == Capture::off && liveReady.load())
+    {
+        const juce::SpinLock::ScopedTryLockType l (liveLock);
+        if (l.isLocked() && live != nullptr && std::abs (live->rate - currentRate) < 1.0)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                const auto sIdx = pos + i - live->origin;
+                const float g = (sIdx >= 0 && sIdx < live->length) ? LevelEngine::gainAt (live->gain, live->hop, sIdx) : 1.0f;
+                lastLiveGain = g;
+                if (g != 1.0f)
+                    for (int c = 0; c < numCh; ++c) buffer.getWritePointer (c)[i] *= g;
+            }
+        }
+        else if (lastLiveGain != 1.0f)
+            buffer.applyGain (lastLiveGain);
+    }
+
+    // The preview (Cmd + click) plays on top, only while the song is stopped.
     if (previewOn.load())
     {
         const juce::SpinLock::ScopedTryLockType l (previewLock);
@@ -151,21 +230,29 @@ CleanProcessor::Track* CleanProcessor::findTrack (int uid)
 void CleanProcessor::addFiles (const juce::StringArray& paths)
 {
     // One track: the first audio file dropped replaces whatever was there.
+    if (capture.load() != Capture::off) return;
     for (const auto& path : paths)
     {
         const juce::File f (path);
         if (! isAudioFile (path) || ! f.existsAsFile()) continue;
         if (! tracks.empty() && tracks.front()->file == f) return;
-        clearAll();
-        auto t = std::make_unique<Track>();
-        t->uid = nextUid++;
-        t->file = f;
-        t->name = f.getFileNameWithoutExtension();
-        const int uid = t->uid;
-        tracks.push_back (std::move (t));
-        analyseTrack (uid);
-        break;
+        loadTrack (f, false, 0);
+        return;
     }
+}
+
+void CleanProcessor::loadTrack (const juce::File& f, bool captured, juce::int64 origin)
+{
+    clearAll();
+    auto t = std::make_unique<Track>();
+    t->uid = nextUid++;
+    t->file = f;
+    t->name = captured ? juce::String ("Captura") : f.getFileNameWithoutExtension();
+    t->captured = captured;
+    t->origin = origin;
+    const int uid = t->uid;
+    tracks.push_back (std::move (t));
+    analyseTrack (uid);
     exportCurrent = false;
     ++generation;
 }
@@ -240,6 +327,7 @@ void CleanProcessor::clearAll()
     undoStack.clear();
     redoStack.clear();
     exportCurrent = false;
+    publishLive();
     ++generation;
 }
 
@@ -269,6 +357,7 @@ void CleanProcessor::recompute()
         }
     auto results = CleanEngine::compute (in, currentSettings());
     for (size_t i = 0; i < which.size(); ++i) which[i]->result = std::move (results[i]);
+    publishLive();
     exportCurrent = false;
     ++generation;
 }
@@ -587,6 +676,8 @@ void CleanProcessor::getStateInformation (juce::MemoryBlock& dest)
             auto* e = xml->createNewChildElement ("CleanTrack");
             e->setAttribute ("file", t->file.getFullPathName());
             e->setAttribute ("overrides", overridesToString (t->overrides));
+            e->setAttribute ("captured", t->captured);
+            e->setAttribute ("origin", juce::String (t->origin));
             if (t->analysed && ! t->failed)
             {
                 e->setAttribute ("rate", t->sampleRate);
@@ -609,7 +700,9 @@ void CleanProcessor::setStateInformation (const void* data, int size)
         auto t = std::make_unique<Track>();
         t->uid = nextUid++;
         t->file = juce::File (e->getStringAttribute ("file"));
-        t->name = t->file.getFileNameWithoutExtension();
+        t->captured = e->getBoolAttribute ("captured");
+        t->origin = e->getStringAttribute ("origin").getLargeIntValue();
+        t->name = t->captured ? juce::String ("Captura") : t->file.getFileNameWithoutExtension();
         t->overrides = overridesFromString (e->getStringAttribute ("overrides"));
         const auto text = e->getAllSubText().trim();
         if (text.isNotEmpty())
@@ -639,6 +732,152 @@ void CleanProcessor::setStateInformation (const void* data, int size)
     undoStack.clear();
     redoStack.clear();
     recompute();
+}
+
+//==============================================================================
+void CleanProcessor::publishLive()
+{
+    std::unique_ptr<LiveCurve> next;
+    if (tracks.size() == 1 && tracks.front()->captured && tracks.front()->analysed
+        && ! tracks.front()->failed && ! tracks.front()->result.gain.empty())
+    {
+        const auto& t = *tracks.front();
+        next = std::make_unique<LiveCurve>();
+        next->gain = t.result.gain;
+        next->hop = t.analysis.hop;
+        next->origin = t.origin;
+        next->length = t.length;
+        next->rate = t.sampleRate;
+    }
+    const bool ready = next != nullptr;
+    {
+        const juce::SpinLock::ScopedLockType l (liveLock);
+        std::swap (live, next);
+    }
+    liveReady = ready;
+    // 'next' (the old curve) is freed here, outside the lock.
+}
+
+void CleanProcessor::startCapture()
+{
+    if (capture.load() != Capture::off) return;
+    clearAll();
+    freeChunks();
+    captureRate = currentRate;
+    chunkLength = juce::jmax (1024, (int) currentRate);
+    captureChannels = juce::jlimit (1, 2, getTotalNumInputChannels());
+    liveHop = juce::jmax (1, juce::roundToInt (currentRate * LevelEngine::hopSeconds));
+    livePeaks.assign ((size_t) ((juce::int64) maxChunks * chunkLength / liveHop + 2), 0);
+    for (int i = 0; i < 32; ++i)
+    {
+        ownedChunks.push_back (std::make_unique<float[]> ((size_t) (chunkLength * captureChannels)));
+        chunks[(size_t) i] = ownedChunks.back().get();
+    }
+    captureLength = 0;
+    stopRequested = false;
+    capture = Capture::armed;
+    ++generation;
+}
+
+void CleanProcessor::stopCapture()
+{
+    const auto c = capture.load();
+    if (c == Capture::armed) { capture = Capture::off; freeChunks(); ++generation; return; }
+    if (c == Capture::capturing) finishCapture();
+}
+
+int CleanProcessor::getLiveFrames() const noexcept
+{
+    return liveHop > 0 ? (int) juce::jmin ((juce::int64) livePeaks.size(), captureLength.load() / liveHop) : 0;
+}
+
+std::uint8_t CleanProcessor::getLivePeak (int frame) const noexcept
+{
+    return frame >= 0 && frame < (int) livePeaks.size() ? livePeaks[(size_t) frame] : 0;
+}
+
+void CleanProcessor::freeChunks()
+{
+    for (auto& c : chunks) c = nullptr;
+    ownedChunks.clear();
+}
+
+void CleanProcessor::timerCallback()
+{
+    if (capture.load() == Capture::capturing)
+    {
+        // Keep 30 seconds of room ahead of the recording.
+        const auto need = juce::jmin ((juce::int64) maxChunks, captureLength.load() / chunkLength + 30);
+        for (auto i = (juce::int64) ownedChunks.size(); i < need; ++i)
+        {
+            ownedChunks.push_back (std::make_unique<float[]> ((size_t) (chunkLength * captureChannels)));
+            chunks[(size_t) i] = ownedChunks.back().get();
+        }
+        ++generation;
+        if (stopRequested.load()) finishCapture();
+    }
+}
+
+void CleanProcessor::finishCapture()
+{
+    capture = Capture::finishing;
+    stopRequested = false;
+    const auto len = captureLength.load();
+    const auto origin = captureOrigin.load();
+    if (len < (juce::int64) (0.2 * captureRate))
+    {
+        capture = Capture::off;
+        freeChunks();
+        ++generation;
+        return;
+    }
+    // Hand the recording to a background job that writes it as a WAV, then load it.
+    auto data = std::make_shared<std::vector<std::unique_ptr<float[]>>> (std::move (ownedChunks));
+    for (auto& c : chunks) c = nullptr;
+    ownedChunks.clear();
+    const int chs = captureChannels, cl = chunkLength;
+    const double rate = captureRate;
+    auto file = dataFolder().getChildFile ("Capturas").getChildFile (juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S") + ".wav");
+    auto aliveFlag = alive;
+    ++generation;
+    pool.addJob ([this, data, chs, cl, rate, len, origin, file, aliveFlag]
+    {
+        file.getParentDirectory().createDirectory();
+        bool ok = false;
+        {
+            std::unique_ptr<juce::OutputStream> os (file.createOutputStream());
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::AudioFormatWriter> w (os != nullptr ? wav.createWriterFor (os.get(), rate, (unsigned) chs, 32, {}, 0) : nullptr);
+            if (w != nullptr)
+            {
+                os.release();
+                juce::AudioBuffer<float> block (chs, cl);
+                for (juce::int64 done = 0; done < len;)
+                {
+                    const auto ci = (size_t) (done / cl);
+                    const int count = (int) juce::jmin<juce::int64> (cl, len - done);
+                    for (int c = 0; c < chs; ++c)
+                    {
+                        if (ci < data->size() && (*data)[ci] != nullptr)
+                            block.copyFrom (c, 0, (*data)[ci].get() + c * cl, count);
+                        else
+                            block.clear (c, 0, count);
+                    }
+                    w->writeFromAudioSampleBuffer (block, 0, count);
+                    done += count;
+                }
+                ok = true;
+            }
+        }
+        if (! *aliveFlag) return;
+        juce::MessageManager::callAsync ([this, ok, file, origin, aliveFlag]
+        {
+            if (! *aliveFlag) return;
+            capture = Capture::off;
+            if (ok) loadTrack (file, true, origin);
+            ++generation;
+        });
+    });
 }
 
 juce::AudioProcessorEditor* CleanProcessor::createEditor() { return new CleanEditor (*this); }

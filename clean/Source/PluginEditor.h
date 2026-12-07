@@ -79,6 +79,8 @@ private:
     double edgeNear (int track, float x, bool& leftAudible, bool& rightAudible) const;
     bool audibleAt (int track, double seconds) const;
     void paintLane (juce::Graphics&, int track, juce::Rectangle<float> r);
+    void paintCapture (juce::Graphics&, juce::Rectangle<float> b);
+    double shownLongest = -1.0;
     juce::String hint() const;
 };
 
@@ -141,6 +143,9 @@ private:
     CleanScreen screen;
     DragTile dragTile;
     OutputMeter meter;
+    juce::TextButton captureButton { "CAPTURAR" };
+    juce::ToggleButton listen { "ESCUCHAR LIMPIA" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt;
     juce::TextButton loadButton { "CARGAR PISTA" }, clearButton { "BORRAR" }, exportButton { "EXPORTAR" };
     juce::TextButton undoButton { "DESHACER" }, redoButton { "REHACER" };
     LabelledKnob threshold, pre, tail, join;

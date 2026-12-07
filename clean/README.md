@@ -11,7 +11,18 @@
 - **No pica las frases.** Las pausas cortas se dejan como están (UNIR).
 - **Tú tienes la última palabra:** todo se puede cambiar a mano y deshacer.
 
-## Paso a paso con Ableton Live
+## Dos formas de usarlo
+
+**A) Capturar (sirve en cualquier programa: Ableton, Logic, Pro Tools...)**
+
+1. Pon **LACH Clean** en la pista.
+2. Pulsa **CAPTURAR**, pon el cursor al inicio de la canción y dale **PLAY**. Mientras graba, la pista suena igual.
+3. Al final dale **STOP**. El plugin analiza la pista y la muestra en la pantalla.
+4. Desde ahí, **cada vez que le das PLAY la pista suena limpia**, sin exportar nada. Con **ESCUCHAR LIMPIA** apagado escuchas el original para comparar.
+
+**B) Arrastrar el clip (Ableton)**
+
+## Paso a paso arrastrando el clip
 
 1. Consolida la pista **desde el compás 1** (selecciona desde el compás 1 hasta el final y Cmd+J).
 2. Pon **LACH Clean** en esa pista (o abre la app LACH Clean.app) y **arrastra el clip a la pantalla** (o pulsa CARGAR PISTA).
