@@ -120,6 +120,18 @@ private:
     float value = 0.0f, startValue = 0.0f, shown = -9.0f;
 };
 
+/** Small LED screen that draws the strum: when each note of a chord starts and how loud. */
+class StrumView : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit StrumView (MelouProcessor&);
+    void paint (juce::Graphics&) override;
+    bool refresh();
+private:
+    MelouProcessor& proc;
+    juce::String shown;
+};
+
 /** Drag the arpeggio from here into the DAW as a MIDI clip. */
 class DragMidi : public juce::Component, public juce::SettableTooltipClient
 {
@@ -218,6 +230,12 @@ private:
     Knob arpRate, arpOct, arpGate, arpSwing;
     DragMidi dragMidi;
 
+    // RASGUEO (STRUM)
+    LedButton strumOn { "ON" }, strumUp { juce::String::fromUTF8 ("↑") }, strumDown { juce::String::fromUTF8 ("↓") },
+              strumAlt { juce::String::fromUTF8 ("↑↓") }, strumGroove { "GROOVE" }, strumRandom { "AZAR" }, strumSync { "SYNC" };
+    Knob strumSpeed, strumDiv, strumCurve, strumVel, strumHuman;
+    StrumView strumView;
+
     // OSCILADORES
     std::array<std::unique_ptr<CycleButton>, 3> waves;
     CycleButton subOct;
@@ -244,7 +262,7 @@ private:
 class MelouEditor : public juce::AudioProcessorEditor
 {
 public:
-    static constexpr int baseWidth = 1000, baseHeight = 790;
+    static constexpr int baseWidth = 1000, baseHeight = 874;
     explicit MelouEditor (MelouProcessor&);
     ~MelouEditor() override;
     void resized() override;

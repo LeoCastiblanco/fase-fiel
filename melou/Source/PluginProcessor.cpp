@@ -41,6 +41,16 @@ APVTS::ParameterLayout MelouProcessor::createLayout()
     lin ("arpGate", u ("Duración nota"), 0.05f, 1.0f, 0.6f);
     lin ("arpSwing", "Swing", 0.0f, 1.0f, 0.0f);
 
+    // --- Strum (rasgueo)
+    boolean ("strumOn", "Strum", false);
+    flt ("strumSpeed", "Strum Speed", skewed (0.0f, 500.0f, 60.0f), 40.0f, "ms");
+    boolean ("strumSync", "Strum Sync", false);
+    choice ("strumDiv", "Strum Sync Speed", MelouProcessor::strumSyncNames(), 1);
+    choice ("strumDir", "Strum Direction", MelouProcessor::strumDirNames(), 0);
+    lin ("strumCurve", "Strum Curve", -100.0f, 100.0f, 0.0f, "%");
+    lin ("strumVel", "Strum Velocity", -100.0f, 100.0f, 0.0f, "%");
+    lin ("strumHuman", "Strum Humanize", 0.0f, 100.0f, 0.0f, "%");
+
     // --- Voice
     choice ("voiceMode", "Voces", { "Mono", "Poli" }, 0);
     boolean ("legato", "Legato", true);
@@ -113,6 +123,8 @@ void MelouProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     sr = sampleRate;
     synth.prepare (sr);
     fx.prepare (sr, samplesPerBlock);
+    strummer.prepare (sr);
+    numArpOns = 0; strumNextUp = true;
     uiQueue.reset (sr);
     numHeld = 0; numArpOffs = 0; arpIndex = 0; arpParity = 0; arpNextTime = -1;
     noteCount.fill (0);
@@ -258,6 +270,7 @@ void MelouProcessor::stopNote (int note, int offset, juce::MidiBuffer& out)
 
 void MelouProcessor::stopEverything (int offset, juce::MidiBuffer& out)
 {
+    numArpOns = 0;
     for (int n = 0; n < 128; ++n)
         if (noteCount[(size_t) n] > 0) { noteCount[(size_t) n] = 0; out.addEvent (juce::MidiMessage::noteOff (1, n), offset); }
     numArpOffs = 0;
@@ -337,7 +350,47 @@ void MelouProcessor::arpStep (int offset, double stepSamples, juce::MidiBuffer& 
 
     if (mode == 4)                                   // rhythm: the whole chord every step
     {
-        for (int i = 0; i < chord.count; ++i) play (chord.notes[(size_t) i]);
+        if (! strumActive() || chord.count < 2)
+        {
+            for (int i = 0; i < chord.count; ++i) play (chord.notes[(size_t) i]);
+        }
+        else
+        {
+            // Strummed: the notes start one after another (never longer than most of the step).
+            double bpm = 120.0;
+            if (auto* ph = getPlayHead()) if (auto p = ph->getPosition()) if (auto b = p->getBpm()) bpm = *b;
+            const auto st = strumSettings (bpm);
+            const double total = juce::jmin (st.totalMs * 0.001 * sr, stepSamples * 0.9);
+            bool up = true;
+            switch (st.direction)
+            {
+                case strum::Down:      up = false; break;
+                case strum::Alternate: up = strumNextUp; strumNextUp = ! strumNextUp; break;
+                case strum::Groove:    up = (arpIndex & 1) == 0; break;      // down-beat up, off-beat down
+                case strum::Random:    up = rng.nextBool(); break;
+                default: break;
+            }
+            const int nc = chord.count;
+            for (int k = 0; k < nc; ++k)
+            {
+                const int note = juce::jlimit (0, 127, chord.notes[(size_t) k]);
+                const int order = up ? k : nc - 1 - k;
+                const double x = (double) order / (double) (nc - 1);
+                double delay = total * strum::onsetFraction (order, nc, st.curve);
+                float vel = top.vel * (1.0f + st.velocity * (float) x);
+                if (st.humanize > 0.0f)
+                {
+                    if (order > 0) delay += rng.nextDouble() * st.humanize * 0.010 * sr;
+                    vel *= 1.0f + st.humanize * 0.15f * (rng.nextFloat() * 2.0f - 1.0f);
+                }
+                vel = juce::jlimit (0.01f, 1.0f, vel);
+                const auto d = (juce::int64) delay;
+                if (d <= 0) { playNote (note, vel, offset, out);
+                              if (numArpOffs < (int) arpOffs.size()) arpOffs[(size_t) numArpOffs++] = { offTime, note }; else stopNote (note, offset, out); }
+                else if (numArpOns < (int) arpOns.size())
+                    arpOns[(size_t) numArpOns++] = { clock + offset + d, offTime + d, note, vel };
+            }
+        }
     }
     else
     {
@@ -354,6 +407,49 @@ void MelouProcessor::arpStep (int offset, double stepSamples, juce::MidiBuffer& 
         play (noteAt (juce::jlimit (0, n - 1, idx)));
     }
     ++arpIndex;
+}
+
+void MelouProcessor::fireArpOns (juce::int64 upTo, juce::int64 blockStart, juce::MidiBuffer& out)
+{
+    for (int i = 0; i < numArpOns;)
+    {
+        const auto a = arpOns[(size_t) i];
+        if (a.time > upTo) { ++i; continue; }
+        arpOns[(size_t) i] = arpOns[(size_t) --numArpOns];
+        const int pos = (int) juce::jmax ((juce::int64) 0, a.time - blockStart);
+        playNote (a.note, a.vel, pos, out);
+        if (numArpOffs < (int) arpOffs.size()) arpOffs[(size_t) numArpOffs++] = { a.offTime, a.note };
+        else stopNote (a.note, pos, out);
+    }
+}
+
+juce::StringArray MelouProcessor::strumSyncNames() { return { "1/64", "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4" }; }
+
+double MelouProcessor::strumSyncBeats (int i)
+{
+    static const double b[] = { 1.0 / 16.0, 1.0 / 8.0, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5, 1.0 };
+    return b[juce::jlimit (0, 6, i)];
+}
+
+juce::StringArray MelouProcessor::strumDirNames() { return { "Up", "Down", "Alternate", "Groove", "Random" }; }
+
+bool MelouProcessor::strumActive() const
+{
+    return raw (apvts, "strumOn") > 0.5f && rawi (apvts, "voiceMode") == 1;
+}
+
+strum::Settings MelouProcessor::strumSettings (double bpm) const
+{
+    strum::Settings s;
+    s.active = strumActive();
+    s.totalMs = raw (apvts, "strumSync") > 0.5f ? strumSyncBeats (rawi (apvts, "strumDiv")) * 60000.0 / juce::jmax (30.0, bpm)
+                                                 : (double) raw (apvts, "strumSpeed");
+    s.direction = rawi (apvts, "strumDir");
+    s.curve = raw (apvts, "strumCurve") * 0.01f;
+    s.velocity = raw (apvts, "strumVel") * 0.01f;
+    s.humanize = raw (apvts, "strumHuman") * 0.01f;
+    s.chordsOnly = true;
+    return s;
 }
 
 void MelouProcessor::fireArpOffs (juce::int64 upTo, juce::int64 blockStart, juce::MidiBuffer& out)
@@ -408,19 +504,25 @@ void MelouProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             else if (m.isControllerOfType (1))         push ({ pos, 4, m.getControllerValue(), 0.0f });
         }
     };
-    collect (midi);
-    juce::MidiBuffer ui;
-    uiQueue.removeNextBlockOfMessages (ui, n);
-    collect (ui);
-
     double bpm = 120.0, ppq = 0.0;
-    bool playing = false;
+    bool playing = false, hasPpq = false;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
             if (auto b = pos->getBpm()) bpm = *b;
-            if (auto p = pos->getPpqPosition()) { ppq = *p; playing = pos->getIsPlaying(); }
+            if (auto p = pos->getPpqPosition()) { ppq = *p; hasPpq = true; playing = pos->getIsPlaying(); }
         }
+
+    // Notes from the DAW and the screen keyboard; chords you play are strummed (POLI, arpeggiator off).
+    juce::MidiBuffer in;
+    in.addEvents (midi, 0, n, 0);
+    juce::MidiBuffer ui;
+    uiQueue.removeNextBlockOfMessages (ui, n);
+    in.addEvents (ui, 0, n, 0);
+    auto st = strumSettings (bpm);
+    st.active = st.active && ! arpOnNow;
+    strummer.process (in, n, st, ppq, bpm, hasPpq);
+    collect (in);
     hostPlaying = playing;
     const double stepLen = arpStepSamples (bpm);
     const float swing = raw (apvts, "arpSwing") * 0.33f;
@@ -468,6 +570,7 @@ void MelouProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     for (;;)
     {
         while (ai < na && actions[(size_t) ai].pos <= pos) exec (actions[(size_t) ai++]);
+        fireArpOns (clock + pos, clock, out);
         fireArpOffs (clock + pos, clock, out);
         if (! hostPlaying && arpRunning())
         {
@@ -482,6 +585,7 @@ void MelouProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         int next = n;
         if (ai < na) next = juce::jmin (next, actions[(size_t) ai].pos);
         for (int i = 0; i < numArpOffs; ++i) next = juce::jmin (next, (int) juce::jmin ((juce::int64) n, arpOffs[(size_t) i].time - clock));
+        for (int i = 0; i < numArpOns; ++i) next = juce::jmin (next, (int) juce::jmin ((juce::int64) n, arpOns[(size_t) i].time - clock));
         if (! hostPlaying && arpRunning()) next = juce::jmin (next, (int) juce::jmin ((juce::int64) n, arpNextTime - clock));
         next = juce::jlimit (pos + 1, n, next);
         synth.render (L + pos, R + pos, next - pos);
@@ -549,7 +653,7 @@ juce::File MelouProcessor::writeArpMidi() const
     juce::Random r (1234);
 
     juce::MidiMessageSequence seq;
-    seq.addEvent (juce::MidiMessage::textMetaEvent (3, "LACH Mellow"), 0);
+    seq.addEvent (juce::MidiMessage::textMetaEvent (3, "LACH MW"), 0);
     const int nb = juce::jmax (1, chord.count), n = nb * octaves;
     for (int i = 0; i < steps; ++i)
     {
@@ -576,9 +680,9 @@ juce::File MelouProcessor::writeArpMidi() const
     juce::MidiFile file;
     file.setTicksPerQuarterNote (ticks);
     file.addTrack (seq);
-    auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LACH Mellow").getChildFile ("MIDI");
+    auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LACH MW").getChildFile ("MIDI");
     folder.createDirectory();
-    auto f = folder.getChildFile (juce::File::createLegalFileName ("LACH Mellow arpegio " + Theory::chordName (chord, getKey(), getScale()) + ".mid"));
+    auto f = folder.getChildFile (juce::File::createLegalFileName ("LACH MW arpegio " + Theory::chordName (chord, getKey(), getScale()) + ".mid"));
     f.deleteFile();
     if (auto os = f.createOutputStream()) file.writeTo (*os);
     return f;

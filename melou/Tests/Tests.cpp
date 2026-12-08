@@ -372,6 +372,88 @@ static void undoTests()
     CHECK (std::abs (cut->getValue() - 0.33f) > 1.0e-3f && std::abs (before - 0.33f) < 1.0e-4f, "DESHACER justo después de mover una perilla la deshace");
 }
 
+/** Strum (rasgueo): chords you play and RITMO chords start note by note, in the chosen direction. */
+static void strumTests()
+{
+    MelouProcessor p;
+    FakeHead head;
+    p.setPlayHead (&head);
+    p.prepareToPlay (48000.0, 480);
+    juce::AudioBuffer<float> buf (2, 480);
+    auto set = [&] (const char* id, float v) { auto* pr = p.apvts.getParameter (id); pr->setValueNotifyingHost (pr->convertTo0to1 (v)); };
+    set ("voiceMode", 1.0f); set ("arpOn", 0.0f); set ("keysMode", 0.0f);
+    set ("strumOn", 1.0f); set ("strumSync", 0.0f); set ("strumSpeed", 30.0f); set ("strumCurve", 0.0f); set ("strumVel", 0.0f); set ("strumHuman", 0.0f);
+
+    auto playChord = [&] (std::initializer_list<int> notes, int blocks)
+    {
+        juce::Array<std::pair<int, int>> ons;                         // (sample, note)
+        for (int b = 0; b < blocks; ++b)
+        {
+            juce::MidiBuffer in;
+            if (b == 0) for (auto k : notes) in.addEvent (juce::MidiMessage::noteOn (1, k, (juce::uint8) 100), 0);
+            p.processBlock (buf, in);
+            // Note-ons the synth started: read them from the output MIDI (MIDI out channel 1).
+            for (const auto meta : in) if (meta.getMessage().isNoteOn()) ons.add ({ b * 480 + meta.samplePosition, meta.getMessage().getNoteNumber() });
+        }
+        juce::MidiBuffer off;
+        for (auto k : notes) off.addEvent (juce::MidiMessage::noteOff (1, k), 0);
+        p.processBlock (buf, off);
+        for (int b = 0; b < 40; ++b) { juce::MidiBuffer e; p.processBlock (buf, e); }
+        return ons;
+    };
+    auto describe = [] (const juce::Array<std::pair<int, int>>& ons)
+    {
+        juce::String t; for (auto& o : ons) t << o.second << "@" << o.first << " "; return t.trim();
+    };
+
+    auto up = playChord ({ 64, 60, 67 }, 20);
+    const bool upOk = up.size() == 3 && up[0].second == 60 && up[1].second == 64 && up[2].second == 67
+                      && std::abs ((up[2].first - up[0].first) - 1440) <= 2 && std::abs ((up[1].first - up[0].first) - 720) <= 2;
+    CHECK (upOk && up[0].first == 0, "rasgueo hacia arriba: C E G, 30 ms del primero al último, sin retraso en acordes de clip (" + describe (up) + ")");
+
+    set ("strumDir", 1.0f);
+    auto down = playChord ({ 60, 64, 67 }, 20);
+    CHECK (down.size() == 3 && down[0].second == 67 && down[2].second == 60, "rasgueo hacia abajo: G E C (" + describe (down) + ")");
+
+    set ("strumDir", 2.0f);
+    auto a1 = playChord ({ 60, 64, 67 }, 20), a2 = playChord ({ 60, 64, 67 }, 20);
+    CHECK (a1.size() == 3 && a2.size() == 3 && a1[0].second != a2[0].second, "ALTERNATE: una vez sube, otra baja");
+    set ("strumDir", 0.0f);
+
+    set ("strumOn", 0.0f);
+    auto plain = playChord ({ 60, 64, 67 }, 20);
+    CHECK (plain.size() == 3 && plain[0].first == plain[2].first, "rasgueo apagado: el acorde suena junto");
+    set ("strumOn", 1.0f);
+
+    auto single = playChord ({ 60 }, 10);
+    CHECK (single.size() == 1 && single[0].first <= 580, "una sola nota espera como mucho 12 ms (" + describe (single) + ")");
+
+    set ("voiceMode", 0.0f);
+    auto mono = playChord ({ 60, 64 }, 10);
+    bool monoNow = true; for (auto& o : mono) monoNow = monoNow && o.first == 0;
+    CHECK (monoNow, "en MONO el rasgueo no actúa");
+    set ("voiceMode", 1.0f);
+
+    // RITMO: the whole chord each step, strummed.
+    set ("arpOn", 1.0f); set ("arpMode", 4.0f); set ("arpRate", 4.0f); set ("t7", 0.0f); set ("t9", 0.0f); set ("t10", 0.0f); set ("t11", 0.0f); set ("t13", 0.0f);
+    set ("key", 0.0f); set ("scale", 0.0f); set ("strumSpeed", 40.0f);
+    for (int b = 0; b < 5; ++b) { juce::MidiBuffer e; p.processBlock (buf, e); }
+    juce::Array<std::pair<int, int>> r;
+    for (int b = 0; b < 30; ++b)
+    {
+        juce::MidiBuffer in;
+        if (b == 0) in.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+        p.processBlock (buf, in);
+        for (const auto meta : in) if (meta.getMessage().isNoteOn() && r.size() < 3) r.add ({ b * 480 + meta.samplePosition, meta.getMessage().getNoteNumber() });
+    }
+    const bool ritmo = r.size() == 3 && r[0].second == 60 && r[1].second == 64 && r[2].second == 67 && std::abs ((r[2].first - r[0].first) - 1920) <= 2;
+    CHECK (ritmo, "RITMO con rasgueo: C E G una tras otra, 40 ms (" + describe (r) + ")");
+    juce::MidiBuffer off; off.addEvent (juce::MidiMessage::noteOff (1, 60), 0); p.processBlock (buf, off);
+
+    set ("strumSync", 1.0f); set ("strumDiv", 3.0f);                  // 1/16 at 120 BPM = 125 ms
+    CHECK (std::abs (p.strumSettings (120.0).totalMs - 125.0) < 0.01, "SYNC: 1/16 a 120 BPM = 125 ms");
+}
+
 static void pictureTests (const juce::File& folder)
 {
     MelouProcessor p;
@@ -405,7 +487,15 @@ static void pictureTests (const juce::File& folder)
     file2.deleteFile();
     if (auto os = file2.createOutputStream()) png.writeImageToStream (img2, *os);
     CHECK (file2.existsAsFile(), "foto con RITMO y figuras: " + file2.getFullPathName());
-    editor->setSize (500, 395);
+    // Strum on (POLI): the strip lights up and its screen draws the strum.
+    set ("voiceMode", 1.0f); set ("strumOn", 1.0f); set ("strumSpeed", 60.0f); set ("strumCurve", 30.0f); set ("strumVel", -30.0f); set ("strumDir", 3.0f);
+    panel.refreshNow();
+    auto img3 = panel.createComponentSnapshot (panel.getLocalBounds(), true, 2.0f);
+    auto file3 = folder.getChildFile ("interfaz-rasgueo.png");
+    file3.deleteFile();
+    if (auto os = file3.createOutputStream()) png.writeImageToStream (img3, *os);
+    CHECK (file3.existsAsFile(), "foto con RASGUEO: " + file3.getFullPathName());
+    editor->setSize (500, 437);
     CHECK (editor->getWidth() == 500, "la ventana cambia de tamaño (50 %)");
 }
 
@@ -419,6 +509,7 @@ int main (int argc, char** argv)
     playTests();
     shapeUnisonTests();
     undoTests();
+    strumTests();
     pictureTests (argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getParentDirectory()
                            : juce::File::getCurrentWorkingDirectory());
     std::cout << (failures == 0 ? "\nTODO BIEN\n" : "\nHAY FALLAS: " + std::to_string (failures) + "\n");

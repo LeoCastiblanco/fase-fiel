@@ -1,14 +1,14 @@
-// What every control of LACH Mellow does, for the help panel
+// What every control of LACH MW does, for the help panel
 // (click the plugin's name). Keep it in step with the interface.
 // Synth terms stay in English (Filter, Cutoff, Attack...), as LEO asked.
 #pragma once
 #include "LachHelp.h"
 
-inline lach::HelpContent mellowHelp()
+inline lach::HelpContent mwHelp()
 {
     using lach::u8;
     return {
-        "LACH MELLOW",
+        "LACH MW",
         u8 ("Sintetizador para melodías, bajos y texturas, con arpegiador que sigue la tonalidad de tu canción. Ponlo en una pista MIDI y toca."),
         {
             { u8 ("Arriba"), {
@@ -22,7 +22,7 @@ inline lach::HelpContent mellowHelp()
             { u8 ("PROGRAMA"), {
                 { u8 ("Número y nombre del sonido (pantallitas)"), u8 ("Haz clic para elegir un sonido de la lista.") },
                 { u8 ("◀  ▶"), u8 ("Sonido anterior o siguiente.") },
-                { u8 ("GUARDAR"), u8 ("Guarda el sonido actual con tu propio nombre (en Música / LACH Mellow / Presets).") },
+                { u8 ("GUARDAR"), u8 ("Guarda el sonido actual con tu propio nombre (en Música / LACH MW / Presets).") },
             } },
             { u8 ("CANCIÓN"), {
                 { u8 ("Tonalidad (pantallita)"), u8 ("La tonalidad de tu canción. Haz clic para cambiarla. El arpegiador y el modo ESCALA la siguen.") },
@@ -49,6 +49,18 @@ inline lach::HelpContent mellowHelp()
                 { u8 ("Gate"), u8 ("Notas cortas o largas.") },
                 { u8 ("Swing"), u8 ("Retrasa las notas de contratiempo para darle groove.") },
                 { u8 ("ARRASTRAR MIDI"), u8 ("Arrastra 2 compases del arpegio a una pista MIDI de tu DAW. Un clic muestra el archivo.") },
+            } },
+            { u8 ("RASGUEO (STRUM)"), {
+                { u8 ("ON"), u8 ("Las notas de un acorde suenan una tras otra, como una mano rasgueando una guitarra. "
+                                 "Funciona en POLI: con los acordes que tocas tú y con RITMO del arpegiador. Una sola nota suena normal.") },
+                { u8 ("↑  ↓  ↑↓  GROOVE  AZAR"), u8 ("Dirección: de grave a aguda, de aguda a grave, una vez cada una, "
+                                                     "GROOVE (en el tiempo sube y en el contratiempo baja, como la mano) o al azar.") },
+                { u8 ("SYNC"), u8 ("La velocidad sigue el tempo de tu canción (figura de 1/64 a 1/4) en lugar de milisegundos.") },
+                { u8 ("Speed"), u8 ("Tiempo entre la primera y la última nota del acorde.") },
+                { u8 ("Curve"), u8 ("Negativo: arranca rápido y se frena. Positivo: arranca lento y se acelera.") },
+                { u8 ("Velocity"), u8 ("Negativo: las últimas notas más suaves. Positivo: más fuertes.") },
+                { u8 ("Humanize"), u8 ("Pequeñas variaciones de tiempo y fuerza para que suene tocado a mano.") },
+                { u8 ("Pantallita"), u8 ("Dibuja el rasgueo de un acorde de 6 notas: cada raya es una nota y su altura es la fuerza.") },
             } },
             { u8 ("OSCILLATORS (OSC 1, OSC 2, OSC 3)"), {
                 { u8 ("Botón de onda"), u8 ("Clic para cambiar la forma de onda de ese oscilador (sierra, cuadrada, triángulo, seno...).") },

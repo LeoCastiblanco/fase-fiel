@@ -605,12 +605,70 @@ void StereoImager::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+StrumView::StrumView (MelouProcessor& p) : proc (p)
+{
+    setTooltip (juce::String::fromUTF8 ("Así suena el rasgueo de un acorde de 6 notas: cada raya es una nota (de grave a aguda), "
+                                        "su altura es la fuerza. Izquierda = primera nota."));
+}
+
+bool StrumView::refresh()
+{
+    auto& s = proc.apvts;
+    juce::String key;
+    for (auto id : { "strumOn", "voiceMode", "strumSpeed", "strumSync", "strumDiv", "strumDir", "strumCurve", "strumVel" })
+        key << s.getRawParameterValue (id)->load() << ",";
+    if (key == shown) return false;
+    shown = key;
+    repaint();
+    return true;
+}
+
+void StrumView::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (juce::Colours::black);
+    g.fillRoundedRectangle (r, 4.0f);
+    g.setColour (lcdBg);
+    g.fillRoundedRectangle (r.reduced (2.0f), 3.0f);
+    auto area = r.reduced (10.0f, 8.0f);
+
+    const auto st = proc.strumSettings (120.0);
+    const bool on = proc.apvts.getRawParameterValue ("strumOn")->load() > 0.5f;
+    const bool poly = proc.apvts.getRawParameterValue ("voiceMode")->load() > 0.5f;
+    const int n = 6;
+    const double maxMs = juce::jmax (st.totalMs, 60.0);
+    const bool down = st.direction == strum::Down;
+    for (int k = 0; k < n; ++k)                                       // k = string, low to high
+    {
+        const int order = down ? n - 1 - k : k;
+        const double t = on ? st.totalMs * strum::onsetFraction (order, n, st.curve) / maxMs : 0.0;
+        const float vel = juce::jlimit (0.1f, 1.0f, 0.75f * (1.0f + st.velocity * (float) order / (float) (n - 1)));
+        const float x = area.getX() + (float) t * area.getWidth() * 0.92f;
+        const float h = area.getHeight() * vel;
+        const float y = area.getBottom() - h;
+        g.setColour (lcdText.withAlpha (on ? 0.35f + 0.1f * (float) k : 0.25f));
+        g.fillRect (juce::Rectangle<float> (x + (float) k * 1.5f, y, 3.0f, h));
+    }
+    g.setColour (lcdText.withAlpha (0.9f));
+    g.setFont (wide (8.0f, 0.1f, true));
+    juce::String label = ! on ? juce::String ("APAGADO") : ! poly ? juce::String ("SOLO EN POLI")
+                       : juce::String (juce::roundToInt (st.totalMs)) + " ms";
+    g.drawText (label, r.reduced (8.0f, 4.0f), juce::Justification::topRight, false);
+}
+
+//==============================================================================
 MainPanel::MainPanel (MelouProcessor& p)
     : proc (p), s (p.apvts), imager (p), meter (p),
       glide (s, "glide", "Glide"), volume (s, "volume", "Volume"),
       chordDisplay(),
       arpRate (s, "arpRate", "Rate"), arpOct (s, "arpOct", "Octaves"), arpGate (s, "arpGate", "Gate"), arpSwing (s, "arpSwing", "Swing"),
       dragMidi (p),
+      strumSpeed (s, "strumSpeed", "Speed", juce::String::fromUTF8 ("Tiempo entre la primera y la última nota del acorde (en milisegundos).")),
+      strumDiv (s, "strumDiv", "Speed", juce::String::fromUTF8 ("Tiempo del rasgueo siguiendo el tempo de tu canción (figura).")),
+      strumCurve (s, "strumCurve", "Curve", juce::String::fromUTF8 ("Negativo: arranca rápido y se frena. Positivo: arranca lento y se acelera. 0: parejo.")),
+      strumVel (s, "strumVel", "Velocity", juce::String::fromUTF8 ("Negativo: las últimas notas más suaves. Positivo: más fuertes.")),
+      strumHuman (s, "strumHuman", "Humanize", juce::String::fromUTF8 ("Pequeñas variaciones de tiempo y fuerza para que suene a mano.")),
+      strumView (p),
       subOct (s, "subOct"),
       subLevel (s, "subLevel", "Level"), noise (s, "noise", "Noise"), drift (s, "drift", "Drift"),
       fm (s, "fm", u8 ("FM 3→1"), u8 ("El oscilador 3 modula al 1 (FM): de brillo suave a campanas y metales.")),
@@ -642,7 +700,7 @@ MainPanel::MainPanel (MelouProcessor& p)
     prevPreset.onClick = [this] { const int n = proc.presetNames().size(); proc.loadPreset ((juce::jmax (0, proc.getPresetIndex()) - 1 + n) % n); };
     nextPreset.onClick = [this] { const int n = proc.presetNames().size(); proc.loadPreset ((proc.getPresetIndex() + 1) % n); };
     savePresetButton.onClick = [this] { savePreset(); };
-    savePresetButton.setTooltip (u8 ("Guarda el sonido actual con tu propio nombre (en Música/LACH Mellow/Presets)."));
+    savePresetButton.setTooltip (u8 ("Guarda el sonido actual con tu propio nombre (en Música/LACH MW/Presets)."));
     prevPreset.setTooltip (u8 ("Sonido anterior")); nextPreset.setTooltip (u8 ("Sonido siguiente"));
     scaleKeys.bindChoice (s, "keysMode", 1);
     scaleKeys.setTooltip (u8 ("Solo escala: cualquier tecla que toques cae en una nota de la tonalidad. Nunca desafinas."));
@@ -688,6 +746,21 @@ MainPanel::MainPanel (MelouProcessor& p)
         addChildComponent (figures.add (new FigureButton (s, (FigureButton::Figure) f)));
     for (auto* k : { &arpRate, &arpOct, &arpGate, &arpSwing }) addAndMakeVisible (k);
     addAndMakeVisible (dragMidi);
+
+    // --- RASGUEO (STRUM)
+    strumOn.bindToggle (s, "strumOn");
+    strumOn.setTooltip (juce::String::fromUTF8 ("Rasgueo: las notas de un acorde suenan una tras otra, como una mano en la guitarra. "
+                                                "Funciona en POLI, con los acordes que tocas y con RITMO del arpegiador."));
+    LedButton* dirs[] = { &strumUp, &strumDown, &strumAlt, &strumGroove, &strumRandom };
+    const char* dirTips[] = { "Up: de la nota grave a la aguda.", "Down: de la aguda a la grave.", "Alternate: una vez sube, otra baja.",
+                              "Groove: en el tiempo sube, en el contratiempo baja (como la mano).", "Al azar: sube o baja sin patrón." };
+    for (int i = 0; i < 5; ++i) { dirs[i]->bindChoice (s, "strumDir", i); dirs[i]->setTooltip (juce::String::fromUTF8 (dirTips[i])); }
+    strumSync.bindToggle (s, "strumSync");
+    strumSync.setTooltip (juce::String::fromUTF8 ("Sync: la velocidad del rasgueo sigue el tempo de la canción (en figuras)."));
+    for (auto* b : { &strumOn, &strumUp, &strumDown, &strumAlt, &strumGroove, &strumRandom, &strumSync }) { addAndMakeVisible (b); leds.add (b); }
+    for (auto* k : { &strumSpeed, &strumCurve, &strumVel, &strumHuman }) addAndMakeVisible (k);
+    addChildComponent (strumDiv);
+    addAndMakeVisible (strumView);
 
     // --- OSCILADORES
     const juce::String oscLabels[] = { "Oct", "Tune", "Shape", "Level", "Unison" };
@@ -735,7 +808,7 @@ MainPanel::MainPanel (MelouProcessor& p)
     addAndMakeVisible (pitchWheel);
     addAndMakeVisible (modWheel);
     addAndMakeVisible (keyboard);
-    help.setContent (mellowHelp(), juce::Colour (0xffc08cff));
+    help.setContent (mwHelp(), juce::Colour (0xffc08cff));
     addAndMakeVisible (help);
 
     // Value bubbles while turning a knob.
@@ -851,6 +924,12 @@ void MainPanel::timerCallback()
     chordDisplay.setVisible (! rhythm);
     for (auto* f : figures) { f->setVisible (rhythm); f->refresh(); }
 
+    // Strum speed in ms, or as a note value with SYNC.
+    const bool strumSynced = s.getRawParameterValue ("strumSync")->load() > 0.5f;
+    strumSpeed.setVisible (! strumSynced);
+    strumDiv.setVisible (strumSynced);
+    strumView.refresh();
+
     // Program screens
     const int idx = proc.getPresetIndex();
     const auto& fac = Presets::factory();
@@ -882,7 +961,7 @@ void MainPanel::timerCallback()
 }
 
 //==============================================================================
-static constexpr float bodyX = 22.0f, bodyY = 118.0f, bodyW = 956.0f, bodyH = 600.0f;
+static constexpr float bodyX = 22.0f, bodyY = 118.0f, bodyW = 956.0f, bodyH = 684.0f;
 
 void MainPanel::paintStudio (juce::Graphics& g)
 {
@@ -952,6 +1031,12 @@ void MainPanel::paintSynthBody (juce::Graphics& g)
     g.setColour (line);
     for (float x : { 229.0f, 415.0f, 715.0f }) g.fillRect (x, 134.0f, 1.0f, 384.0f);
     g.fillRect (60.0f, 528.0f, 880.0f, 1.0f);
+    g.fillRect (60.0f, 612.0f, 880.0f, 1.0f);
+    drawSectionTitle (g, { 62.0f, 532.0f, 876.0f, 22.0f }, "RASGUEO (STRUM)");
+    g.setColour (ink.withAlpha (0.75f));
+    g.setFont (wide (7.6f, 0.1f, true));
+    g.drawText (juce::String::fromUTF8 ("EN POLI: ACORDES Y RITMO"), juce::Rectangle<float> (106.0f, 580.0f, 130.0f, 12.0f), juce::Justification::centredLeft, false);
+    g.drawText (juce::String::fromUTF8 ("DIRECCIÓN"), juce::Rectangle<float> (240.0f, 558.0f, 120.0f, 10.0f), juce::Justification::centredLeft, false);
 
     // Printed labels
     g.setColour (ink.withAlpha (0.9f));
@@ -975,13 +1060,13 @@ void MainPanel::paintSynthBody (juce::Graphics& g)
     }
     g.setColour (ink.withAlpha (0.9f));
     g.setFont (wide (12.0f, 0.5f, true));
-    g.drawText ("LACH MELLOW", juce::Rectangle<float> (66.0f, 532.0f, 300.0f, 20.0f), juce::Justification::centredLeft, false);
+    g.drawText ("LACH MW", juce::Rectangle<float> (66.0f, 616.0f, 300.0f, 20.0f), juce::Justification::centredLeft, false);
     g.setFont (wide (8.0f, 0.2f, true));
     g.setColour (ink.withAlpha (0.6f));
-    g.drawText ("PITCH   MOD", juce::Rectangle<float> (66.0f, 548.0f, 70.0f, 10.0f), juce::Justification::centredLeft, false);
+    g.drawText ("PITCH   MOD", juce::Rectangle<float> (66.0f, 632.0f, 70.0f, 10.0f), juce::Justification::centredLeft, false);
 
     // Keyboard well
-    auto well = juce::Rectangle<float> (60.0f, 560.0f, 880.0f, 144.0f);
+    auto well = juce::Rectangle<float> (60.0f, 644.0f, 880.0f, 144.0f);
     g.setColour (juce::Colour (0xff0e0e10));
     g.fillRoundedRectangle (well, 4.0f);
     g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.8f), 0.0f, well.getY(), juce::Colours::transparentBlack, 0.0f, well.getY() + 10.0f, false));
@@ -998,7 +1083,7 @@ void MainPanel::paint (juce::Graphics& g)
         g.drawImage (logo, juce::Rectangle<float> (20.0f, 26.0f, w, h), juce::RectanglePlacement::centred, true);
         g.setFont (wide (14.0f, 0.55f, true));
         g.setColour (text.withAlpha (0.9f));
-        g.drawText ("MELLOW", juce::Rectangle<float> (30.0f + w, 26.0f, 140.0f, h), juce::Justification::centredLeft, false);
+        g.drawText ("MW", juce::Rectangle<float> (30.0f + w, 26.0f, 140.0f, h), juce::Justification::centredLeft, false);
     }
     paintSynthBody (g);
 }
@@ -1013,9 +1098,9 @@ void MainPanel::resized()
     meter.setBounds (798, 26, 182, 46);
     if (logo.isValid())
     {
-        // Help hotspot over "MELLOW" (drawn in paint, right after the LACH logo).
+        // Help hotspot over "MW" (drawn in paint, right after the LACH logo).
         const float x = 30.0f + 34.0f * logo.getWidth() / (float) logo.getHeight();
-        const float w = lach::textWidth (wide (14.0f, 0.55f, true), "MELLOW");
+        const float w = lach::textWidth (wide (14.0f, 0.55f, true), "MW");
         help.setBounds (juce::Rectangle<float> (x - 4.0f, 26.0f, w + 22.0f, 34.0f).toNearestInt());
         help.setBadgeSize (14.0f);
     }
@@ -1087,9 +1172,25 @@ void MainPanel::resized()
     for (int k = 0; k < 4; ++k) fx[k]->setBounds (722 + k * 54, 448, 54, 64);
 
     // Wheels + keys
-    pitchWheel.setBounds (68, 568, 26, 128);
-    modWheel.setBounds (102, 568, 26, 128);
-    keyboard.setBounds (140, 566, 792, 132);
+    pitchWheel.setBounds (68, 652, 26, 128);
+    modWheel.setBounds (102, 652, 26, 128);
+    keyboard.setBounds (140, 650, 792, 132);
+
+    // RASGUEO (STRUM) strip
+    strumOn.setBounds (62, 560, 40, 36);
+    const int dy = 568;
+    strumUp.setBounds (240, dy, 40, 36);
+    strumDown.setBounds (284, dy, 40, 36);
+    strumAlt.setBounds (328, dy, 40, 36);
+    strumGroove.setBounds (372, dy, 66, 36);
+    strumRandom.setBounds (442, dy, 54, 36);
+    strumSync.setBounds (514, dy, 52, 36);
+    strumSpeed.setBounds (578, 548, 56, 62);
+    strumDiv.setBounds (578, 548, 56, 62);
+    strumCurve.setBounds (638, 548, 56, 62);
+    strumVel.setBounds (698, 548, 56, 62);
+    strumHuman.setBounds (758, 548, 60, 62);
+    strumView.setBounds (828, 558, 110, 48);
 }
 
 //==============================================================================

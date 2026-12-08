@@ -5,6 +5,7 @@
 #include "Theory.h"
 #include "Synth.h"
 #include "Presets.h"
+#include "StrumEngine.h"
 
 /** LACH Melou: a synth for melodies, basses and textures. Keys can follow the song's key,
     and the arpeggiator builds the chord of the note you hold from the key (with 7, 9, 11, 13).
@@ -80,6 +81,15 @@ public:
     static double rateBeats (int index);
     static constexpr int numRates = 9;
 
+    /** Strum (rasgueo): sync speeds, their length in beats, direction names. */
+    static juce::StringArray strumSyncNames();
+    static double strumSyncBeats (int index);
+    static juce::StringArray strumDirNames();
+    /** Current strum settings (time from first to last note in ms at the given tempo). */
+    strum::Settings strumSettings (double bpm) const;
+    /** Strum applies in POLI: to chords you play (arpeggiator off) and to RITMO steps. */
+    bool strumActive() const;
+
     /** Writes 2 bars of the current arpeggio as a MIDI file, for drag & drop. */
     juce::File writeArpMidi() const;
 
@@ -139,6 +149,12 @@ private:
     void updateHeldShown();
     std::array<std::atomic<int>, 8> heldShown {};
     std::atomic<int> heldShownCount { 0 };
+    strum::Engine strummer;
+    struct ArpOn { juce::int64 time, offTime; int note; float vel; };
+    std::array<ArpOn, 64> arpOns {};                 // strummed RITMO notes still waiting to start
+    int numArpOns = 0;
+    bool strumNextUp = true;
+    void fireArpOns (juce::int64 upTo, juce::int64 blockStart, juce::MidiBuffer& out);
     struct ArpOff { juce::int64 time; int note; };
     std::array<ArpOff, 64> arpOffs {};
     int numArpOffs = 0, arpIndex = 0, arpParity = 0;
