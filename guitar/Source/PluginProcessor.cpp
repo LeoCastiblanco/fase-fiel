@@ -72,6 +72,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout PolishProcessor::createLayou
 
     l.add (percent ("cinta", "Cinta", 25.0f));
     l.add (percent ("wow", "Wow", 20.0f));
+    {
+        juce::NormalisableRange<float> range (0.1f, 8.0f, 0.01f);
+        range.setSkewForCentre (0.9f);
+        l.add (std::make_unique<APF> (juce::ParameterID { "wowRate", 1 }, "Wow Velocidad", range, 0.9f,
+                                      juce::AudioParameterFloatAttributes().withLabel ("Hz")
+                                          .withStringFromValueFunction ([] (float v, int) { return juce::String (v, v < 1.0f ? 2 : 1) + " Hz"; })));
+    }
 
     juce::StringArray rooms;
     for (int i = 0; i < tone::numRooms; ++i) rooms.add (tone::roomInfo (i).name);
@@ -127,6 +134,7 @@ tone::Params PolishProcessor::readParams() const
     p.comp = v ("comp") * 0.01f;     p.attack = v ("attack") * 0.01f;
     p.release = v ("release") * 0.01f; p.compLevelDb = v ("compLevel");
     p.cinta = v ("cinta") * 0.01f;   p.wow = v ("wow") * 0.01f;
+    p.wowHz = v ("wowRate");
     p.roomType = (int) v ("roomType");
     p.cuarto = v ("cuarto") * 0.01f; p.distancia = v ("distancia") * 0.01f; p.cola = v ("cola") * 0.01f;
     p.entradaDb = v ("entrada");     p.salidaDb = v ("salida");

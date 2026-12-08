@@ -1131,6 +1131,7 @@ namespace polish
           tape (p),
           cinta (p, "cinta", "CINTA", col::amber, juce::String::fromUTF8 ("Cuánta cinta: de un toque suave hasta muy saturada, con más graves y un agudo más dulce. El volumen se mantiene igual. 0: apagado."), true),
           wow (p, "wow", "WOW", juce::Colours::transparentBlack, juce::String::fromUTF8 ("Cuánto se desafina como una cinta vieja (wow y flutter). Funciona aunque CINTA esté en 0. 0: nada, 100 %: muy desafinado.")),
+          wowRate (p, "wowRate", "VELOCIDAD", juce::Colours::transparentBlack, juce::String::fromUTF8 ("Qué tan rápido se mueve el WOW: izquierda lento (ondulado), derecha rápido (temblor). Se puede automatizar en Live.")),
           room (p),
           cuarto (p, "cuarto", "CUARTO", col::cyan, juce::String::fromUTF8 ("Cuánto cuarto se oye (seco / mojado). 0: apagado.")),
           distancia (p, "distancia", "DISTANCIA", col::cyan, juce::String::fromUTF8 ("El micrófono cerca (izquierda) o lejos (derecha) del amplificador.")),
@@ -1192,7 +1193,7 @@ namespace polish
         }
 
         for (juce::Component* c : std::initializer_list<juce::Component*> { &eq, &cuerpo, &medios, &filo, &brillo, &comp, &attack, &release, &compLevel,
-                                                                             &tape, &cinta, &wow, &room, &cuarto, &distancia, &cola, &chain, &lowCut, &highCut })
+                                                                             &tape, &cinta, &wow, &wowRate, &room, &cuarto, &distancia, &cola, &chain, &lowCut, &highCut })
             addAndMakeVisible (c);
 
         entrada.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -1268,8 +1269,9 @@ namespace polish
         row (1, { &release, &compLevel }, 273, 50);
         {
             const auto r = module (2);
-            cinta.setBounds (r.getX() + 40, 252, 104, 90);
-            wow.setBounds (r.getRight() - 106, 268, 66, 65);
+            cinta.setBounds (r.getX() + 16, 252, 104, 90);
+            wow.setBounds (r.getRight() - 156, 268, 66, 65);
+            wowRate.setBounds (r.getRight() - 92, 268, 86, 65);
         }
         row (3, { &cuarto, &distancia, &cola }, 262, 58);
 

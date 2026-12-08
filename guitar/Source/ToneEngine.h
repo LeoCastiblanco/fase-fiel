@@ -42,6 +42,7 @@ namespace tone
         // CINTA
         float cinta = 0.25f;     // 0 = does nothing
         float wow = 0.2f;        // pitch wobble, works on its own (0 = none)
+        float wowHz = 0.9f;      // VELOCIDAD of the wow (0.1 .. 8 Hz)
         // CUARTO
         int roomType = 0;
         float cuarto = 0.15f;    // dry/wet, 0 = does nothing

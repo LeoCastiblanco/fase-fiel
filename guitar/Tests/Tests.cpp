@@ -269,6 +269,21 @@ namespace
             const double cents = 1200.0 * std::log2 (1.0 + maxDev / (sr / 1000.0));
             std::cout << "    wow: max pitch wobble " << cents << " cents" << std::endl;
             check (cents > 15.0 && cents < 90.0, "WOW 100 %: clearly out of tune, like an old tape (even with CINTA at 0)");
+
+            // VELOCIDAD: a fast wow still detunes about as much (no clicks, finite).
+            p.wowHz = 6.0f;
+            const auto fast = run (p, sine ((int) sr * 3, 1000.0, 0.1f));
+            double fastDev = 0;
+            {
+                std::vector<double> zc;
+                for (int i = (int) sr; i < (int) sr * 3; ++i)
+                    if (fast.l[(size_t) i - 1] < 0 && fast.l[(size_t) i] >= 0)
+                        zc.push_back (i - 1 + fast.l[(size_t) i - 1] / (fast.l[(size_t) i - 1] - fast.l[(size_t) i]));
+                for (size_t k = 1; k < zc.size(); ++k) fastDev = std::max (fastDev, std::abs ((zc[k] - zc[k - 1]) - sr / 1000.0));
+            }
+            const double fastCents = 1200.0 * std::log2 (1.0 + fastDev / (sr / 1000.0));
+            std::cout << "    wow at 6 Hz: " << fastCents << " cents" << std::endl;
+            check (fastCents > 15.0 && fastCents < 90.0, "WOW VELOCIDAD 6 Hz: fast wobble, same depth");
         }
 
         // 7. Room: early reflections + a short tail that dies away, wide stereo.

@@ -219,7 +219,7 @@ namespace polish
         Knob cuerpo, medios, filo, brillo;
         Knob comp, attack, release, compLevel;
         TapeScreen tape;
-        Knob cinta, wow;
+        Knob cinta, wow, wowRate;
         RoomScreen room;
         Knob cuarto, distancia, cola;
         ChainRow chain;

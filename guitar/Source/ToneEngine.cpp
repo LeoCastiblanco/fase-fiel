@@ -118,7 +118,7 @@ namespace tone
         ctlCoef = 1.0f - std::exp (-(float) sub / (float) (0.03 * sr)); // ~30 ms smoothing
 
         int size = 1;
-        while (size < (int) (0.02 * sr) + 8) size <<= 1;
+        while (size < (int) (0.04 * sr) + 8) size <<= 1;
         for (auto& b : tapeBuf) b.assign ((size_t) size, 0.0f);
         tapeMask = size - 1;
 
@@ -342,7 +342,10 @@ namespace tone
         const float drive = std::pow (10.0f, 1.5f * c);
         const float bias = 0.25f * c;
         const float biasOut = std::tanh (bias);
-        const double wowInc = 2.0 * pi * 0.9 / sr, flutInc = 2.0 * pi * 6.3 / sr;
+        const float wowHz = std::clamp (cur.wowHz, 0.1f, 8.0f);
+        const double wowInc = 2.0 * pi * wowHz / sr, flutInc = 2.0 * pi * 6.3 / sr;
+        // Same amount of detune at any speed: slower wow needs a longer delay swing (capped at 4x).
+        const float wowSwing = 0.0031f * std::min (4.0f, 0.9f / wowHz);
         const float powA = 1.0f - std::exp (-1.0f / (float) (0.3 * sr));
         const float dcA = 1.0f - std::exp (-2.0f * (float) pi * 5.0f / (float) sr);
 
@@ -355,7 +358,7 @@ namespace tone
             if (wowPhase > 2.0 * pi) wowPhase -= 2.0 * pi;
             if (flutterPhase > 2.0 * pi) flutterPhase -= 2.0 * pi;
             const float delay = (float) sr * wobble
-                              * (0.0031f * (1.0f + (float) std::sin (wowPhase))
+                              * (wowSwing * (1.0f + (float) std::sin (wowPhase))
                                + 0.00008f * (1.0f + (float) std::sin (flutterPhase))
                                + 0.0005f * (1.0f + driftNow));
 
@@ -533,6 +536,7 @@ namespace tone
             cur.compLevelDb = smooth (cur.compLevelDb, target.compLevelDb, k);
             cur.cinta = smooth (cur.cinta, target.cinta, k);
             cur.wow = smooth (cur.wow, target.wow, k);
+            cur.wowHz = smooth (cur.wowHz, target.wowHz, k);
             cur.cuarto = smooth (cur.cuarto, target.cuarto, k);
             cur.distancia = smooth (cur.distancia, target.distancia, k);
             cur.cola = smooth (cur.cola, target.cola, k);
