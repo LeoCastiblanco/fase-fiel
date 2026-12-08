@@ -1,0 +1,13 @@
+#!/bin/bash
+# Mueve las versiones viejas de LACH Mellow fuera de las carpetas de plugins
+# (Ableton no las ve, pero no se borran).
+OLD="/Library/Audio/Plug-Ins/LACH versiones anteriores/$(date +%Y-%m-%d_%H-%M-%S)"
+for n in "LACH Melou" "LACH Mellow" "LACH MW"; do
+  for f in "/Library/Audio/Plug-Ins/VST3/$n.vst3" "/Library/Audio/Plug-Ins/Components/$n.component"; do
+    if [ -e "$f" ]; then
+      mkdir -p "$OLD"
+      mv "$f" "$OLD/$(basename "$f").old"
+    fi
+  done
+done
+exit 0

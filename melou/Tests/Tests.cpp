@@ -454,6 +454,78 @@ static void strumTests()
     CHECK (std::abs (p.strumSettings (120.0).totalMs - 125.0) < 0.01, "SYNC: 1/16 a 120 BPM = 125 ms");
 }
 
+static void chordTests()
+{
+    MelouProcessor p;
+    FakeHead head;
+    p.setPlayHead (&head);
+    p.prepareToPlay (48000.0, 480);
+    juce::AudioBuffer<float> buf (2, 480);
+    auto set = [&] (const char* id, float v) { auto* pr = p.apvts.getParameter (id); pr->setValueNotifyingHost (pr->convertTo0to1 (v)); };
+    set ("voiceMode", 1.0f); set ("arpOn", 0.0f); set ("keysMode", 0.0f); set ("strumOn", 0.0f);
+    set ("t7", 0.0f); set ("t9", 0.0f); set ("t10", 0.0f); set ("t11", 0.0f); set ("t13", 0.0f);
+    set ("key", 0.0f); set ("scale", 0.0f);                          // Do mayor
+    set ("chordOn", 1.0f);
+    CHECK (p.chordActive(), "ACORDE activo en POLI con el arpegiador apagado");
+
+    auto block = [&] (std::initializer_list<std::pair<int, bool>> evs)   // (note, on?)
+    {
+        juce::MidiBuffer in;
+        for (auto e : evs) in.addEvent (e.second ? juce::MidiMessage::noteOn (1, e.first, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, e.first), 0);
+        p.processBlock (buf, in);
+        juce::Array<std::pair<int, int>> ons;
+        for (const auto meta : in) if (meta.getMessage().isNoteOn()) ons.add ({ meta.samplePosition, meta.getMessage().getNoteNumber() });
+        return ons;
+    };
+    auto rest = [&] (int blocks) { for (int b = 0; b < blocks; ++b) { juce::MidiBuffer e; p.processBlock (buf, e); } };
+    auto soundingAll = [&] (const Theory::ArpChord& c) { for (int i = 0; i < c.count; ++i) if (! p.isNoteOn (c.notes[(size_t) i])) return false; return true; };
+    auto soundingAny = [&] () { for (int n = 0; n < 128; ++n) if (p.isNoteOn (n)) return true; return false; };
+
+    const auto cMaj = p.chordFor (60), eMin = p.chordFor (64);
+    auto ons = block ({ { 60, true } });
+    bool same = ons.size() == cMaj.count && cMaj.count == 3;
+    for (auto& o : ons) same = same && o.first == 0;
+    CHECK (same, "ACORDE: una tecla (C) suena el acorde completo C E G de una vez");
+    rest (40);
+    CHECK (soundingAll (cMaj), "ACORDE: el acorde queda sostenido mientras mantienes la tecla");
+    block ({ { 64, true } });                                        // Em shares E and G
+    block ({ { 60, false } });
+    rest (2);
+    CHECK (soundingAll (eMin) && ! p.isNoteOn (60), "ACORDE: dos acordes que comparten notas; al soltar C siguen sonando las de Em");
+    block ({ { 64, false } });
+    rest (2);
+    CHECK (! soundingAny(), "ACORDE: al soltar todo, se apaga todo (no quedan notas pegadas)");
+    rest (60);
+
+    set ("t7", 1.0f);
+    CHECK (p.chordFor (62).count == 4, "ACORDE usa las tensiones (Dm7 = 4 notas)");
+    set ("t7", 0.0f);
+
+    set ("strumOn", 1.0f); set ("strumSync", 0.0f); set ("strumSpeed", 30.0f); set ("strumDir", 0.0f);
+    set ("strumCurve", 0.0f); set ("strumVel", 0.0f); set ("strumHuman", 0.0f);
+    juce::Array<std::pair<int, int>> all;
+    for (int b = 0; b < 20; ++b)
+    {
+        auto o = b == 0 ? block ({ { 60, true } }) : block ({});
+        for (auto x : o) all.add ({ b * 480 + x.first, x.second });
+    }
+    CHECK (all.size() == 3 && all[0].second == 60 && all[2].second == 67 && std::abs ((all[2].first - all[0].first) - 1440) <= 2,
+           "ACORDE + RASGUEO: una tecla y el acorde se rasguea (C E G en 30 ms)");
+    block ({ { 60, false } }); rest (40);
+    CHECK (! soundingAny(), "ACORDE + RASGUEO: al soltar se apaga todo");
+
+    set ("arpOn", 1.0f);
+    CHECK (! p.chordActive(), "con el arpegiador prendido manda el arpegiador (ACORDE no aplica)");
+    set ("arpOn", 0.0f); set ("voiceMode", 0.0f);
+    CHECK (! p.chordActive(), "en MONO ACORDE no aplica");
+    set ("voiceMode", 1.0f);
+    block ({ { 60, true } }); rest (3);
+    set ("chordOn", 0.0f);
+    rest (2);
+    CHECK (! soundingAny(), "apagar ACORDE con la tecla abajo no deja notas pegadas");
+    block ({ { 60, false } });
+}
+
 static void pictureTests (const juce::File& folder)
 {
     MelouProcessor p;
@@ -495,6 +567,15 @@ static void pictureTests (const juce::File& folder)
     file3.deleteFile();
     if (auto os = file3.createOutputStream()) png.writeImageToStream (img3, *os);
     CHECK (file3.existsAsFile(), "foto con RASGUEO: " + file3.getFullPathName());
+    // ACORDE on: the chord screen shows the chord of the key you play.
+    set ("arpOn", 0.0f); set ("chordOn", 1.0f);
+    { juce::MidiBuffer m2; m2.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), 0); p.processBlock (buf, m2); }
+    for (int k = 0; k < 4; ++k) { juce::MidiBuffer e; p.processBlock (buf, e); panel.refreshNow(); }
+    auto img4 = panel.createComponentSnapshot (panel.getLocalBounds(), true, 2.0f);
+    auto file4 = folder.getChildFile ("interfaz-acorde.png");
+    file4.deleteFile();
+    if (auto os = file4.createOutputStream()) png.writeImageToStream (img4, *os);
+    CHECK (file4.existsAsFile(), "foto con ACORDE: " + file4.getFullPathName());
     editor->setSize (500, 437);
     CHECK (editor->getWidth() == 500, "la ventana cambia de tamaño (50 %)");
 }
@@ -510,6 +591,7 @@ int main (int argc, char** argv)
     shapeUnisonTests();
     undoTests();
     strumTests();
+    chordTests();
     pictureTests (argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getParentDirectory()
                            : juce::File::getCurrentWorkingDirectory());
     std::cout << (failures == 0 ? "\nTODO BIEN\n" : "\nHAY FALLAS: " + std::to_string (failures) + "\n");

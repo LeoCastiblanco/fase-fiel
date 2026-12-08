@@ -72,6 +72,9 @@ public:
     /** True in POLI: the arpeggio builds the chord (with tensions) from one note.
         In MONO it just uses the notes you hold, as you play them. */
     bool arpBuildsChord() const;
+    /** ACORDE: one key plays the whole chord (with tensions) of the key, sustained, no rhythm.
+        Only in POLI with the arpeggiator off (it works with the strum). */
+    bool chordActive() const;
     /** The notes the arpeggio uses: the chord in POLI, the held notes in MONO (safe from the UI). */
     Theory::ArpChord arpNotesFor (int rootNote) const;
 
@@ -150,6 +153,12 @@ private:
     std::array<std::atomic<int>, 8> heldShown {};
     std::atomic<int> heldShownCount { 0 };
     strum::Engine strummer;
+    struct KeyChord { int count = 0; std::array<int, 8> notes {}; };
+    std::array<KeyChord, 128> chordOf {};            // ACORDE: the chord each key started
+    std::array<int, 128> chordRef {};                // how many held chords use each note
+    bool chordNow = false;
+    void expandChords (juce::MidiBuffer& in, int numSamples);
+    void clearChords();
     struct ArpOn { juce::int64 time, offTime; int note; float vel; };
     std::array<ArpOn, 64> arpOns {};                 // strummed RITMO notes still waiting to start
     int numArpOns = 0;

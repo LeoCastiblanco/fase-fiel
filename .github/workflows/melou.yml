@@ -76,7 +76,17 @@ jobs:
               for b in LACHMellow/*.vst3 LACHMellow/*.component; do
                 [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
               done
-              ditto -c -k --keepParent LACHMellow "LACHMellow-macOS.zip" ;;
+              ditto -c -k --keepParent LACHMellow "LACHMellow-macOS.zip"
+              # One-click installer (.pkg) for a Mac without Claude: VST3 + AU into /Library/Audio/Plug-Ins.
+              mkdir -p pkgroot/Library/Audio/Plug-Ins/VST3 pkgroot/Library/Audio/Plug-Ins/Components
+              cp -R "LACHMellow/LACH Mellow.vst3" pkgroot/Library/Audio/Plug-Ins/VST3/
+              [ -d "LACHMellow/LACH Mellow.component" ] && cp -R "LACHMellow/LACH Mellow.component" pkgroot/Library/Audio/Plug-Ins/Components/
+              pkgbuild --root pkgroot --install-location / --scripts instalador/scripts \
+                       --identifier com.lachmusic.lachmellow.installer --version 1.0 "LACH Mellow Instalador.pkg"
+              mkdir -p "LACH Mellow Instalador"
+              mv "LACH Mellow Instalador.pkg" "LACH Mellow Instalador/"
+              cp instalador/LEEME.txt "LACH Mellow Instalador/LEEME.txt"
+              ditto -c -k --keepParent "LACH Mellow Instalador" "LACHMellow-Instalador-macOS.zip" ;;
             Windows) powershell -Command "Compress-Archive -Path LACHMellow -DestinationPath LACHMellow-Windows.zip" ;;
             *)       zip -qr "LACHMellow-Linux.zip" LACHMellow ;;
           esac
@@ -85,6 +95,12 @@ jobs:
         with:
           name: LACHMellow-${{ matrix.name }}
           path: melou/LACHMellow-${{ matrix.name }}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: LACHMellow-Instalador-macOS
+          path: melou/LACHMellow-Instalador-macOS.zip
 
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
@@ -104,4 +120,7 @@ jobs:
           body: |
             Descarga el zip de tu sistema (Mac: LACHMellow-macOS.zip), abrelo y sigue LEEME.md.
           make_latest: false
-          files: melou/LACHMellow-${{ matrix.name }}.zip
+          files: |
+            melou/LACHMellow-${{ matrix.name }}.zip
+            melou/LACHMellow-Instalador-macOS.zip
+          fail_on_unmatched_files: false

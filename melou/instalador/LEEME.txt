@@ -1,0 +1,10 @@
+LACH Mellow - instalador para Mac
+
+1. Doble clic en "LACH Mellow Instalador.pkg".
+2. Si el Mac dice que no puede abrirlo (no está firmado por Apple):
+   Ajustes del Sistema > Privacidad y seguridad > baja hasta el mensaje del instalador > "Abrir de todos modos".
+3. Sigue los pasos (te pide la contraseña del Mac).
+4. Abre Ableton, ve a Ajustes > Plug-ins y dale a "Rescan".
+
+Si tenías una versión anterior (LACH Melou, LACH MW o LACH Mellow), el instalador la guarda en
+/Library/Audio/Plug-Ins/LACH versiones anteriores (no se borra). Tus sesiones viejas abren igual.

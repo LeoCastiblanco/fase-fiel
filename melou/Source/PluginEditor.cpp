@@ -289,7 +289,7 @@ bool Keyboard::refresh()
     std::array<juce::uint8, 128> now {};
     const int root = proc.getArpRoot();
     const bool arp = proc.apvts.getRawParameterValue ("arpOn")->load() > 0.5f;
-    if (arp && root >= 0)
+    if (arp && ! proc.chordActive() && root >= 0)
     {
         const auto c = proc.arpNotesFor (root);
         for (int i = 0; i < c.count; ++i) now[(size_t) c.notes[(size_t) i]] = 2;
@@ -733,6 +733,21 @@ MainPanel::MainPanel (MelouProcessor& p)
     LedButton* modes[] = { &arpUp, &arpUpDown, &arpDown, &arpRandom, &arpRhythm };
     for (int i = 0; i < 5; ++i) modes[i]->bindChoice (s, "arpMode", i);
     arpRhythm.setTooltip (u8 ("Ritmo: el acorde completo en cada paso (mejor en POLI). Elige la figura: blanca, negra, corchea, semicorchea y tresillo."));
+    chordOn.bindToggle (s, "chordOn");
+    chordOn.setTooltip (u8 ("Acorde: tocas una tecla y suena el acorde completo de la tonalidad (con las tensiones), sostenido y sin ritmo. "
+                            "Funciona en POLI con el arpegiador apagado, y con el RASGUEO."));
+    chordOn.onClick = [this]
+    {
+        if (! chordOn.getToggleState()) return;
+        // ACORDE needs POLI and the arpeggiator off: switch them for you.
+        if (auto* p = s.getParameter ("arpOn")) p->setValueNotifyingHost (0.0f);
+        if (auto* p = s.getParameter ("voiceMode")) p->setValueNotifyingHost (1.0f);
+    };
+    arpOn.onClick = [this]
+    {
+        if (arpOn.getToggleState())
+            if (auto* p = s.getParameter ("chordOn")) p->setValueNotifyingHost (0.0f);
+    };
     t7.bindToggle (s, "t7"); t9.bindToggle (s, "t9"); t10.bindToggle (s, "t10"); t11.bindToggle (s, "t11"); t13.bindToggle (s, "t13");
     for (auto* t : { &t7, &t9, &t11, &t13 })
         t->setTooltip (u8 ("Agrega la ") + t->getButtonText() + u8 (" al acorde del arpegio. Sale mayor o menor según la tonalidad; "
@@ -740,7 +755,7 @@ MainPanel::MainPanel (MelouProcessor& p)
     t10.setTooltip (u8 ("Agrega la 10: la 3ra del acorde una octava arriba (mayor o menor según la tonalidad). Nunca choca."));
     chordDisplay.textHeight = 12.0f;
     chordDisplay.setTooltip (u8 ("El acorde que está arpegiando y sus notas."));
-    for (auto* b : { &arpOn, &arpUp, &arpUpDown, &arpDown, &arpRandom, &arpRhythm, &t7, &t9, &t10, &t11, &t13 }) { addAndMakeVisible (b); leds.add (b); }
+    for (auto* b : { &arpOn, &arpUp, &arpUpDown, &arpDown, &arpRandom, &arpRhythm, &chordOn, &t7, &t9, &t10, &t11, &t13 }) { addAndMakeVisible (b); leds.add (b); }
     addAndMakeVisible (chordDisplay);
     for (int f = 0; f <= (int) FigureButton::triplet; ++f)
         addChildComponent (figures.add (new FigureButton (s, (FigureButton::Figure) f)));
@@ -920,7 +935,7 @@ void MainPanel::timerCallback()
     for (auto* c : cycles) c->refresh();
 
     // RITMO shows the note figures where the chord screen is.
-    const bool rhythm = juce::roundToInt (s.getRawParameterValue ("arpMode")->load()) == 4;
+    const bool rhythm = juce::roundToInt (s.getRawParameterValue ("arpMode")->load()) == 4 && ! proc.chordActive();
     chordDisplay.setVisible (! rhythm);
     for (auto* f : figures) { f->setVisible (rhythm); f->refresh(); }
 
@@ -955,7 +970,8 @@ void MainPanel::timerCallback()
     juce::String notes;
     for (int i = 0; i < chord.count; ++i) notes << Theory::noteName (chord.notes[(size_t) i], proc.getKey(), proc.getScale()) << " ";
     auto name = proc.arpBuildsChord() ? Theory::chordName (chord, proc.getKey(), proc.getScale()) : juce::String ("MONO: TUS NOTAS");
-    juce::StringArray lines { name + (arp ? "" : u8 (" · apagado")), notes.trim() };
+    const bool chordMode = proc.chordActive();
+    juce::StringArray lines { name + (arp || chordMode ? "" : u8 (" · apagado")), notes.trim() };
     chordDisplay.textHeight = juce::jmax (lines[0].length(), lines[1].length()) > 22 ? 10.0f : 12.0f;
     chordDisplay.setLines (lines);
 }
@@ -1126,8 +1142,9 @@ void MainPanel::resized()
     arpUp.setBounds (ax + 44, 158, 40, 36);
     arpUpDown.setBounds (ax + 88, 158, 40, 36);
     arpDown.setBounds (ax + 132, 158, 40, 36);
-    arpRandom.setBounds (ax, 198, 62, 36);
-    arpRhythm.setBounds (ax + 66, 198, 62, 36);
+    arpRandom.setBounds (ax, 198, 54, 36);
+    arpRhythm.setBounds (ax + 57, 198, 54, 36);
+    chordOn.setBounds (ax + 114, 198, 58, 36);
     LedButton* ts[] = { &t7, &t9, &t10, &t11, &t13 };
     for (int i = 0; i < 5; ++i) ts[i]->setBounds (ax + i * 35, 252, 32, 36);
     chordDisplay.setBounds (ax, 294, 172, 40);

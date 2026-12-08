@@ -223,7 +223,7 @@ private:
 
     // ARPEGIADOR
     LedButton arpOn { "ON" }, arpUp { juce::String::fromUTF8 ("↑") }, arpUpDown { juce::String::fromUTF8 ("↑↓") }, arpDown { juce::String::fromUTF8 ("↓") },
-              arpRandom { "AZAR" }, arpRhythm { "RITMO" };
+              arpRandom { "AZAR" }, arpRhythm { "RITMO" }, chordOn { "ACORDE" };
     LedButton t7 { "7" }, t9 { "9" }, t10 { "10" }, t11 { "11" }, t13 { "13" };
     LcdDisplay chordDisplay;
     juce::OwnedArray<FigureButton> figures;

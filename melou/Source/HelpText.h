@@ -39,6 +39,9 @@ inline lach::HelpContent mwHelp()
                                  "En MONO: arpegia solo las notas que tú tocas.") },
                 { u8 ("↑  ↑↓  ↓  AZAR"), u8 ("Orden de las notas: hacia arriba, arriba y abajo, hacia abajo o al azar.") },
                 { u8 ("RITMO"), u8 ("El acorde completo en cada paso (mejor en POLI).") },
+                { u8 ("ACORDE"), u8 ("Tocas UNA tecla y suena el acorde completo de la tonalidad (con las tensiones que prendas), sostenido y sin ritmo, "
+                                     "mientras mantengas la tecla. Al prenderlo pasa solo a POLI y apaga el arpegiador. Con el RASGUEO prendido, el acorde se rasguea. "
+                                     "Ojo: con ACORDE cada nota se vuelve un acorde, así que toca una sola tecla por acorde.") },
                 { u8 ("TENSIONES: 7  9  10  11  13"), u8 ("Agregan esa nota al acorde del arpegio; sale mayor o menor según la tonalidad. "
                                                           "La 10 es la 3ra del acorde una octava arriba: nunca choca.") },
                 { u8 ("Pantallita del acorde"), u8 ("El acorde que está arpegiando y sus notas.") },
@@ -52,7 +55,7 @@ inline lach::HelpContent mwHelp()
             } },
             { u8 ("RASGUEO (STRUM)"), {
                 { u8 ("ON"), u8 ("Las notas de un acorde suenan una tras otra, como una mano rasgueando una guitarra. "
-                                 "Funciona en POLI: con los acordes que tocas tú y con RITMO del arpegiador. Una sola nota suena normal.") },
+                                 "Funciona en POLI: con los acordes que tocas tú, con ACORDE y con RITMO del arpegiador. Una sola nota suena normal.") },
                 { u8 ("↑  ↓  ↑↓  GROOVE  AZAR"), u8 ("Dirección: de grave a aguda, de aguda a grave, una vez cada una, "
                                                      "GROOVE (en el tiempo sube y en el contratiempo baja, como la mano) o al azar.") },
                 { u8 ("SYNC"), u8 ("La velocidad sigue el tempo de tu canción (figura de 1/64 a 1/4) en lugar de milisegundos.") },

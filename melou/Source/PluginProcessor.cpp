@@ -51,6 +51,9 @@ APVTS::ParameterLayout MelouProcessor::createLayout()
     lin ("strumVel", "Strum Velocity", -100.0f, 100.0f, 0.0f, "%");
     lin ("strumHuman", "Strum Humanize", 0.0f, 100.0f, 0.0f, "%");
 
+    // --- Chord (ACORDE): one key plays the whole chord of the key, sustained (POLI, arpeggiator off)
+    boolean ("chordOn", "Chord", false);
+
     // --- Voice
     choice ("voiceMode", "Voces", { "Mono", "Poli" }, 0);
     boolean ("legato", "Legato", true);
@@ -155,6 +158,68 @@ Theory::ArpChord MelouProcessor::chordFor (int rootNote) const
 }
 
 bool MelouProcessor::arpBuildsChord() const { return rawi (apvts, "voiceMode") == 1; }
+
+bool MelouProcessor::chordActive() const
+{
+    return raw (apvts, "chordOn") > 0.5f && rawi (apvts, "voiceMode") == 1 && raw (apvts, "arpOn") < 0.5f;
+}
+
+void MelouProcessor::clearChords()
+{
+    for (auto& c : chordOf) c.count = 0;
+    chordRef.fill (0);
+}
+
+void MelouProcessor::expandChords (juce::MidiBuffer& in, int numSamples)
+{
+    // ACORDE: each key becomes its chord (same sample, so the strum sees one chord).
+    // A note shared by two held chords is started once and stopped when the last one lets go.
+    juce::MidiBuffer outBuf;
+    for (const auto meta : in)
+    {
+        const auto m = meta.getMessage();
+        const int pos = juce::jlimit (0, juce::jmax (0, numSamples - 1), meta.samplePosition);
+        auto release = [&] (int key)
+        {
+            auto& c = chordOf[(size_t) key];
+            for (int i = 0; i < c.count; ++i)
+            {
+                const int nn = c.notes[(size_t) i];
+                if (chordRef[(size_t) nn] > 0 && --chordRef[(size_t) nn] == 0)
+                    outBuf.addEvent (juce::MidiMessage::noteOff (m.getChannel(), nn), pos);
+            }
+            const bool had = c.count > 0;
+            c.count = 0;
+            return had;
+        };
+        if (m.isNoteOn())
+        {
+            const int key = m.getNoteNumber();
+            release (key);
+            const int root = Theory::snapToScale (key, getKey(), getScale());
+            const auto chord = chordFor (root);
+            arpRootShown = root;                     // the chord screen shows it
+            auto& c = chordOf[(size_t) key];
+            for (int i = 0; i < chord.count; ++i)
+            {
+                const int nn = juce::jlimit (0, 127, chord.notes[(size_t) i]);
+                c.notes[(size_t) c.count++] = nn;
+                if (chordRef[(size_t) nn]++ == 0)
+                    outBuf.addEvent (juce::MidiMessage::noteOn (m.getChannel(), nn, m.getVelocity()), pos);
+            }
+        }
+        else if (m.isNoteOff())
+        {
+            if (! release (m.getNoteNumber())) outBuf.addEvent (m, pos);   // a key held from before ACORDE
+        }
+        else
+        {
+            if (m.isAllNotesOff() || m.isAllSoundOff()) clearChords();
+            outBuf.addEvent (m, pos);
+        }
+    }
+    in.swapWith (outBuf);
+}
 
 Theory::ArpChord MelouProcessor::heldNotes() const
 {
@@ -476,6 +541,15 @@ void MelouProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     // Mode switches that need the notes stopped first.
     const bool arpParam = raw (apvts, "arpOn") > 0.5f;
     const bool monoParam = rawi (apvts, "voiceMode") == 0;
+    const bool chordParam = chordActive();
+    if (chordParam != chordNow)
+    {
+        // ACORDE switched: let go of everything so no chord note hangs.
+        stopEverything (0, out);
+        numHeld = 0;
+        clearChords();
+        chordNow = chordParam;
+    }
     if (arpParam != arpOnNow || monoParam != monoNow)
     {
         stopEverything (0, out);
@@ -519,6 +593,7 @@ void MelouProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     juce::MidiBuffer ui;
     uiQueue.removeNextBlockOfMessages (ui, n);
     in.addEvents (ui, 0, n, 0);
+    if (chordNow) expandChords (in, n);
     auto st = strumSettings (bpm);
     st.active = st.active && ! arpOnNow;
     strummer.process (in, n, st, ppq, bpm, hasPpq);
