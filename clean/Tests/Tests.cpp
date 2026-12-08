@@ -370,7 +370,38 @@ int main (int argc, char** argv)
         cp.getTrack (0).file.deleteFile();
     }
 
-    // The audio going through the track is never changed.
+    // A dragged clip (consolidated from bar 1) is cleaned live too, at the start of the song.
+    {
+        struct Head : juce::AudioPlayHead
+        {
+            juce::int64 pos = 0; bool playing = true;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (pos); return p;
+            }
+        } head;
+        proc.setPlayHead (&head);
+        check (proc.isCleaningLive(), "a dragged clip is cleaned live");
+        juce::AudioBuffer<float> b (1, 512);
+        juce::MidiBuffer m;
+        float pause = 0.0f, phrase = 0.0f;
+        for (int s0 = (int) (4.6 * sr); s0 < (int) (7.5 * sr); s0 += 512)
+        {
+            head.pos = s0;
+            for (int i = 0; i < 512; ++i) b.setSample (0, i, session.voz[(size_t) (s0 + i)]);
+            proc.processBlock (b, m);
+            for (int i = 0; i < 512; ++i)
+            {
+                const double t = (s0 + i) / sr;
+                if (t < 5.2) pause = juce::jmax (pause, std::abs (b.getSample (0, i)));
+                if (t > 6.5) phrase = juce::jmax (phrase, std::abs (b.getSample (0, i) - session.voz[(size_t) (s0 + i)]));
+            }
+        }
+        check (pause == 0.0f, "dragged clip, PLAY: the pause is silent");
+        check (phrase < 1.0e-6f, "dragged clip, PLAY: the phrase is untouched");
+        proc.setPlayHead (nullptr);
+    }
+    // The audio going through the track is never changed (song stopped).
     {
         juce::AudioBuffer<float> b (2, 512);
         juce::MidiBuffer m;

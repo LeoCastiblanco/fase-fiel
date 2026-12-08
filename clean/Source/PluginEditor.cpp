@@ -164,6 +164,8 @@ void CleanScreen::tick()
 juce::String CleanScreen::hint() const
 {
     if (drag == Drag::edge) return juce::String::fromUTF8 ("MOVIENDO EL BORDE");
+    if (drag == Drag::threshold || hoverThreshold)
+        return juce::String::fromUTF8 ("UMBRAL: lo que pase por encima de la línea amarilla suena  ·  arrástrala arriba (limpia más) o abajo");
     if (drag == Drag::piece && pieceDecided) return pieceKeep ? "SUENA" : "SILENCIO";
     if (hasSelection())
         return juce::String::fromUTF8 ("SECCIÓN ") + juce::String (selEnd - selStart, 2) + juce::String::fromUTF8 (" s  ·  arrástrala ARRIBA: suena  ·  ABAJO: silencio");
@@ -193,11 +195,11 @@ void CleanScreen::paint (juce::Graphics& g)
         g.drawText (juce::String::fromUTF8 ("ARRASTRA AQUÍ LA PISTA   ·   O CAPTÚRALA CON PLAY"), b.withTrimmedBottom (70.0f), juce::Justification::centred, false);
         g.setFont (font (13.0f));
         g.setColour (textDim);
-        g.drawText (juce::String::fromUTF8 ("Arrastrar: consolida la pista desde el compás 1 (Cmd+J) y suelta el clip aquí, o usa CARGAR PISTA. Luego EXPORTAR."),
+        g.drawText (juce::String::fromUTF8 ("Arrastrar: consolida la pista desde el compás 1 (Cmd+J), suelta el clip aquí y dale PLAY: suena limpia."),
                     b.withTrimmedTop (0.0f), juce::Justification::centred, false);
         g.drawText (juce::String::fromUTF8 ("Capturar (sirve en cualquier programa): pulsa CAPTURAR, pon el cursor al inicio, dale PLAY y STOP al final."),
                     b.withTrimmedTop (44.0f), juce::Justification::centred, false);
-        g.drawText (juce::String::fromUTF8 ("Lo capturado se limpia solo cada vez que le das PLAY, sin exportar nada."),
+        g.drawText (juce::String::fromUTF8 ("La línea amarilla es el UMBRAL: lo que pase por encima suena. Arrástrala o usa la perilla."),
                     b.withTrimmedTop (88.0f), juce::Justification::centred, false);
         return;
     }
@@ -470,6 +472,46 @@ void CleanScreen::paintLane (juce::Graphics& g, int ti, juce::Rectangle<float> r
         if (hand[(size_t) c]) { g.setColour (handTint.withAlpha (0.8f)); g.fillRect (r.getX() + c, r.getY() + 1.0f, 1.0f, 2.0f); }
     }
 
+    // Loudness (thin line) and the UMBRAL line on the same scale: where the line of the
+    // sound goes over the UMBRAL line, it sounds.
+    if (res.openDb > -119.0f && a.loud.size() == a.peak.size())
+    {
+        juce::Path lp;
+        for (int c = 0; c < cols; ++c)
+        {
+            const double s0 = viewStart + viewLen * c / cols, s1 = viewStart + viewLen * (c + 1) / cols;
+            const int f0 = (int) std::floor (s0 / fs), f1 = juce::jmax (f0 + 1, (int) std::floor (s1 / fs));
+            float mx = -200.0f;
+            for (int f = juce::jmax (0, f0); f < juce::jmin (nf, f1); ++f) mx = juce::jmax (mx, a.loud[(size_t) f]);
+            const float y = mid - peakHeight (std::pow (10.0f, mx / 20.0f)) * half;
+            if (c == 0) lp.startNewSubPath (r.getX(), y); else lp.lineTo (r.getX() + c, y);
+        }
+        g.setColour (cream.withAlpha (0.45f));
+        g.strokePath (lp, juce::PathStrokeType (1.0f));
+
+        const float off = thresholdOffset (ti, r);
+        const juce::Colour lineCol (0xffffd23f);
+        const bool hot = hoverThreshold || drag == Drag::threshold;
+        for (float y : { mid - off, mid + off })
+        {
+            juce::Path line, dashed;
+            line.startNewSubPath (r.getX(), y);
+            line.lineTo (r.getRight(), y);
+            const float dashes[] = { 7.0f, 4.0f };
+            juce::PathStrokeType (hot ? 2.0f : 1.4f).createDashedStroke (dashed, line, dashes, 2);
+            g.setColour (lineCol.withAlpha (hot ? 1.0f : 0.85f));
+            g.fillPath (dashed);
+        }
+        const auto label = "UMBRAL " + juce::String (res.openDb, 1) + " dB";
+        g.setFont (wide (10.5f, 0.1f));
+        const float lw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), label) + 14.0f;
+        auto box = juce::Rectangle<float> (r.getX() + 8.0f, mid - off - 20.0f, lw, 16.0f);
+        g.setColour (screen.withAlpha (0.85f));
+        g.fillRoundedRectangle (box, 3.0f);
+        g.setColour (lineCol);
+        g.drawText (label, box, juce::Justification::centred, false);
+    }
+
     // Borders of each sounding piece.
     for (int c = 1; c < cols; ++c)
         if (on[(size_t) c] != on[(size_t) c - 1])
@@ -495,6 +537,32 @@ void CleanScreen::paintLane (juce::Graphics& g, int ti, juce::Rectangle<float> r
 }
 
 //==============================================================================
+float CleanScreen::thresholdOffset (int track, juce::Rectangle<float> lane) const
+{
+    const auto& res = proc.getTrack (track).result;
+    const float half = lane.getHeight() * 0.5f - 5.0f;
+    return peakHeight (std::pow (10.0f, res.openDb / 20.0f)) * half;
+}
+
+bool CleanScreen::nearThreshold (float y) const
+{
+    if (proc.getNumTracks() != 1 || ! proc.getTrack (0).analysed || proc.getTrack (0).result.gain.empty()) return false;
+    const auto r = laneBounds (0);
+    const float off = thresholdOffset (0, r);
+    return std::abs (y - (r.getCentreY() - off)) < 6.0f || std::abs (y - (r.getCentreY() + off)) < 6.0f;
+}
+
+void CleanScreen::setThresholdFromY (float y)
+{
+    const auto r = laneBounds (0);
+    const float half = r.getHeight() * 0.5f - 5.0f;
+    const float h = juce::jlimit (0.0f, 1.0f, std::abs (y - r.getCentreY()) / juce::jmax (1.0f, half));
+    const float db = h * 60.0f - 60.0f;                 // same 60 dB scale as the wave
+    const float rel = db - proc.getTrack (0).result.autoDb;
+    if (auto* prm = proc.apvts.getParameter ("umbral"))
+        prm->setValueNotifyingHost (prm->convertTo0to1 (juce::jlimit (-30.0f, 30.0f, rel)));
+}
+
 void CleanScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d)
 {
     if (proc.getNumTracks() == 0) return;
@@ -573,6 +641,12 @@ void CleanScreen::mouseDown (const juce::MouseEvent& e)
         return;
     }
     if (e.mods.isShiftDown()) { drag = Drag::pan; panAnchor = viewStart; return; }
+    if (nearThreshold (e.position.y))
+    {
+        drag = Drag::threshold;
+        if (auto* prm = proc.apvts.getParameter ("umbral")) prm->beginChangeGesture();
+        return;
+    }
 
     bool la = false, ra = false;
     const double edgeT = edgeNear (t, e.position.x, la, ra);
@@ -673,6 +747,9 @@ void CleanScreen::mouseDrag (const juce::MouseEvent& e)
             }
             break;
         }
+        case Drag::threshold:
+            setThresholdFromY (e.position.y);
+            break;
         case Drag::none: break;
     }
     repaint();
@@ -680,6 +757,8 @@ void CleanScreen::mouseDrag (const juce::MouseEvent& e)
 
 void CleanScreen::mouseUp (const juce::MouseEvent& e)
 {
+    if (drag == Drag::threshold)
+        if (auto* prm = proc.apvts.getParameter ("umbral")) prm->endChangeGesture();
     if (! moved && (drag == Drag::select || drag == Drag::piece || drag == Drag::edge))
         selTrack = -1; // a plain click lets go of the piece
     if (drag == Drag::piece && pieceDecided) selTrack = -1;
@@ -708,13 +787,17 @@ void CleanScreen::mouseMove (const juce::MouseEvent& e)
     bool la = false, ra = false;
     if (t >= 0 && e.position.x >= lanesArea().getX() + namesWidth)
         edgeT = edgeNear (t, e.position.x, la, ra);
-    if (t != hoverTrack || edgeT != hoverEdge)
+    const bool thr = t >= 0 && nearThreshold (e.position.y);
+    if (thr) edgeT = -1.0;
+    if (t != hoverTrack || edgeT != hoverEdge || thr != hoverThreshold)
     {
         hoverTrack = t;
         hoverEdge = edgeT;
+        hoverThreshold = thr;
         repaint();
     }
-    setMouseCursor (edgeT >= 0.0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+    setMouseCursor (thr ? juce::MouseCursor::UpDownResizeCursor
+                        : edgeT >= 0.0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
 }
 
 void CleanScreen::mouseExit (const juce::MouseEvent&)
@@ -886,7 +969,7 @@ void OutputMeter::paint (juce::Graphics& g)
 CleanPanel::CleanPanel (CleanProcessor& p)
     : proc (p), screen (p), dragTile (p), meter (p),
       threshold (p.apvts, "umbral", "UMBRAL",
-                 juce::String::fromUTF8 ("Desde qué volumen algo cuenta como sonido. 0 dB: automático para cada pista (justo encima de su ruido). "
+                 juce::String::fromUTF8 ("Mueve la línea amarilla de la pantalla: lo que pase por encima suena. 0 dB: automático (justo encima del ruido de la pista). "
                                          "Derecha: limpia más. Izquierda: deja pasar cosas más suaves."),
                  knobGreen),
       pre (p.apvts, "antes", "ANTES",
@@ -910,7 +993,7 @@ CleanPanel::CleanPanel (CleanProcessor& p)
         screen.clearSelection();
         timerCallback();
     };
-    listen.setTooltip (juce::String::fromUTF8 ("Solo para lo capturado: encendido, la pista suena limpia al darle PLAY. Apágalo para escuchar el original y comparar."));
+    listen.setTooltip (juce::String::fromUTF8 ("Encendido: la pista suena limpia al darle PLAY. Apágalo para escuchar el original y comparar."));
     listenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "listen", listen);
     loadButton.setTooltip (juce::String::fromUTF8 ("Elige el audio de la pista (consolídalo antes desde el compás 1 con Cmd+J). También puedes arrastrarlo a la pantalla."));
     loadButton.onClick = [this]

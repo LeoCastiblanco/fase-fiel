@@ -180,6 +180,8 @@ std::vector<Result> compute (const std::vector<TrackInput>& tracks, const Settin
         if (n == 0) continue;
         const auto& a = *p.a;
         r.voiceLike = p.voiceLike;
+        r.openDb = p.openDb;
+        r.autoDb = p.openDb - s.thresholdDb;
         r.state.assign ((size_t) n, quiet);
 
         // 1-2. Sound, minus bleed.

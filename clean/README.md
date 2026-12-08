@@ -20,7 +20,9 @@
 3. Al final dale **STOP**. El plugin analiza la pista y la muestra en la pantalla.
 4. Desde ahí, **cada vez que le das PLAY la pista suena limpia**, sin exportar nada. Con **ESCUCHAR LIMPIA** apagado escuchas el original para comparar.
 
-**B) Arrastrar el clip (Ableton)**
+**B) Arrastrar el clip (Ableton)**: consolida la pista desde el compás 1, suéltala en la pantalla y dale PLAY: suena limpia. EXPORTAR es opcional (para llevar el WAV limpio a otro proyecto).
+
+**La línea amarilla es el UMBRAL**: lo que pase por encima suena, lo que quede por debajo se silencia. Arrástrala con el mouse o usa la perilla UMBRAL. La línea blanca delgada es el volumen de la pista.
 
 ## Paso a paso arrastrando el clip
 

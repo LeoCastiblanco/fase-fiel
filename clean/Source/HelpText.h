@@ -9,7 +9,7 @@ inline lach::HelpContent cleanHelp()
     return {
         "LACH CLEAN",
         u8 ("Limpia los silencios de una pista (strip silence inteligente): quita el ruido entre frase y frase, sin cortar ataques ni colas. "
-            "Dos formas: CAPTURAR con PLAY (sirve en cualquier programa, y luego suena limpia en vivo) o arrastrar el clip y EXPORTAR. Tu archivo original nunca se toca."),
+            "Dos formas: arrastrar el clip (consolidado desde el compás 1) o CAPTURAR con PLAY (sirve en cualquier programa). En las dos, al darle PLAY la pista suena limpia. Tu archivo original nunca se toca."),
         {
             { u8 ("Arriba"), {
                 { u8 ("DESHACER / REHACER"), u8 ("Deshacen o rehacen el último cambio (perillas y cambios a mano). Con el teclado: Cmd+Z deshace, Cmd+Shift+Z rehace.") },
@@ -21,6 +21,9 @@ inline lach::HelpContent cleanHelp()
                 { u8 ("suena (verde menta)"), u8 ("Las partes que se quedan sonando.") },
                 { u8 ("silencio (gris)"), u8 ("Las partes que el plugin va a silenciar.") },
                 { u8 ("a mano"), u8 ("Las partes que tú cambiaste a mano.") },
+                { u8 ("Línea amarilla (UMBRAL)"), u8 ("Lo que pase por encima de la línea suena; lo que quede por debajo se silencia. Muestra su valor en dB. "
+                                                     "Arrástrala con el mouse hacia arriba (limpia más) o hacia abajo (deja pasar cosas más suaves).") },
+                { u8 ("Línea blanca delgada"), u8 ("El volumen de la pista en cada momento, en la misma escala que el UMBRAL.") },
                 { u8 ("Regla de arriba"), u8 ("El tiempo de la pista. Al lado derecho, el nombre de la pista y en cuántas partes quedó.") },
                 { u8 ("Franja de abajo"), u8 ("Te recuerda los gestos del mouse y los colores, y dice qué estás haciendo con el mouse.") },
             } },
@@ -38,7 +41,7 @@ inline lach::HelpContent cleanHelp()
                 { u8 ("Arrastrar el clip encima"), u8 ("Suelta aquí el clip de la pista (SUELTA LA PISTA AQUÍ). Consolídalo antes desde el compás 1 con Cmd+J. Si ya había una pista, la reemplaza.") },
             } },
             { u8 ("LIMPIEZA"), {
-                { u8 ("UMBRAL"), u8 ("Desde qué volumen algo cuenta como sonido. 0 dB: automático para cada pista (justo encima de su ruido). "
+                { u8 ("UMBRAL"), u8 ("Mueve la línea amarilla de la pantalla: desde qué volumen algo cuenta como sonido. 0 dB: automático (justo encima del ruido de la pista). "
                                      "Derecha: limpia más. Izquierda: deja pasar cosas más suaves.") },
                 { u8 ("ANTES"), u8 ("Margen antes de cada entrada, para no cortar el ataque ni el aire antes de la nota. 30 a 60 ms va bien casi siempre.") },
                 { u8 ("COLA"), u8 ("Cuánto espera después de que la nota se apaga sola (la caída natural siempre se respeta) antes de cerrar con un fade suave.") },
@@ -48,10 +51,10 @@ inline lach::HelpContent cleanHelp()
                 { u8 ("Texto de estado"), u8 ("Arriba a la derecha del panel: dice si la pista ya está exportada o qué falta.") },
                 { u8 ("CAPTURAR"), u8 ("Sirve en cualquier programa (Ableton, Logic...). Púlsalo, pon el cursor al inicio de la canción, dale PLAY y STOP al final (o DETENER). "
                                        "Mientras graba, la pista suena igual. Después, cada vez que le das PLAY, la pista suena limpia: no hace falta exportar.") },
-                { u8 ("ESCUCHAR LIMPIA"), u8 ("Solo para lo capturado. Encendido: la pista suena limpia al darle PLAY. Apagado: escuchas el original para comparar.") },
+                { u8 ("ESCUCHAR LIMPIA"), u8 ("Encendido: la pista suena limpia al darle PLAY (clip arrastrado o capturado). Apagado: escuchas el original para comparar.") },
                 { u8 ("CARGAR PISTA"), u8 ("Elige el audio de la pista (consolídalo antes desde el compás 1 con Cmd+J). También puedes arrastrarlo a la pantalla.") },
                 { u8 ("BORRAR"), u8 ("Quita la pista de la pantalla (tu archivo no se toca).") },
-                { u8 ("EXPORTAR"), u8 ("Escribe la pista limpia en un WAV nuevo (mismo largo, misma calidad) en Música / LACH Clean. Tu original no se toca.") },
+                { u8 ("EXPORTAR"), u8 ("Opcional: escribe la pista limpia en un WAV nuevo (mismo largo, misma calidad) en Música / LACH Clean, para llevarla a otro proyecto. Tu original no se toca.") },
                 { u8 ("LIMPIA (el cuadro)"), u8 ("Arrastra este cuadro a una pista de Ableton y suéltalo en el compás 1: es tu pista limpia en WAV (32 bits, mismo largo que el original). "
                                                    "Un clic abre la carpeta.") },
             } },

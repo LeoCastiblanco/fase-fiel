@@ -55,7 +55,7 @@ private:
     int shownGen = -1;
     double shownPreview = -2.0;
 
-    enum class Drag { none, pan, select, piece, edge, nameDrag };
+    enum class Drag { none, pan, select, piece, edge, nameDrag, threshold };
     Drag drag = Drag::none;
     int dragTrack = -1, overrideIndex = -1;
     bool moved = false, pieceDecided = false, pieceKeep = true;
@@ -81,6 +81,11 @@ private:
     bool audibleAt (int track, double seconds) const;
     void paintLane (juce::Graphics&, int track, juce::Rectangle<float> r);
     void paintCapture (juce::Graphics&, juce::Rectangle<float> b);
+    /** The UMBRAL line: its height on the lane (distance from the centre), and back. */
+    float thresholdOffset (int track, juce::Rectangle<float> lane) const;
+    bool nearThreshold (float y) const;
+    void setThresholdFromY (float y);
+    bool hoverThreshold = false;
     double shownLongest = -1.0;
     juce::String hint() const;
 };

@@ -65,7 +65,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanProcessor::createLayout
     using R = juce::NormalisableRange<float>;
     auto ms = [] (float v, int) { return juce::String (juce::roundToInt (v)) + " ms"; };
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> v;
-    v.push_back (std::make_unique<P> (juce::ParameterID { "umbral", 1 }, "Umbral", R (-20.0f, 20.0f, 0.5f), 0.0f,
+    v.push_back (std::make_unique<P> (juce::ParameterID { "umbral", 1 }, "Umbral", R (-30.0f, 30.0f, 0.5f), 0.0f,
                                       juce::AudioParameterFloatAttributes().withStringFromValueFunction (
                                           [] (float x, int) { return (x > 0 ? "+" : "") + juce::String (x, 1) + " dB"; })));
     v.push_back (std::make_unique<P> (juce::ParameterID { "antes", 1 }, "Antes", R (0.0f, 300.0f, 1.0f, 0.6f), 40.0f,
@@ -738,7 +738,9 @@ void CleanProcessor::setStateInformation (const void* data, int size)
 void CleanProcessor::publishLive()
 {
     std::unique_ptr<LiveCurve> next;
-    if (tracks.size() == 1 && tracks.front()->captured && tracks.front()->analysed
+    // Captured tracks sit where they were recorded; a dragged clip is taken as consolidated
+    // from bar 1 (song start), as the instructions say.
+    if (tracks.size() == 1 && tracks.front()->analysed
         && ! tracks.front()->failed && ! tracks.front()->result.gain.empty())
     {
         const auto& t = *tracks.front();

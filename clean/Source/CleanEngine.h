@@ -60,6 +60,8 @@ namespace CleanEngine
         std::vector<float> gain;            // 0..1 per frame, with the fades
         std::vector<std::uint8_t> state;    // State per frame
         int pieces = 0, bleeds = 0, breaths = 0;
+        float openDb = -60.0f;     // the threshold used (loudness dB): above it, it sounds
+        float autoDb = -60.0f;     // where the automatic threshold sits (UMBRAL 0 dB)
         bool voiceLike = false;
     };
 
