@@ -32,7 +32,7 @@ juce_add_plugin(LACHMelou
     BUNDLE_ID com.lachmusic.lachmelou
     PLUGIN_MANUFACTURER_CODE Leom
     PLUGIN_CODE Lmel
-    PRODUCT_NAME "LACH MW"
+    PRODUCT_NAME "LACH Mellow"
     FORMATS ${LCH_FORMATS}
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
@@ -79,7 +79,7 @@ if(LCH_BUILD_TESTS)
     juce_add_console_app(LACHMelouTests PRODUCT_NAME "LACHMelouTests")
     target_sources(LACHMelouTests PRIVATE Tests/Tests.cpp ${LCH_SOURCES})
     target_compile_definitions(LACHMelouTests PRIVATE ${LCH_DEFS}
-        JucePlugin_Name="LACH MW")
+        JucePlugin_Name="LACH Mellow")
     target_link_libraries(LACHMelouTests PRIVATE
         LACHMelouAssets
         juce::juce_audio_utils juce::juce_dsp

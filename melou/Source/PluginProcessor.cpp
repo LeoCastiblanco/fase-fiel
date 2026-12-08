@@ -653,7 +653,7 @@ juce::File MelouProcessor::writeArpMidi() const
     juce::Random r (1234);
 
     juce::MidiMessageSequence seq;
-    seq.addEvent (juce::MidiMessage::textMetaEvent (3, "LACH MW"), 0);
+    seq.addEvent (juce::MidiMessage::textMetaEvent (3, "LACH Mellow"), 0);
     const int nb = juce::jmax (1, chord.count), n = nb * octaves;
     for (int i = 0; i < steps; ++i)
     {
@@ -680,9 +680,9 @@ juce::File MelouProcessor::writeArpMidi() const
     juce::MidiFile file;
     file.setTicksPerQuarterNote (ticks);
     file.addTrack (seq);
-    auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LACH MW").getChildFile ("MIDI");
+    auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LACH Mellow").getChildFile ("MIDI");
     folder.createDirectory();
-    auto f = folder.getChildFile (juce::File::createLegalFileName ("LACH MW arpegio " + Theory::chordName (chord, getKey(), getScale()) + ".mid"));
+    auto f = folder.getChildFile (juce::File::createLegalFileName ("LACH Mellow arpegio " + Theory::chordName (chord, getKey(), getScale()) + ".mid"));
     f.deleteFile();
     if (auto os = f.createOutputStream()) file.writeTo (*os);
     return f;

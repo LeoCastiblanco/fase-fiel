@@ -27,11 +27,11 @@ juce::StringArray categories()
 
 juce::File userFolder()
 {
-    // The plugin was called "LACH Melou" and then "LACH Mellow": bring the saved sounds over the first time.
+    // The plugin was called "LACH Melou" (and briefly "LACH MW"): bring the saved sounds over the first time.
     const auto music = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
-    const auto folder = music.getChildFile ("LACH MW").getChildFile ("Presets");
+    const auto folder = music.getChildFile ("LACH Mellow").getChildFile ("Presets");
     if (! folder.isDirectory())
-        for (auto oldName : { "LACH Mellow", "LACH Melou" })
+        for (auto oldName : { "LACH MW", "LACH Melou" })
         {
             const auto old = music.getChildFile (oldName).getChildFile ("Presets");
             if (old.isDirectory()) { old.copyDirectoryTo (folder); break; }

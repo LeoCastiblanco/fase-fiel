@@ -700,7 +700,7 @@ MainPanel::MainPanel (MelouProcessor& p)
     prevPreset.onClick = [this] { const int n = proc.presetNames().size(); proc.loadPreset ((juce::jmax (0, proc.getPresetIndex()) - 1 + n) % n); };
     nextPreset.onClick = [this] { const int n = proc.presetNames().size(); proc.loadPreset ((proc.getPresetIndex() + 1) % n); };
     savePresetButton.onClick = [this] { savePreset(); };
-    savePresetButton.setTooltip (u8 ("Guarda el sonido actual con tu propio nombre (en Música/LACH MW/Presets)."));
+    savePresetButton.setTooltip (u8 ("Guarda el sonido actual con tu propio nombre (en Música/LACH Mellow/Presets)."));
     prevPreset.setTooltip (u8 ("Sonido anterior")); nextPreset.setTooltip (u8 ("Sonido siguiente"));
     scaleKeys.bindChoice (s, "keysMode", 1);
     scaleKeys.setTooltip (u8 ("Solo escala: cualquier tecla que toques cae en una nota de la tonalidad. Nunca desafinas."));
@@ -1060,7 +1060,7 @@ void MainPanel::paintSynthBody (juce::Graphics& g)
     }
     g.setColour (ink.withAlpha (0.9f));
     g.setFont (wide (12.0f, 0.5f, true));
-    g.drawText ("LACH MW", juce::Rectangle<float> (66.0f, 616.0f, 300.0f, 20.0f), juce::Justification::centredLeft, false);
+    g.drawText ("LACH MELLOW", juce::Rectangle<float> (66.0f, 616.0f, 300.0f, 20.0f), juce::Justification::centredLeft, false);
     g.setFont (wide (8.0f, 0.2f, true));
     g.setColour (ink.withAlpha (0.6f));
     g.drawText ("PITCH   MOD", juce::Rectangle<float> (66.0f, 632.0f, 70.0f, 10.0f), juce::Justification::centredLeft, false);
@@ -1083,7 +1083,7 @@ void MainPanel::paint (juce::Graphics& g)
         g.drawImage (logo, juce::Rectangle<float> (20.0f, 26.0f, w, h), juce::RectanglePlacement::centred, true);
         g.setFont (wide (14.0f, 0.55f, true));
         g.setColour (text.withAlpha (0.9f));
-        g.drawText ("MW", juce::Rectangle<float> (30.0f + w, 26.0f, 140.0f, h), juce::Justification::centredLeft, false);
+        g.drawText ("MELLOW", juce::Rectangle<float> (30.0f + w, 26.0f, 140.0f, h), juce::Justification::centredLeft, false);
     }
     paintSynthBody (g);
 }
@@ -1098,9 +1098,9 @@ void MainPanel::resized()
     meter.setBounds (798, 26, 182, 46);
     if (logo.isValid())
     {
-        // Help hotspot over "MW" (drawn in paint, right after the LACH logo).
+        // Help hotspot over "MELLOW" (drawn in paint, right after the LACH logo).
         const float x = 30.0f + 34.0f * logo.getWidth() / (float) logo.getHeight();
-        const float w = lach::textWidth (wide (14.0f, 0.55f, true), "MW");
+        const float w = lach::textWidth (wide (14.0f, 0.55f, true), "MELLOW");
         help.setBounds (juce::Rectangle<float> (x - 4.0f, 26.0f, w + 22.0f, 34.0f).toNearestInt());
         help.setBadgeSize (14.0f);
     }

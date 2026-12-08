@@ -1,4 +1,4 @@
-// What every control of LACH MW does, for the help panel
+// What every control of LACH Mellow does, for the help panel
 // (click the plugin's name). Keep it in step with the interface.
 // Synth terms stay in English (Filter, Cutoff, Attack...), as LEO asked.
 #pragma once
@@ -8,7 +8,7 @@ inline lach::HelpContent mwHelp()
 {
     using lach::u8;
     return {
-        "LACH MW",
+        "LACH Mellow",
         u8 ("Sintetizador para melodías, bajos y texturas, con arpegiador que sigue la tonalidad de tu canción. Ponlo en una pista MIDI y toca."),
         {
             { u8 ("Arriba"), {
@@ -22,7 +22,7 @@ inline lach::HelpContent mwHelp()
             { u8 ("PROGRAMA"), {
                 { u8 ("Número y nombre del sonido (pantallitas)"), u8 ("Haz clic para elegir un sonido de la lista.") },
                 { u8 ("◀  ▶"), u8 ("Sonido anterior o siguiente.") },
-                { u8 ("GUARDAR"), u8 ("Guarda el sonido actual con tu propio nombre (en Música / LACH MW / Presets).") },
+                { u8 ("GUARDAR"), u8 ("Guarda el sonido actual con tu propio nombre (en Música / LACH Mellow / Presets).") },
             } },
             { u8 ("CANCIÓN"), {
                 { u8 ("Tonalidad (pantallita)"), u8 ("La tonalidad de tu canción. Haz clic para cambiarla. El arpegiador y el modo ESCALA la siguen.") },

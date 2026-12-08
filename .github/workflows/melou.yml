@@ -1,4 +1,4 @@
-name: Build LACH MW
+name: Build LACH Mellow
 
 on:
   push:
@@ -64,27 +64,27 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          mkdir -p LACHMW
-          cp -R "build/LACHMelou_artefacts/Release/VST3/LACH MW.vst3" LACHMW/
-          if [ -d "build/LACHMelou_artefacts/Release/AU/LACH MW.component" ]; then
-            cp -R "build/LACHMelou_artefacts/Release/AU/LACH MW.component" LACHMW/
+          mkdir -p LACHMellow
+          cp -R "build/LACHMelou_artefacts/Release/VST3/LACH Mellow.vst3" LACHMellow/
+          if [ -d "build/LACHMelou_artefacts/Release/AU/LACH Mellow.component" ]; then
+            cp -R "build/LACHMelou_artefacts/Release/AU/LACH Mellow.component" LACHMellow/
           fi
-          cp README.md LACHMW/LEEME.md
+          cp README.md LACHMellow/LEEME.md
           case "${{ runner.os }}" in
             macOS)
               # Sign (ad-hoc) after everything is inside the bundle, so macOS and Ableton accept it.
-              for b in LACHMW/*.vst3 LACHMW/*.component; do
+              for b in LACHMellow/*.vst3 LACHMellow/*.component; do
                 [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
               done
-              ditto -c -k --keepParent LACHMW "LACHMW-macOS.zip" ;;
-            Windows) powershell -Command "Compress-Archive -Path LACHMW -DestinationPath LACHMW-Windows.zip" ;;
-            *)       zip -qr "LACHMW-Linux.zip" LACHMW ;;
+              ditto -c -k --keepParent LACHMellow "LACHMellow-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path LACHMellow -DestinationPath LACHMellow-Windows.zip" ;;
+            *)       zip -qr "LACHMellow-Linux.zip" LACHMellow ;;
           esac
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LACHMW-${{ matrix.name }}
-          path: melou/LACHMW-${{ matrix.name }}.zip
+          name: LACHMellow-${{ matrix.name }}
+          path: melou/LACHMellow-${{ matrix.name }}.zip
 
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
@@ -93,15 +93,15 @@ jobs:
           path: melou/interfaz*.png
 
       # Every push refreshes one Release, so the newest build is always at
-      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/mw-descarga/LACHMW-macOS.zip
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/mellow-descarga/LACHMellow-macOS.zip
       - name: Publish release download
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: mw-descarga
+          tag_name: mellow-descarga
           target_commitish: ${{ github.sha }}
-          name: LACH MW (ultima version)
+          name: LACH Mellow (ultima version)
           body: |
-            Descarga el zip de tu sistema (Mac: LACHMW-macOS.zip), abrelo y sigue LEEME.md.
+            Descarga el zip de tu sistema (Mac: LACHMellow-macOS.zip), abrelo y sigue LEEME.md.
           make_latest: false
-          files: melou/LACHMW-${{ matrix.name }}.zip
+          files: melou/LACHMellow-${{ matrix.name }}.zip

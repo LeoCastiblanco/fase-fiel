@@ -1,4 +1,4 @@
-// StrumEngine.h — strum engine (from LACH Strummer), used by LACH MW to strum chords.
+// StrumEngine.h — strum engine (from LACH Strummer), used by LACH Mellow to strum chords.
 // Notes that arrive together (a chord) are collected for a few milliseconds,
 // sorted by pitch and sent out one after another, like a hand strumming.
 // Note lengths are kept: every note-off is moved by the same delay as its note-on.
