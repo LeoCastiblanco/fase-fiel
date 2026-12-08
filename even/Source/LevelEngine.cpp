@@ -491,6 +491,17 @@ std::vector<float> computeCurve (const Analysis& a, const Settings& s)
                 if (g[(size_t) f] > -79.9f) g[(size_t) f] += sm[(size_t) f];
         }
     }
+    // What was drawn by hand on the white line (Cmd + drag), softened over 15 ms (no clicks).
+    if (a.handDb.size() == (size_t) n)
+    {
+        for (int f = 0; f < n; ++f)
+        {
+            if (g[(size_t) f] <= -79.9f) continue;
+            double sum = 0; int c = 0;
+            for (int j = juce::jmax (0, f - 1); j <= juce::jmin (n - 1, f + 1); ++j) { sum += a.handDb[(size_t) j]; ++c; }
+            g[(size_t) f] += (float) (sum / c);
+        }
+    }
     for (auto& v : g)
     {
         v = juce::jlimit (-80.0f, s.maxBoostDb + 12.0f, v);
@@ -527,6 +538,11 @@ juce::MemoryBlock Analysis::toMemory() const
         for (auto v : loud) o.writeShort ((short) juce::jlimit (-32000, 32000, juce::roundToInt (v * 100.0f)));
         o.write (onset.data(), onset.size());
     }
+    // hand drawing (added later: old saves simply end before this)
+    const bool hand = handDb.size() == envelope.size() && ! envelope.empty();
+    o.writeByte (hand ? 1 : 0);
+    if (hand)
+        for (auto v : handDb) o.writeShort ((short) juce::jlimit (-32000, 32000, juce::roundToInt (v * 100.0f)));
     return o.getMemoryBlock();
 }
 
@@ -570,6 +586,11 @@ Analysis Analysis::fromMemory (const juce::MemoryBlock& m)
         if (in.read (a.onset.data(), n) != n) { a.loud.clear(); a.onset.clear(); }
     }
     if (a.loud.size() != (size_t) n) a.loud = a.envelope; // saved by the first version
+    if (! in.isExhausted() && in.readByte() == 1)
+    {
+        a.handDb.resize ((size_t) n);
+        for (auto& v : a.handDb) v = (float) in.readShort() / 100.0f;
+    }
     return a;
 }
 }

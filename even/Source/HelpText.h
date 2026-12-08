@@ -32,6 +32,8 @@ inline lach::HelpContent evenHelp()
                 { u8 ("Doble clic en un pedazo"), u8 ("Vuelve ese pedazo a como estaba.") },
                 { u8 ("Doble clic en un espacio vacío"), u8 ("Hace zoom ahí; otro doble clic vuelve a ver todo.") },
                 { u8 ("Cmd + clic"), u8 ("Con Ableton parado: escuchas desde ahí dentro del plugin, sin mover Ableton. Otro Cmd + clic lo para.") },
+                { u8 ("Cmd + arrastrar"), u8 ("Dibujas la línea blanca del volumen a mano, milimétrico: donde pasas el mouse, la línea queda a esa altura (se ve cuántos dB). Va encima de todo lo demás.") },
+                { u8 ("Cmd + clic derecho"), u8 ("Borra lo que dibujaste en la parte que se ve en pantalla.") },
                 { u8 ("Rueda del mouse (o Cmd + rueda)"), u8 ("Zoom donde está el cursor: rueda hacia adelante aleja, hacia atrás acerca.") },
                 { u8 ("Shift + rueda / Shift + arrastrar"), u8 ("Te mueves hacia los lados.") },
                 { u8 ("Arrastrar un archivo encima"), u8 ("Suelta aquí el audio ya consolidado (SUELTA EL AUDIO AQUÍ) en vez de capturarlo.") },

@@ -428,6 +428,17 @@ void LevelScreen::paint (juce::Graphics& g)
         g.drawDashedLine ({ r.getRight(), r.getY(), r.getRight(), r.getBottom() }, dash, 2, 1.2f);
     }
 
+    // While drawing the white line: how many dB right under the mouse.
+    if (drawingHand)
+    {
+        const auto txt = juce::String (drawCursorDb > 0.05f ? "+" : "") + juce::String (drawCursorDb, 1) + " dB";
+        g.setFont (mono (11.0f));
+        const auto lr = juce::Rectangle<float> (juce::jlimit (w.getX(), w.getRight() - 80.0f, drawCursorX - 40.0f), w.getY() + 6.0f, 80.0f, 18.0f);
+        g.setColour (juce::Colour (0xe0141312));
+        g.fillRoundedRectangle (lr, 4.0f);
+        g.setColour (cream);
+        g.drawText (txt, lr, juce::Justification::centred, false);
+    }
     // Preview playhead (Cmd + click).
     if (st == Stage::ready && proc.getPreviewPosition() >= 0 && disp.hop > 0)
     {
@@ -544,7 +555,17 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
     draggingBreath = false;
     voicePending = false;
     panAnchor = -1.0;
+    cmdPending = drawingHand = false;
     if (proc.getStage() != Stage::ready) return;
+    if (e.mods.isCommandDown() && e.mods.isPopupMenu())
+    {
+        // Cmd + right-click: rub out what was drawn on the white line, in what is on screen.
+        const int n = totalFrames();
+        proc.clearHand ((int) std::floor (viewStart * n), (int) std::ceil ((viewStart + viewLen) * n));
+        update();
+        repaint();
+        return;
+    }
     if (e.mods.isPopupMenu())
     {
         const int s = segmentAt (e.position.x, false);
@@ -556,10 +577,9 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
     }
     if (e.mods.isCommandDown())
     {
-        // Listen from here inside the plugin (Ableton stopped), without moving Ableton.
-        if (proc.isPreviewing()) proc.stopPreview();
-        else if (! proc.isHostPlaying()) proc.startPreview (frameAt (e.position.x));
-        repaint();
+        // Cmd + drag draws the white line; Cmd + click (no movement) listens from here.
+        cmdPending = true;
+        pressFrame = frameAt (e.position.x);
         return;
     }
     // On a piece you already picked: drag up/down changes its volume,
@@ -588,8 +608,37 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
     repaint();
 }
 
+float LevelScreen::dbAtY (float y) const
+{
+    const auto w = wave();
+    const float mid = w.getCentreY(), half = w.getHeight() * 0.5f;
+    const float db = (mid - y) / half * curveRangeDb;
+    return juce::jlimit (-curveRangeDb, curveRangeDb, std::round (db * 10.0f) / 10.0f);
+}
+
 void LevelScreen::mouseDrag (const juce::MouseEvent& e)
 {
+    if (cmdPending && e.getDistanceFromDragStart() > 2)
+    {
+        cmdPending = false;
+        drawingHand = true;
+        proc.beginHandStroke();
+        lastDrawFrame = frameAt (e.mouseDownPosition.x);
+        lastDrawDb = dbAtY (e.mouseDownPosition.y);
+    }
+    if (drawingHand)
+    {
+        const int f = juce::jlimit (0, juce::jmax (0, totalFrames() - 1), frameAt (e.position.x));
+        const float db = dbAtY (e.position.y);
+        proc.drawHand (lastDrawFrame, lastDrawDb, f, db);
+        lastDrawFrame = f;
+        lastDrawDb = db;
+        drawCursorDb = db;
+        drawCursorX = e.position.x;
+        update();
+        repaint();
+        return;
+    }
     if (grabPiece >= 0)
     {
         const int dx = std::abs (e.getDistanceFromDragStartX()), dy = std::abs (e.getDistanceFromDragStartY());
@@ -642,6 +691,14 @@ void LevelScreen::mouseDrag (const juce::MouseEvent& e)
 
 void LevelScreen::mouseUp (const juce::MouseEvent& e)
 {
+    if (cmdPending)
+    {
+        // Listen from here inside the plugin (Ableton stopped), without moving Ableton.
+        if (proc.isPreviewing()) proc.stopPreview();
+        else if (! proc.isHostPlaying()) proc.startPreview (frameAt (e.mouseDownPosition.x));
+    }
+    if (drawingHand) proc.endHandStroke();
+    cmdPending = drawingHand = false;
     if (altPending)
     {
         altPending = false;

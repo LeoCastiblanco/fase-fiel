@@ -69,6 +69,13 @@ public:
     /** Alt + drag: make [a, b) its own piece, exactly that size. Returns its index (or -1). */
     int cutRange (int a, int b);
     void removeSegment (int segment);
+    /** Drawing the white line by hand (Cmd + drag): from (f0, db0) to (f1, db1) the final curve
+        becomes the drawn line. beginHandStroke() before, endHandStroke() after each drag.
+        clearHand() rubs out what was drawn between two frames. */
+    void beginHandStroke();
+    void drawHand (int f0, float db0, int f1, float db1);
+    void endHandStroke();
+    void clearHand (int f0, int f1);
     void resetBreath (int segment);
 
     /** Listening inside the plugin (Cmd + click), while Ableton is stopped: plays the voice
@@ -174,6 +181,7 @@ private:
     {
         float values[numUndoParams] {};
         std::vector<LevelEngine::Segment> segments;
+        std::vector<float> handDb;
         int analysisId = 0;
         bool sameAs (const UndoState&) const noexcept;
     };
@@ -194,6 +202,7 @@ private:
         juce::int64 length = 0;
     };
     std::unique_ptr<Curve> curve;
+    std::vector<float> strokeBase;          // the curve without the drawing, during a Cmd + drag
     // Preview (Cmd + click): the take read from its WAV in Capturas, at the song's rate.
     std::unique_ptr<juce::AudioBuffer<float>> previewBuf;
     juce::String previewId;                  // which take previewBuf holds
