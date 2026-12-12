@@ -222,13 +222,14 @@ namespace
         const bool onset = last.end < n && a.kind[(size_t) last.end] == voiced;
         if (tail) first.breath = false;
         if (onset) last.breath = false;
+        for (auto& p : pieces) if (p.end - p.start < 16) p.breath = false; // under 80 ms: a crumb, not a breath
         bool any = false;
         for (auto& p : pieces) any = any || p.breath;
         if (! any)
         {
-            // only the two glued ends: the longer one is the breath
+            // only the two glued ends: the longer one is the breath (if it is long enough)
             auto& longer = (first.end - first.start) >= (last.end - last.start) ? first : last;
-            longer.breath = true;
+            longer.breath = longer.end - longer.start >= 16;
         }
         for (auto& p : pieces) a.segments.push_back (p);
     }
@@ -483,6 +484,40 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
                 seg.breath = (dur >= 0.30 && meanB >= 0.05f && meanB < 0.45f && meanL < a.referenceDb + 1.0f)
                              || (dur >= 0.12 && meanB >= 0.05f && meanB < 0.20f && meanL < a.referenceDb - 8.0f)
                              || (dur >= 0.10 && meanB < 0.50f && meanL < a.referenceDb - 20.0f);
+            // A "p", "t" or "k" is a short closed silence and then a sudden puff of air, right
+            // before the vowel: it looks like a short breath. A breath swells slowly; the puff
+            // jumps up 15 dB or more in a few ms. The puff and what follows go with the word.
+            const bool gluedRight = e < n && (a.kind[(size_t) e] == voiced
+                                              || (e + 1 < n && a.kind[(size_t) e + 1] == voiced));
+            if (seg.breath && gluedRight)
+            {
+                auto raw = [&ek] (int j) { return toDb (ek[(size_t) j]); };
+                int burst = -1;
+                for (int j = juce::jmax (f + 2, e - 30); j < e && burst < 0; ++j)
+                {
+                    float lo = 1.0e9f;
+                    for (int k = juce::jmax (f, j - 6); k < j; ++k) lo = juce::jmin (lo, raw (k));
+                    if (raw (j) - lo >= 15.0f && raw (j) > a.referenceDb - 30.0f) burst = j;
+                }
+                if (burst >= 0)
+                {
+                    const int cut = juce::jmax (f, burst - 1);
+                    const bool gluedLeft = f > 0 && a.kind[(size_t) f - 1] == voiced;
+                    Segment plosive = seg;
+                    plosive.start = cut;
+                    plosive.breath = false;
+                    if ((gluedLeft && cut - f < 30) || cut - f < 16)
+                    {
+                        seg.breath = false; // only the closed silence and the puff: no breath at all
+                    }
+                    else
+                    {
+                        seg.end = cut;
+                        pushPieces (a, seg);
+                        seg = plosive;
+                    }
+                }
+            }
             pushPieces (a, seg);
             f = e;
         }

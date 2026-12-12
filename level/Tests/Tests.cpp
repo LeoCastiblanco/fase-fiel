@@ -442,6 +442,81 @@ namespace
     }
 }
 
+namespace
+{
+    /** "por qué": a "p" is a short closed silence and a sudden puff of air before the vowel.
+        It must not be taken for a breath, and a real breath right before a "p" must stop
+        before the puff (so RESPIRACIONES never eats the start of the word). */
+    void testPlosive()
+    {
+        std::cout << "The \"p\" in \"por que\" is not a breath" << std::endl;
+        const double sr = 48000.0;
+        juce::Random rng (11);
+        std::vector<float> x;
+        auto vowel = [&] (double len, double f0)
+        {
+            const int n = (int) (len * sr);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = i / sr;
+                double v = 0;
+                for (int h = 1; h <= 12; ++h) v += std::sin (juce::MathConstants<double>::twoPi * f0 * h * t) / h;
+                const double env = juce::jmin (1.0, juce::jmin (i / (0.015 * sr), (n - i) / (0.015 * sr)));
+                x.push_back ((float) (0.15 * v * env));
+            }
+        };
+        auto noise = [&] (double len, float gain, double lowpass)
+        {
+            const int n = (int) (len * sr);
+            float lp = 0;
+            const float k = (float) std::exp (-juce::MathConstants<double>::twoPi * lowpass / sr);
+            for (int i = 0; i < n; ++i)
+            {
+                lp = k * lp + (1 - k) * (rng.nextFloat() * 2 - 1);
+                const double env = juce::jmin (1.0, juce::jmin (i / (0.06 * sr), (n - i) / (0.06 * sr)));
+                x.push_back ((float) (gain * lp * env));
+            }
+        };
+        auto puff = [&]
+        {
+            for (int i = 0; i < (int) (0.012 * sr); ++i) x.push_back (0.25f * (rng.nextFloat() * 2 - 1) * (1.0f - (float) i / (0.012f * (float) sr)));
+        };
+        auto closure = [&] (double len) { for (int i = 0; i < (int) (len * sr); ++i) x.push_back (0.0004f * (rng.nextFloat() * 2 - 1)); };
+        std::vector<std::pair<double, double>> puffs;
+        for (int phrase = 0; phrase < 6; ++phrase)
+        {
+            // a real breath, then the closed "p" and its puff, then "or"
+            noise (0.40, 0.25f, 3000.0);
+            closure (0.05);
+            puffs.push_back ({ x.size() / sr, x.size() / sr + 0.012 });
+            puff();
+            vowel (0.35, 200.0 + 20 * phrase);
+            vowel (0.30, 230.0);
+            // a "p" between two words, no breath
+            closure (0.07);
+            puffs.push_back ({ x.size() / sr, x.size() / sr + 0.012 });
+            puff();
+            vowel (0.40, 210.0);
+            closure (0.3);
+        }
+        const auto a = LevelEngine::analyse (x.data(), (juce::int64) x.size(), sr);
+        const auto mask = a.breathMask();
+        int puffAsBreath = 0;
+        for (auto& p : puffs)
+        {
+            bool any = false;
+            for (int f = (int) (p.first / LevelEngine::hopSeconds); f <= (int) ((p.second + 0.03) / LevelEngine::hopSeconds); ++f)
+                any = any || (f < (int) mask.size() && mask[(size_t) f]);
+            puffAsBreath += any ? 1 : 0;
+        }
+        int breaths = 0;
+        for (auto& sg : a.segments) breaths += sg.breath ? 1 : 0;
+        std::cout << "         \"p\" taken as breath " << puffAsBreath << "/" << puffs.size() << ", breaths found " << breaths << " (6 real)" << std::endl;
+        check (puffAsBreath == 0, "a \"p\" (closed silence + puff) is never marked as breath, alone or right after a breath");
+        check (breaths >= 6, "the real breaths before the \"p\" are still found");
+    }
+}
+
 #ifndef PML_ENGINE_ONLY
 void testPlugin (const juce::String& screenshot);
 #endif
@@ -454,6 +529,7 @@ int main (int argc, char** argv)
     testEngine (44100.0);
     testRealTake();
     testRealTake (true);
+    testPlosive();
     testSpeedAndEss();
 #ifndef PML_ENGINE_ONLY
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
