@@ -129,6 +129,23 @@ public:
     /** BORRAR that can be undone (the aligned take is kept on disk). */
     void clearAllUndoable();
 
+    //==============================================================================
+    // Playlist: every copy of LACH Background in the song (copies share one process).
+    /** All copies, in the order they were added. Message thread only. */
+    static std::vector<VoxSyncProcessor*> allCopies();
+    /** The track's name from the host (Ableton), or "PISTA n" if the host doesn't say. */
+    juce::String getTrackLabel() const;
+    juce::Colour getTrackColour() const;
+    int getCopyNumber() const noexcept { return copyNumber; }
+    void updateTrackProperties (const TrackProperties&) override;
+    /** Any DOBLE copy waiting for PLAY or recording right now? */
+    static bool anyCapturing();
+    /** CAPTURAR TODAS: arm every DOBLE copy (or stop them all if they are recording).
+        The GUIA copy always records by itself. Returns how many copies changed. */
+    static int captureAll();
+    /** ALINEAR TODAS: analyse every DOBLE copy that has a take again. */
+    static int alignAll();
+
     /** For the tests: wait until background work has finished. */
     bool waitUntilIdle (int timeoutMs);
     void runBackgroundNow() { timerCallback(); }
@@ -206,6 +223,10 @@ private:
     std::atomic<bool> locatingActive { false }, resetListen { false }, guideFileLocated { false };
     int lastLocateTry = 0;
     std::vector<uint8_t> guideCovered;            // GUIA: which peak blocks were recorded
+
+    int copyNumber = 0;
+    juce::String trackName;
+    juce::Colour trackColour;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoxSyncProcessor)
 };

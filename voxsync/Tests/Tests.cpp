@@ -714,6 +714,101 @@ namespace
         dubWav.deleteFile();
     }
 
+    /** Playlist: every copy in the song, CAPTURAR TODAS and ALINEAR TODAS. */
+    void testPlaylist (const juce::String& screenshot)
+    {
+        std::cout << "Plugin: playlist (capture and align every track at once)" << std::endl;
+        const double sr = 48000.0;
+        const int block = 512;
+        const auto t = makeTakes (sr, 321);
+        const auto guide = sing (t.guide, sr, t.length, 5, 1.0f);
+        const auto dubA = sing (t.dub, sr, t.length, 6, 0.6f);
+        const auto dubB = sing (t.dub, sr, t.length, 9, 0.5f);
+
+        struct Head : juce::AudioPlayHead
+        {
+            juce::int64 pos = 0; bool playing = false;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (pos); p.setBpm (120.0); return p;
+            }
+        } head;
+
+        VoxSyncProcessor guideCopy, dubOne, dubTwo;
+        for (auto* p : { &guideCopy, &dubOne, &dubTwo })
+        {
+            p->setPlayHead (&head);
+            p->setRateAndBufferSizeDetails (sr, block);
+            p->prepareToPlay (sr, block);
+        }
+        guideCopy.updateTrackProperties ({ "Voz principal", juce::Colour (0xffff9a3c) });
+        dubOne.updateTrackProperties ({ "Doble izquierdo", juce::Colour (0xff7ad35a) });
+        guideCopy.apvts.getParameter ("role")->setValueNotifyingHost (1.0f);
+        guideCopy.runBackgroundNow();
+
+        const auto copies = VoxSyncProcessor::allCopies();
+        check (copies.size() == 3 && copies[0] == &guideCopy && copies[2] == &dubTwo, "the playlist lists every copy in order");
+        check (guideCopy.getTrackLabel() == "Voz principal" && dubTwo.getTrackLabel().startsWith ("PISTA "),
+               "tracks show Ableton's name, or PISTA n when the host gives none");
+
+        check (VoxSyncProcessor::captureAll() == 2, "CAPTURAR TODAS arms the two doubles (the guide records by itself)");
+        check (dubOne.getStage() == VoxSyncProcessor::Stage::armed && dubTwo.getStage() == VoxSyncProcessor::Stage::armed
+                   && VoxSyncProcessor::anyCapturing(), "both doubles wait for PLAY");
+
+        juce::AudioBuffer<float> gb (4, block), b1 (4, block), b2 (4, block);
+        juce::MidiBuffer midi;
+        head.playing = true;
+        for (int p = 0; p < t.length; p += block)
+        {
+            head.pos = p;
+            const int n = juce::jmin (block, t.length - p);
+            for (auto* b : { &gb, &b1, &b2 }) { b->setSize (4, n, false, false, true); b->clear(); }
+            for (int i = 0; i < n; ++i)
+                for (int c = 0; c < 2; ++c)
+                {
+                    gb.setSample (c, i, guide[(size_t) (p + i)]);
+                    b1.setSample (c, i, dubA[(size_t) (p + i)]);
+                    b2.setSample (c, i, dubB[(size_t) (p + i)]);
+                }
+            guideCopy.processBlock (gb, midi);
+            dubOne.processBlock (b1, midi);
+            dubTwo.processBlock (b2, midi);
+        }
+        head.playing = false;
+        for (auto* b : { &gb, &b1, &b2 }) { b->setSize (4, block, false, false, true); b->clear(); }
+        guideCopy.processBlock (gb, midi); dubOne.processBlock (b1, midi); dubTwo.processBlock (b2, midi);
+        dubOne.runBackgroundNow(); dubTwo.runBackgroundNow();
+        check (dubOne.waitUntilIdle (60000) && dubTwo.waitUntilIdle (60000)
+                   && dubOne.getStage() == VoxSyncProcessor::Stage::ready && dubTwo.getStage() == VoxSyncProcessor::Stage::ready,
+               "one PLAY + STOP aligns every double");
+
+        check (VoxSyncProcessor::alignAll() == 2, "ALINEAR TODAS re-aligns both doubles");
+        dubOne.runBackgroundNow(); dubTwo.runBackgroundNow();
+        check (dubOne.waitUntilIdle (60000) && dubTwo.waitUntilIdle (60000)
+                   && dubOne.getStage() == VoxSyncProcessor::Stage::ready && dubTwo.getStage() == VoxSyncProcessor::Stage::ready,
+               "both are aligned again");
+
+        VoxSyncProcessor::captureAll();
+        check (VoxSyncProcessor::captureAll() == 2 && ! VoxSyncProcessor::anyCapturing(), "pressing it again (DETENER TODAS) stops them all");
+
+        if (screenshot.isNotEmpty())
+        {
+            VoxSyncProcessor::alignAll();   // nothing to align: the stopped captures were too short
+            dubTwo.startCapture();           // one waiting for PLAY, to show it in the list
+            std::unique_ptr<juce::AudioProcessorEditor> ed (dubOne.createEditor());
+            if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get())) { e->showTrackList (true); e->refreshNow(); }
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+            juce::File f (juce::File::getCurrentWorkingDirectory().getChildFile (screenshot));
+            auto outFile = f.getSiblingFile (f.getFileNameWithoutExtension() + "-pistas.png");
+            outFile.deleteFile();
+            juce::PNGImageFormat png;
+            if (auto os = outFile.createOutputStream()) png.writeImageToStream (img, *os);
+        }
+        for (auto* p : { &guideCopy, &dubOne, &dubTwo }) p->clearAll();
+        guideCopy.apvts.getParameter ("role")->setValueNotifyingHost (0.0f);
+        guideCopy.runBackgroundNow();
+    }
+
     /** A whole song: 4 minutes of vocals. */
     void testWholeSong()
     {
@@ -751,6 +846,7 @@ int main (int argc, char** argv)
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
     testLinkedGuide (argc > 1 ? juce::String (argv[1]) : juce::String());
     testDroppedFiles (argc > 1 ? juce::String (argv[1]) : juce::String());
+    testPlaylist (argc > 1 ? juce::String (argv[1]) : juce::String());
     testWholeSong();
 
     std::cout << (failures == 0 ? "ALL TESTS PASSED" : juce::String (failures) + " TEST(S) FAILED") << std::endl;

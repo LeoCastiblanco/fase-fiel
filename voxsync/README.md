@@ -62,6 +62,10 @@ CAPTURAR sigue funcionando igual. Si mueves el clip en la canción, vuelve a arr
 
 **Compases:** abajo de la pantalla se ven los compases de Ableton (con zoom, compás.tiempo); a la izquierda siempre está el número del compás que estás viendo, y arriba el contador **COMPÁS 12 · 3** muestra dónde va Ableton.
 
+**PISTAS (todas de una):** el botón PISTAS (en el panel CAPTURA) abre la lista de todas las pistas de la canción que tienen LACH Background, con su rol (GUÍA / DOBLE) y su estado. **CAPTURAR TODAS** prepara todos los dobles a la vez: PLAY a la canción, STOP al final, y se alinean todos solos. **ALINEAR TODAS** vuelve a alinear todos los que ya tienen captura. Si Ableton no le pasa el nombre de la pista al plugin, sale como PISTA 1, PISTA 2...
+
+**Shift + rueda** mueve la vista hacia los lados (en dirección contraria a la de antes, como la usa LEO).
+
 **Deshacer / rehacer** (flechas arriba, junto al nombre, o Cmd+Z / Cmd+Shift+Z): vuelve atrás los cambios de FUERZA, FLEXIBILIDAD, VOLUMEN, ESCUCHAR ALINEADA, el rol y también BORRAR (la voz alineada vuelve).
 
 **Tamaño de la ventana:** arrastra la esquina de abajo a la derecha para hacerla más grande o más pequeña (de 50 % a 200 %). Mantiene la forma, no gasta CPU extra y cada copia del plugin recuerda su tamaño.

@@ -191,7 +191,8 @@ void VoxScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
     if (proc.getCaptureLength() <= 0 || proc.isGuideRole()) return;
     if (std::abs (w.deltaX) > std::abs (w.deltaY) || e.mods.isShiftDown())
     {
-        viewStart -= wheelPanAmount (w) * viewLen;   // sideways: trackpad swipe or Shift + wheel
+        // Sideways. Shift + mouse wheel goes the opposite way to before: LEO found it backwards.
+        viewStart -= (e.mods.isShiftDown() ? -1.0 : 1.0) * wheelPanAmount (w) * viewLen;
         clampView();
         repaint();
         return;
@@ -749,8 +750,195 @@ void DragTile::mouseUp (const juce::MouseEvent&)
 }
 
 //==============================================================================
+//==============================================================================
+TrackList::TrackList (VoxSyncProcessor& p) : proc (p)
+{
+    captureAll.setTooltip (juce::String::fromUTF8 ("Prepara TODAS las pistas DOBLE a la vez. Dale PLAY a la canción y STOP al final: "
+                                                   "se graban y se alinean todas solas. La pista GUÍA graba siempre, no hay que tocarla."));
+    alignAll.setTooltip (juce::String::fromUTF8 ("Vuelve a alinear todas las pistas DOBLE que ya tienen captura."));
+    close.setTooltip (juce::String::fromUTF8 ("Cierra la lista y vuelve a la onda de esta pista."));
+    captureAll.setColour (juce::TextButton::buttonOnColourId, cyan);
+    alignAll.setColour (juce::TextButton::buttonOnColourId, blue);
+    close.setColour (juce::TextButton::buttonOnColourId, indigo);
+    captureAll.onClick = [this] { VoxSyncProcessor::captureAll(); update(); };
+    alignAll.onClick = [this] { VoxSyncProcessor::alignAll(); update(); };
+    close.onClick = [this] { if (onClose) onClose(); };
+    for (auto* b : { &captureAll, &alignAll, &close }) addAndMakeVisible (b);
+}
+
+void TrackList::resized()
+{
+    close.setBounds (getWidth() - 168, 12, 150, 26);
+    captureAll.setBounds (20, getHeight() - 40, 170, 30);
+    alignAll.setBounds (198, getHeight() - 40, 160, 30);
+}
+
+juce::String TrackList::shortStatus (VoxSyncProcessor& p)
+{
+    const double sr = juce::jmax (1.0, p.getSampleRateUsed());
+    const auto secs = (double) p.getCaptureLength() / sr;
+    if (p.isGuideRole())
+    {
+        if (p.isLocatingFile()) return juce::String::fromUTF8 ("GUÍA CARGADA · BUSCANDO SU LUGAR");
+        if (p.isGuideFileLocated()) return juce::String::fromUTF8 ("GUÍA LISTA");
+        return p.getGuideRecordedSeconds() > 0.0 ? juce::String::fromUTF8 ("GRABA SOLA · ") + timeString (p.getGuideRecordedSeconds()) + " GRABADOS"
+                                                 : juce::String ("GRABA SOLA AL DAR PLAY");
+    }
+    switch (p.getStage())
+    {
+        case Stage::empty:        return "SIN CAPTURA";
+        case Stage::armed:        return juce::String::fromUTF8 ("LISTA · ESPERANDO PLAY");
+        case Stage::capturing:    return "GRABANDO " + timeString (secs);
+        case Stage::locating:     return juce::String::fromUTF8 ("VOZ CARGADA · BUSCANDO SU LUGAR");
+        case Stage::waitingGuide: return juce::String::fromUTF8 ("ESPERANDO LA GUÍA");
+        case Stage::analysing:    return "ALINEANDO " + juce::String (juce::roundToInt (p.getProgress() * 100.0)) + " %";
+        case Stage::ready:        return "ALINEADA " + timeString (secs);
+        case Stage::failed:       return p.getFailReason() == 1 ? juce::String::fromUTF8 ("NO SONÓ LA GUÍA") : juce::String ("NO SE PUDO ALINEAR");
+    }
+    return {};
+}
+
+void TrackList::update()
+{
+    const auto copies = VoxSyncProcessor::allCopies();
+    bool anyDub = false, anyTake = false;
+    juce::String key;
+    for (auto* p : copies)
+    {
+        key << p->getTrackLabel() << (int) p->isGuideRole() << shortStatus (*p) << "|";
+        if (! p->isGuideRole())
+        {
+            anyDub = true;
+            if (p->getStage() == Stage::ready || p->getStage() == Stage::failed) anyTake = true;
+        }
+    }
+    const bool recording = VoxSyncProcessor::anyCapturing();
+    captureAll.setButtonText (recording ? "DETENER TODAS" : "CAPTURAR TODAS");
+    captureAll.setColour (juce::TextButton::buttonOnColourId, recording ? alert : cyan);
+    captureAll.setToggleState (recording, juce::dontSendNotification);
+    captureAll.setEnabled (anyDub);
+    alignAll.setEnabled (anyTake);
+    scroll = juce::jlimit (0, juce::jmax (0, (int) copies.size() - visibleRows), scroll);
+    if (key != shownKey || recording) { shownKey = key; repaint(); }
+}
+
+void TrackList::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w)
+{
+    const int total = (int) VoxSyncProcessor::allCopies().size();
+    scroll = juce::jlimit (0, juce::jmax (0, total - visibleRows), scroll + (w.deltaY < 0 ? 1 : (w.deltaY > 0 ? -1 : 0)));
+    repaint();
+}
+
+void TrackList::paint (juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0xff030a18));
+    g.fillPath (chamfered (b.reduced (1.0f), 18.0f));
+    drawGrid (g, b.reduced (10.0f), 24.0f, 0.05f);
+    g.setColour (cyan.withAlpha (0.6f));
+    g.strokePath (chamfered (b.reduced (1.0f), 18.0f), juce::PathStrokeType (1.2f));
+
+    const auto copies = VoxSyncProcessor::allCopies();
+    g.setColour (cyan);
+    g.fillRect (20.0f, 24.0f, 5.0f, 2.0f);
+    g.setFont (wide (12.5f, 0.25f));
+    g.setColour (text);
+    g.drawText ("PISTAS CON LACH BACKGROUND", juce::Rectangle<float> (32, 14, 400, 22), juce::Justification::centredLeft, false);
+    const float titleW = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), "PISTAS CON LACH BACKGROUND");
+    g.setColour (cyan);
+    g.drawText (juce::String::fromUTF8 ("· ") + juce::String ((int) copies.size()), juce::Rectangle<float> (32 + titleW + 8, 14, 60, 22),
+                juce::Justification::centredLeft, false);
+
+    // Column titles.
+    g.setColour (textDim);
+    g.setFont (wide (8.5f, 0.3f));
+    const float y0 = (float) rowTop - 16.0f;
+    g.drawText ("PISTA", juce::Rectangle<float> (58, y0, 200, 12), juce::Justification::centredLeft, false);
+    g.drawText ("ROL", juce::Rectangle<float> (430, y0, 80, 12), juce::Justification::centredLeft, false);
+    g.drawText ("ESTADO", juce::Rectangle<float> (520, y0, 200, 12), juce::Justification::centredLeft, false);
+
+    for (int row = 0; row < visibleRows; ++row)
+    {
+        const int i = row + scroll;
+        if (i >= (int) copies.size()) break;
+        auto* p = copies[(size_t) i];
+        const bool mine = p == &proc;
+        const auto r = juce::Rectangle<float> (16.0f, (float) (rowTop + row * rowHeight), b.getWidth() - 32.0f, (float) rowHeight - 4.0f);
+        g.setColour (mine ? cyan.withAlpha (0.12f) : glass.withAlpha (0.55f));
+        g.fillPath (chamfered (r, 6.0f));
+        g.setColour (mine ? cyan.withAlpha (0.7f) : line.withAlpha (0.6f));
+        g.strokePath (chamfered (r, 6.0f), juce::PathStrokeType (1.0f));
+
+        g.setColour (textDim);
+        g.setFont (mono (12.0f));
+        g.drawText (juce::String (i + 1), r.withWidth (30.0f), juce::Justification::centred, false);
+
+        const auto tc = p->getTrackColour();
+        g.setColour (tc.getAlpha() > 0 ? tc.withAlpha (1.0f) : (p->isGuideRole() ? blue : cyan));
+        g.fillRect (r.getX() + 32.0f, r.getY() + 5.0f, 4.0f, r.getHeight() - 10.0f);
+
+        g.setColour (text);
+        g.setFont (font (13.5f, true));
+        g.drawFittedText (p->getTrackLabel() + (mine ? juce::String::fromUTF8 ("  ·  ESTA") : juce::String()),
+                          juce::Rectangle<float> (r.getX() + 44.0f, r.getY(), 360.0f, r.getHeight()).toNearestInt(),
+                          juce::Justification::centredLeft, 1, 0.7f);
+
+        // Role chip.
+        const auto chip = juce::Rectangle<float> (426.0f, r.getY() + 4.0f, 76.0f, r.getHeight() - 8.0f);
+        const auto rc = p->isGuideRole() ? blue : cyan;
+        g.setColour (rc.withAlpha (0.18f));
+        g.fillPath (chamfered (chip, 4.0f));
+        g.setColour (rc);
+        g.strokePath (chamfered (chip, 4.0f), juce::PathStrokeType (1.0f));
+        g.setFont (wide (9.5f, 0.2f));
+        g.drawText (p->isGuideRole() ? juce::String::fromUTF8 ("GUÍA") : juce::String ("DOBLE"), chip, juce::Justification::centred, false);
+
+        // State, with a light: red recording, cyan aligned, dim otherwise.
+        const auto st = p->getStage();
+        const bool rec = ! p->isGuideRole() && (st == Stage::armed || st == Stage::capturing);
+        const bool bad = ! p->isGuideRole() && st == Stage::failed;
+        const bool ok = p->isGuideRole() ? p->getGuideRecordedSeconds() > 0.0 || p->isGuideFileLocated() : st == Stage::ready;
+        const auto lc = rec || bad ? alert : (ok ? cyan : (st == Stage::analysing ? indigo : textDim.withAlpha (0.5f)));
+        const auto led = juce::Rectangle<float> (520.0f, r.getCentreY() - 4.0f, 8.0f, 8.0f);
+        if (! (st == Stage::capturing && rec && ! blinkPhase()))   // the glow blinks while recording
+        {
+            g.setColour (lc.withAlpha (0.3f));
+            g.fillEllipse (led.expanded (3.0f));
+        }
+        g.setColour (lc);
+        g.fillEllipse (led);
+        g.setColour (rec || bad ? alert.interpolatedWith (ice, 0.3f) : (ok ? cyan : text.withAlpha (0.8f)));
+        g.setFont (mono (12.5f));
+        g.drawFittedText (shortStatus (*p), juce::Rectangle<float> (536.0f, r.getY(), r.getRight() - 546.0f, r.getHeight()).toNearestInt(),
+                          juce::Justification::centredLeft, 1, 0.7f);
+        if (st == Stage::analysing && ! p->isGuideRole())
+        {
+            const auto bar = juce::Rectangle<float> (r.getRight() - 130.0f, r.getCentreY() - 2.0f, 116.0f, 4.0f);
+            g.setColour (line.withAlpha (0.5f));
+            g.fillRect (bar);
+            g.setColour (indigo);
+            g.fillRect (bar.withWidth (bar.getWidth() * (float) juce::jlimit (0.0, 1.0, p->getProgress())));
+        }
+    }
+
+    if ((int) copies.size() > visibleRows)
+    {
+        g.setColour (textDim);
+        g.setFont (font (10.0f));
+        g.drawText (juce::String::fromUTF8 ("rueda del mouse para ver más · ") + juce::String (scroll + 1) + "-"
+                        + juce::String (juce::jmin ((int) copies.size(), scroll + visibleRows)) + " de " + juce::String ((int) copies.size()),
+                    juce::Rectangle<float> (b.getWidth() - 300.0f, (float) (rowTop + visibleRows * rowHeight) - 2.0f, 284.0f, 12.0f),
+                    juce::Justification::centredRight, false);
+    }
+
+    g.setColour (textDim);
+    g.setFont (font (11.0f));
+    g.drawFittedText (juce::String::fromUTF8 ("CAPTURAR TODAS → PLAY a la canción → STOP: se alinean todas solas. La GUÍA graba sola."),
+                      juce::Rectangle<int> (374, getHeight() - 42, getWidth() - 390, 34), juce::Justification::centredLeft, 2, 0.8f);
+}
+
 VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
-    : AudioProcessorEditor (p), proc (p), screen (p), dragTile (p),
+    : AudioProcessorEditor (p), proc (p), screen (p), dragTile (p), trackList (p),
       strength (p.apvts, "strength", "FUERZA",
                 juce::String::fromUTF8 ("Cuánto se acerca la voz a la guía. 100 %: igualita. 70-90 %: más natural, conserva un poco de tu interpretación."),
                 cyan),
@@ -831,6 +1019,14 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
     help.setContent (backgroundHelp(), cyan);
     addAndMakeVisible (help);
 
+    // Playlist of every track with LACH Background (over the screen).
+    tracksButton.setTooltip (juce::String::fromUTF8 ("Lista de todas las pistas que tienen LACH Background: captúralas y alinéalas todas de una."));
+    tracksButton.setColour (juce::TextButton::buttonOnColourId, cyan);
+    tracksButton.onClick = [this] { showTrackList (! trackList.isVisible()); };
+    trackList.onClose = [this] { showTrackList (false); };
+    addAndMakeVisible (tracksButton);
+    addChildComponent (trackList);
+
     // Resizable by dragging the corner. The whole interface is scaled with a transform,
     // so the layout never changes and there is no extra CPU cost while it sits open.
     const int savedWidth = juce::jlimit (baseWidth / 2, baseWidth * 2,
@@ -865,13 +1061,13 @@ juce::String VoxSyncEditor::statusText() const
         case Stage::armed:     return juce::String::fromUTF8 ("LISTO · DALE PLAY A LA SECCIÓN");
         case Stage::capturing: return proc.guideWasMissingDuringCapture()
                                       ? juce::String::fromUTF8 ("NO HAY GUÍA · PON UNA PISTA EN MODO GUÍA")
-                                      : "GRABANDO " + timeString (secs) + " · STOP AL TERMINAR";
+                                      : "GRABANDO " + timeString (secs) + juce::String::fromUTF8 (" · STOP AL TERMINAR");
         case Stage::locating:  return proc.getLocateHeardSeconds() > 0.5
                                       ? juce::String::fromUTF8 ("BUSCANDO DÓNDE VA LA VOZ... ") + juce::String ((int) proc.getLocateHeardSeconds()) + " s"
                                       : juce::String::fromUTF8 ("VOZ CARGADA · DALE PLAY");
         case Stage::waitingGuide: return juce::String::fromUTF8 ("FALTA LA GUÍA · CÁRGALA EN LA PISTA GUÍA");
         case Stage::analysing: return "ALINEANDO " + timeString (secs) + "...";
-        case Stage::ready:     return "ALINEADA " + timeString (secs) + " · DALE PLAY";
+        case Stage::ready:     return "ALINEADA " + timeString (secs) + juce::String::fromUTF8 (" · DALE PLAY");
         case Stage::failed:    return proc.getFailReason() == 1
                                       ? juce::String::fromUTF8 ("NO SONÓ LA GUÍA · ¿HAY UNA PISTA EN MODO GUÍA?")
                                       : juce::String::fromUTF8 ("NO SE PUDO ALINEAR · CAPTURA OTRA VEZ");
@@ -879,9 +1075,22 @@ juce::String VoxSyncEditor::statusText() const
     return {};
 }
 
+void VoxSyncEditor::showTrackList (bool show)
+{
+    trackList.setVisible (show);
+    tracksButton.setToggleState (show, juce::dontSendNotification);
+    if (show) trackList.update();
+}
+
 void VoxSyncEditor::timerCallback()
 {
     screen.update();
+    {
+        const int n = (int) VoxSyncProcessor::allCopies().size();
+        const auto label = n > 1 ? juce::String::fromUTF8 ("PISTAS · ") + juce::String (n) : juce::String ("PISTAS");
+        if (tracksButton.getButtonText() != label) tracksButton.setButtonText (label);
+        if (trackList.isVisible() && ticks % 3 == 0) trackList.update();
+    }
     dragTile.update();
 
     const auto st = proc.getStage();
@@ -1031,6 +1240,8 @@ void VoxSyncEditor::resized()
     alignButton.setBounds (132, 504, 68, 34);
     clearButton.setBounds (204, 504, 62, 34);
     loadButton.setBounds (270, 504, 64, 34);
+    tracksButton.setBounds (238, 405, 100, 24);
+    trackList.setBounds (24, 96, 892, 288);
 
     // ALINEACION panel.
     strength.setBounds (380, 434, 120, 126);
@@ -1050,7 +1261,7 @@ void VoxSyncEditor::resized()
     const auto t = juce::AffineTransform::scale (s);
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &captureButton, &alignButton, &clearButton, &loadButton, &listen,
-             &strength, &flex, &output, &roleDub, &roleGuide, &undoButton, &redoButton, &help })
+             &strength, &flex, &output, &roleDub, &roleGuide, &undoButton, &redoButton, &help, &tracksButton, &trackList })
         c->setTransform (t);
 }
 

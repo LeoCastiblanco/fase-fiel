@@ -23,6 +23,21 @@ namespace
         }
     };
 
+    /** Every copy of the plugin, for the playlist. Changed and read on the message thread;
+        the lock is there for hosts that create plugins elsewhere. */
+    struct CopyRegistry
+    {
+        std::mutex lock;
+        std::vector<VoxSyncProcessor*> copies;
+        int nextNumber = 1;
+
+        static CopyRegistry& get()
+        {
+            static CopyRegistry r;
+            return r;
+        }
+    };
+
     float peakOf (const float* x, int n)
     {
         float p = 0.0f;
@@ -43,12 +58,24 @@ VoxSyncProcessor::VoxSyncProcessor()
     outputParam   = apvts.getRawParameterValue ("output");
     listenParam   = apvts.getRawParameterValue ("listen");
     roleParam     = apvts.getRawParameterValue ("role");
+    {
+        auto& all = CopyRegistry::get();
+        const std::lock_guard<std::mutex> l (all.lock);
+        copyNumber = all.nextNumber++;
+        all.copies.push_back (this);
+    }
     startTimerHz (10);
 }
 
 VoxSyncProcessor::~VoxSyncProcessor()
 {
     stopTimer();
+    {
+        auto& all = CopyRegistry::get();
+        const std::lock_guard<std::mutex> l (all.lock);
+        all.copies.erase (std::remove (all.copies.begin(), all.copies.end(), this), all.copies.end());
+        if (all.copies.empty()) all.nextNumber = 1;
+    }
     cancelBackgroundWork();
     auto& reg = GuideRegistry::get();
     const std::lock_guard<std::mutex> l (reg.lock);
@@ -58,6 +85,67 @@ VoxSyncProcessor::~VoxSyncProcessor()
 
 bool VoxSyncProcessor::sharedGuideAvailable() noexcept { return GuideRegistry::get().count.load() > 0; }
 float VoxSyncProcessor::sharedGuideLevel() noexcept { return GuideRegistry::get().level.load(); }
+
+std::vector<VoxSyncProcessor*> VoxSyncProcessor::allCopies()
+{
+    auto& all = CopyRegistry::get();
+    const std::lock_guard<std::mutex> l (all.lock);
+    return all.copies;
+}
+
+void VoxSyncProcessor::updateTrackProperties (const TrackProperties& p)
+{
+    trackName = p.name.trim();
+    trackColour = p.colour;
+}
+
+juce::String VoxSyncProcessor::getTrackLabel() const
+{
+    return trackName.isNotEmpty() ? trackName : "PISTA " + juce::String (copyNumber);
+}
+
+juce::Colour VoxSyncProcessor::getTrackColour() const { return trackColour; }
+
+bool VoxSyncProcessor::anyCapturing()
+{
+    for (auto* p : allCopies())
+        if (! p->isGuideRole() && (p->getStage() == Stage::armed || p->getStage() == Stage::capturing))
+            return true;
+    return false;
+}
+
+int VoxSyncProcessor::captureAll()
+{
+    const bool stopping = anyCapturing();
+    int changed = 0;
+    for (auto* p : allCopies())
+    {
+        if (p->isGuideRole()) continue;
+        const auto st = p->getStage();
+        if (stopping)
+        {
+            if (st == Stage::armed || st == Stage::capturing) { p->stopCapture(); ++changed; }
+        }
+        else if (st != Stage::analysing)
+        {
+            p->startCapture();
+            ++changed;
+        }
+    }
+    return changed;
+}
+
+int VoxSyncProcessor::alignAll()
+{
+    int changed = 0;
+    for (auto* p : allCopies())
+        if (! p->isGuideRole() && (p->getStage() == Stage::ready || p->getStage() == Stage::failed))
+        {
+            p->realign();
+            ++changed;
+        }
+    return changed;
+}
 
 double VoxSyncProcessor::getGuideRecordedSeconds() const noexcept
 {

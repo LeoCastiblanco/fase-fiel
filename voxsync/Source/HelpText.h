@@ -41,6 +41,9 @@ inline lach::HelpContent backgroundHelp()
                 { u8 ("BORRAR"), u8 ("Borra la captura. La pista vuelve a sonar como siempre.") },
                 { u8 ("CARGAR"), u8 ("En vez de capturar: eliges el audio de esta pista ya consolidado (Cmd+J en Ableton). "
                                      "También puedes arrastrar el archivo encima del plugin. Al darle PLAY el plugin encuentra solo dónde va.") },
+                { u8 ("PISTAS"), u8 ("Abre la lista de todas las pistas de la canción que tienen LACH Background, con su rol y su estado. "
+                                     "CAPTURAR TODAS prepara todos los DOBLES a la vez: dale PLAY a la canción y STOP al final, y se alinean todos solos. "
+                                     "ALINEAR TODAS vuelve a alinear todos los que ya tienen captura. VOLVER A LA ONDA cierra la lista.") },
                 { u8 ("ESTADO"), u8 ("La pantallita te dice qué está pasando y qué hacer después.") },
             } },
             { u8 ("ALINEACIÓN"), {

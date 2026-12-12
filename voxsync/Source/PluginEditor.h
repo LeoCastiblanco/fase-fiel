@@ -78,6 +78,29 @@ private:
 };
 
 //==============================================================================
+/** Playlist: every track in the song that has LACH Background, with its role and state,
+    and CAPTURAR TODAS / ALINEAR TODAS. Shown over the big screen. */
+class TrackList : public juce::Component
+{
+public:
+    explicit TrackList (VoxSyncProcessor& p);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void update();
+    std::function<void()> onClose;
+
+    static juce::String shortStatus (VoxSyncProcessor&);
+
+private:
+    VoxSyncProcessor& proc;
+    juce::TextButton captureAll { "CAPTURAR TODAS" }, alignAll { "ALINEAR TODAS" }, close { "VOLVER A LA ONDA" };
+    int scroll = 0;
+    juce::String shownKey;
+    static constexpr int rowTop = 64, rowHeight = 30, visibleRows = 6;
+};
+
+//==============================================================================
 /** Small HUD button with a curved arrow: undo (left) or redo (right). */
 class UndoButton : public juce::Button
 {
@@ -132,6 +155,12 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     bool dragHover = false;
     UndoButton undoButton { false }, redoButton { true };
+    TrackList trackList;
+    juce::TextButton tracksButton { "PISTAS" };
+public:
+    /** The playlist of every track with LACH Background (over the screen). */
+    void showTrackList (bool show);
+private:
     bool keyPressed (const juce::KeyPress&) override;
     juce::String loadError;
     int loadErrorTicks = 0;
