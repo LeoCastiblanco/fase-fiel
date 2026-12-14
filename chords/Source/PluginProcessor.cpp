@@ -229,6 +229,8 @@ Theory::Chord ChordsProcessor::chordForStep (int step) const
     }
     if (edit >= 1000)
         return Theory::diatonic (getKey(), getScale(), juce::jlimit (0, 6, edit - 1000), getColours(), getTypeOverride());
+    if (s.fixed >= 0 && s.fixed < (int) Theory::fixedChords().size())
+        return Theory::fixedChord (getKey(), getScale(), Theory::fixedChords()[(size_t) s.fixed]);
     return Theory::diatonic (getKey(), getScale(), s.degree, s.colours | getColours(), s.type != 0 ? s.type : getTypeOverride());
 }
 

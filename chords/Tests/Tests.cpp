@@ -100,8 +100,42 @@ static void theoryTests()
         for (auto& s : p.steps) ok = ok && s.degree >= 0 && s.degree < 7 && ! p.steps.empty();
     CHECK (ok && Theory::library().size() >= 36, "biblioteca: " + juce::String ((int) Theory::library().size()) + " progresiones");
     for (int g = 0; g < Theory::numGenres; ++g)
-        CHECK (Theory::progressionsForGenre (g).size() == 16, "género " + Theory::genreNames()[g] + " tiene 16 progresiones (" + juce::String ((int) Theory::progressionsForGenre (g).size()) + ")");
-    CHECK (Theory::genreNames().size() == Theory::numGenres, "9 géneros con nombre");
+        CHECK (Theory::progressionsForGenre (g).size() == (g == 9 ? 4u : 16u), "género " + Theory::genreNames()[g] + " tiene sus progresiones (" + juce::String ((int) Theory::progressionsForGenre (g).size()) + ")");
+    CHECK (Theory::genreNames().size() == Theory::numGenres, "10 géneros con nombre");
+    {
+        // POP ELECTRÓNICO: hand-designed voicings, exact notes, transposed with the key
+        const auto list = Theory::progressionsForGenre (9);
+        const auto& neon = Theory::library()[(size_t) list[0]];
+        auto notesOf = [] (const Theory::Voicing& v) { juce::String s; for (int i = 0; i < v.count; ++i) s << v.notes[(size_t) i] << " "; return s.trim(); };
+        juce::StringArray namesB, notesB, bassB;
+        for (auto& s : neon.steps)
+        {
+            const auto c = Theory::fixedChord (11, 0, Theory::fixedChords()[(size_t) s.fixed]);
+            namesB.add (Theory::chordName (c, 11, 0));
+            notesB.add (notesOf (Theory::voice (c, 60, 2, {}, true)));
+            bassB.add (notesOf (Theory::bass (c, 1, 1)));
+        }
+        CHECK (namesB.joinIntoString (" ") == "Eadd9(no3) F#sus4/A# B F#add11 G#m7", "Neón en Si mayor: " + namesB.joinIntoString (" "));
+        CHECK (notesB[0] == "52 59 66 71" && bassB[0] == "40", "Neón: E add9 con Si y Fa# arriba, como la captura (" + notesB[0] + " / bajo " + bassB[0] + ")");
+        CHECK (notesB[1] == "61 66 71 73" && bassB[1] == "46", "Neón: F#sus4 sobre La# (" + notesB[1] + " / bajo " + bassB[1] + ")");
+        CHECK (notesB[3] == "61 70 71 73", "Neón: cluster La#-Si-Do# en F#add11 (" + notesB[3] + ")");
+        bool pedal = true;
+        for (auto& n : notesB) pedal = pedal && n.contains ("71");
+        CHECK (pedal, "Neón: el Si (B4) queda pedal en todos los acordes");
+        const auto cC = Theory::fixedChord (0, 0, Theory::fixedChords()[(size_t) neon.steps[0].fixed]);
+        CHECK (Theory::chordName (cC, 0, 0) == "Fadd9(no3)" && notesOf (Theory::voice (cC, 60, 0, {}, false)) == "53 60 67 72", "Neón transpuesto a C: Fadd9(no3) igual de conducido");
+        bool allOk = true;
+        for (int i : list)
+            for (auto& s : Theory::library()[(size_t) i].steps)
+                for (int k = 0; k < 12; ++k)
+                {
+                    const auto c = Theory::fixedChord (k, Theory::library()[(size_t) i].scale, Theory::fixedChords()[(size_t) s.fixed]);
+                    const auto v = Theory::voice (c, 60, 0, {}, false);
+                    const auto b = Theory::bass (c, 1, 1);
+                    for (int n = 0; n < v.count; ++n) allOk = allOk && v.notes[(size_t) n] >= 40 && v.notes[(size_t) n] <= 90 && v.notes[(size_t) n] > b.notes[0];
+                }
+        CHECK (allOk, "ELECTROPOP: en las 12 tonalidades las notas quedan en registro y el bajo siempre abajo");
+    }
     {
         // IV - V - vi in afrobeat (the Beéle-style loop), and every hit is marked
         bool found = false; int hitCount = 0;
@@ -152,7 +186,8 @@ static void theoryTests()
                 juce::StringArray ch, ro;
                 for (auto& s : p.steps)
                 {
-                    const auto c = Theory::diatonic (key, p.scale, s.degree, s.colours, s.type);
+                    const auto c = s.fixed >= 0 ? Theory::fixedChord (key, p.scale, Theory::fixedChords()[(size_t) s.fixed])
+                                                : Theory::diatonic (key, p.scale, s.degree, s.colours, s.type);
                     ch.add (Theory::chordName (c, key, p.scale)); ro.add (Theory::roman (c));
                 }
                 md << ++k << ". **" << juce::String::fromUTF8 (p.name) << "**" << (Theory::isHit (p) ? juce::String::fromUTF8 (" ★ HIT") : juce::String())
@@ -518,10 +553,15 @@ static void processorTests (const juce::File& pics)
             if (auto os = file.createOutputStream()) png.writeImageToStream (img, *os);
             CHECK (file.existsAsFile(), "imagen " + name);
         };
-        proc.selectProgression (3, 6);                   // AFROBEAT "Atardecer Afro" (IV V vi vi), a HIT
-        proc.apvts.getParameter ("key")->setValueNotifyingHost (proc.apvts.getParameter ("key")->convertTo0to1 (0.0f));
-        proc.setCardEdit (3, 2000 + 4);                   // last card changed by right click (V7/vi)
+        proc.selectProgression (9, 0);                   // POP ELECTRÓNICO "Neón" in B major
+        proc.apvts.getParameter ("key")->setValueNotifyingHost (proc.apvts.getParameter ("key")->convertTo0to1 (11.0f));
+        {
+            juce::MidiBuffer m; proc.uiPress (ChordsProcessor::Source::card, 3, 0.85f);
+            for (int b = 0; b < 6; ++b) { juce::MidiBuffer e; proc.processBlock (buf, e); }
+        }
         save ("interfaz.png");
+        proc.uiRelease (ChordsProcessor::Source::card, 3);
+        for (int b = 0; b < 4; ++b) { juce::MidiBuffer e; proc.processBlock (buf, e); }
         panel.showPage (true);
         save ("interfaz-sonido.png");
         proc.apvts.getParameter ("engine")->setValueNotifyingHost (proc.apvts.getParameter ("engine")->convertTo0to1 (1.0f));

@@ -23,7 +23,7 @@ inline lach::HelpContent chordsHelp()
             } },
             { u8 ("Página ACORDES: TONALIDAD, ESTILO y PROGRESIÓN"), {
                 { u8 ("Tonalidad y escala"), u8 ("La nota (C, D, E...) y la escala. Frigia y Menor armónica suenan muy bien en reggaetón y trap.") },
-                { u8 ("ESTILO"), u8 ("POP, REGGAETÓN, TRAP, AFROBEAT, R&B, LO-FI, HITS, LATINO (bachata, salsa, bolero, cumbia...) y GOSPEL: cada botón trae 16 progresiones típicas de ese género. Las que salen de canciones famosas dicen ★ HIT junto al nombre (con nombre propio, nunca el de la canción).") },
+                { u8 ("ESTILO"), u8 ("POP, REGGAETÓN, TRAP, AFROBEAT, R&B, LO-FI, HITS, LATINO (bachata, salsa, bolero, cumbia...), GOSPEL y ELECTROPOP: cada botón trae progresiones típicas de ese género. En ELECTROPOP cada acorde viene ya armado a mano (notas pedal arriba, bajo que camina, clusters y tensiones): suena exacto, se transpone con la tonalidad, y los botones de COLOR, Registro y Apertura no lo cambian. Las que salen de canciones famosas dicen ★ HIT junto al nombre (con nombre propio, nunca el de la canción).") },
                 { u8 ("<  >"), u8 ("Pasan a la progresión anterior o siguiente del estilo. El nombre aparece en el medio.") },
                 { u8 ("AZAR"), u8 ("Una progresión al azar de cualquier género.") },
                 { u8 ("TOCAR CON EL DAW"), u8 ("Cuando le das play al DAW, el plugin toca la progresión solo, a tempo.") },

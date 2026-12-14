@@ -17,7 +17,7 @@ juce::StringArray scaleNames()
 
 juce::StringArray genreNames()
 {
-    return { "POP", juce::String::fromUTF8 ("REGGAETÓN"), "TRAP", "AFROBEAT", "R&B", "LO-FI", "HITS", "LATINO", "GOSPEL" };
+    return { "POP", juce::String::fromUTF8 ("REGGAETÓN"), "TRAP", "AFROBEAT", "R&B", "LO-FI", "HITS", "LATINO", "GOSPEL", "ELECTROPOP" };
 }
 
 const std::array<int, 7>& scaleSteps (int scale)
@@ -172,6 +172,8 @@ juce::String chordName (const Chord& c, int keyPc, int scale)
     if (c.has (20)) alt << (alt.isEmpty() ? "" : ",") << "b13";
 
     juce::String n = noteName (c.root, keyPc, scale);
+    if (c.suffix != nullptr)
+        return n + juce::String::fromUTF8 (c.suffix) + (c.slashPc >= 0 ? "/" + noteName (c.slashPc, keyPc, scale) : juce::String());
     if (c.romanText != nullptr && (c.romanText[0] == 'b' || juce::String (c.romanText).startsWith ("subV")))
     {
         static const char* flats[] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
@@ -282,6 +284,14 @@ static float movement (const Voicing& a, const Voicing& b)
 
 Voicing voice (const Chord& c, int centre, int spread, const Voicing& previous, bool voiceLead)
 {
+    if (c.fixedCount > 0)
+    {
+        // Hand-designed voicing: played exactly as written (its voice leading is part of the design).
+        juce::ignoreUnused (centre, spread, previous, voiceLead);
+        Voicing v;
+        for (int i = 0; i < c.fixedCount; ++i) v.notes[(size_t) v.count++] = juce::jlimit (21, 108, c.fixedNotes[(size_t) i]);
+        return v;
+    }
     // Pitch classes in close order (root first, then ascending within the octave).
     std::array<int, 8> pcs {};
     int n = 0;
@@ -331,6 +341,12 @@ Voicing bass (const Chord& c, int mode, int octaveChoice)
 {
     Voicing v;
     if (mode <= 0) return v;
+    if (c.fixedBass >= 0)
+    {
+        // Designed bass line (it may walk under pedal notes); OCTAVA still moves it.
+        v.notes[(size_t) v.count++] = juce::jlimit (21, 72, c.fixedBass + 12 * (juce::jlimit (0, 2, octaveChoice) - 1));
+        return v;
+    }
     const int root = 24 + 12 * juce::jlimit (0, 2, octaveChoice) + c.root;
     v.notes[(size_t) v.count++] = root;
     if (mode == 2) v.notes[(size_t) v.count++] = root + 12;
@@ -521,8 +537,67 @@ const std::vector<Progression>& library()
         { "Luz",                8, M, { {0,s9},{5,s9},{3,s9},{4,s9} } },
         { "Altar",              8, M, { {3,s7},{3,s7,typeMinor},{0,s7},{0,s7} }, true },
         { "Gracia",             8, M, { {1,s7},{2,s7},{3,s7},{4,s7} } },
+        // POP ELECTRÓNICO: hand-designed voicings (pedal notes on top, walking bass)
+        { "Neón",               9, M, { {3,0,0,0},{4,0,0,1},{0,0,0,2},{4,0,0,3},{5,0,0,4} } },
+        { "Pedal de Cristal",   9, M, { {5,0,0,5},{3,0,0,6},{0,0,0,7},{4,0,0,8} } },
+        { "Horizonte",          9, M, { {0,0,0,9},{2,0,0,10},{3,0,0,11},{4,0,0,12} } },
+        { "Noche Sintética",    9, m, { {0,0,0,13},{5,0,0,14},{2,0,0,15},{6,0,0,16} } },
     };
     return lib;
+}
+
+const std::vector<FixedChord>& fixedChords()
+{
+    // Semitones from the tonic (0). Top notes held as pedals across each progression.
+    static const std::vector<FixedChord> f {
+        // 0-4: "Neón" (from LEO's capture in B major): pedals 5th + tonic on top, bass walks IV - #IV... - I - V - vi
+        { 5, "add9(no3)",  "IV",     -19, { -7, 0, 7, 12 } },        // E  B  F#  B   over E
+        { 7, "sus4",       "Vsus4",  -13, { 2, 7, 12, 14 } },        // C# F# B C#   over A# (F#sus4/A#)
+        { 0, "",           "I",      -12, { -5, 0, 4, 7, 12 } },     // F# B D# F# B over B
+        { 7, "add11",      "V",      -17, { 2, 11, 12, 14 } },       // C# A# B C# (cluster) over F#
+        { 9, "m7",         "vi7",    -15, { 0, 4, 7, 12 } },         // B D# F# B over G#
+        // 5-8: "Pedal de Cristal": 5th + tonic held on top
+        { 9, "m7",         "vi7",    -15, { -3, 4, 7, 12 } },
+        { 5, "add9",       "IV",     -19, { -7, -3, 7, 12 } },
+        { 0, "",           "I",      -20, { -5, 0, 7, 12 } },        // C/E
+        { 7, "sus4",       "Vsus4",  -17, { -5, 2, 7, 12 } },
+        // 9-12: "Horizonte": 5th + 9th held on top, bass climbs
+        { 0, "add9",       "I",      -24, { -5, 4, 7, 14 } },
+        { 4, "m7",         "iii7",   -20, { -1, 4, 7, 14 } },
+        { 5, "maj13",      "IV",     -19, { -3, 4, 7, 14 } },
+        { 7, "",           "V",      -17, { -1, 2, 7, 14 } },
+        // 13-16: "Noche Sintética" (minor): 5th + tonic + 9th cluster on top
+        { 0, "m(add9)",    "i",      -24, { 3, 7, 12, 14 } },
+        { 8, "maj7(#11)",  "VI",     -16, { 3, 7, 12, 14 } },
+        { 3, "maj7",       "III",    -21, { 3, 7, 10, 14 } },
+        { 10, "6/9",       "VII",    -14, { 5, 7, 12, 14 } },
+    };
+    return f;
+}
+
+Chord fixedChord (int keyPc, int scale, const FixedChord& f)
+{
+    Chord c;
+    const int tonic = fixedTonic (keyPc);
+    c.root = (keyPc + f.rootSemis) % 12;
+    c.degree = degreeForPitchClass (keyPc, scale, c.root);
+    c.romanText = f.roman;
+    c.suffix = f.suffix;
+    std::vector<int> pcs;
+    for (int n : f.notes)
+    {
+        const int iv = ((n - f.rootSemis) % 12 + 12) % 12;
+        if (std::find (pcs.begin(), pcs.end(), iv) == pcs.end()) pcs.push_back (iv);
+        if (c.fixedCount < (int) c.fixedNotes.size()) c.fixedNotes[(size_t) c.fixedCount++] = tonic + n;
+    }
+    if (std::find (pcs.begin(), pcs.end(), 0) == pcs.end()) pcs.push_back (0);
+    std::sort (pcs.begin(), pcs.end());
+    c.count = juce::jmin ((int) pcs.size(), 8);
+    for (int i = 0; i < c.count; ++i) c.iv[(size_t) i] = pcs[(size_t) i];
+    c.fixedBass = tonic + f.bass;
+    const int bassPc = ((keyPc + f.bass) % 12 + 12) % 12;
+    if (bassPc != c.root) c.slashPc = bassPc;
+    return c;
 }
 
 bool isHit (const Progression& p) { return p.hit || p.genre == 6; }

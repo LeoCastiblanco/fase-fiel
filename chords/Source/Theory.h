@@ -10,7 +10,7 @@
 namespace Theory
 {
     constexpr int numScales = 7;
-    constexpr int numGenres = 9;
+    constexpr int numGenres = 10;
 
     juce::StringArray keyNames();      // C, C#/Db ...
     juce::StringArray scaleNames();    // Mayor, Menor, ...
@@ -34,6 +34,12 @@ namespace Theory
         int dropped = 0;              // colours left out because they'd be "avoid notes" in this scale
         const char* romanText = nullptr;   // custom roman numeral (chords from outside the key)
         int tenth = -1;               // "10": the chord's 3rd (semitones above root) doubled as the top voice
+        // Fixed, hand-designed voicing (POP ELECTRÓNICO): exact MIDI notes, already transposed to the key.
+        int fixedCount = 0;
+        std::array<int, 8> fixedNotes {};
+        int fixedBass = -1;           // MIDI note of the designed bass (-1 = none)
+        const char* suffix = nullptr; // chord symbol after the root, e.g. "add9(no3)"
+        int slashPc = -1;             // bass pitch class written after "/" when it isn't the root
         bool has (int semis) const noexcept;
     };
 
@@ -72,7 +78,13 @@ namespace Theory
     std::vector<int> suggestions (int scale, int degree);
 
     /** A progression from the library. */
-    struct Step { int degree; int colours; int type = 0; };   // type: TypeOverride for borrowed chords
+    struct Step { int degree; int colours; int type = 0; int fixed = -1; };   // fixed: index into fixedChords()
+
+    /** A hand-designed voicing, written as semitones from the key's tonic (tonic = C4..F4 or F#3..B3). */
+    struct FixedChord { int rootSemis; const char* suffix; const char* roman; int bass; std::vector<int> notes; };
+    const std::vector<FixedChord>& fixedChords();
+    Chord fixedChord (int keyPc, int scale, const FixedChord&);
+    inline int fixedTonic (int keyPc) { return keyPc < 6 ? 60 + keyPc : 48 + keyPc; }   // type: TypeOverride for borrowed chords
     struct Progression
     {
         const char* name;

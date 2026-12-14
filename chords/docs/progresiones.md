@@ -171,3 +171,10 @@
 15. **Altar** ★ HIT (Mayor): Fmaj7 - Fm7 - Cmaj7 - Cmaj7  (IV - iv - I - I)
 16. **Gracia** (Mayor): Dm7 - Em7 - Fmaj7 - G7  (ii - iii - IV - V)
 
+## ELECTROPOP
+
+1. **Neón** (Mayor): Fadd9(no3) - Gsus4/B - C - Gadd11 - Am7  (IV - Vsus4 - I - V - vi7)
+2. **Pedal de Cristal** (Mayor): Am7 - Fadd9 - C/E - Gsus4  (vi7 - IV - I - Vsus4)
+3. **Horizonte** (Mayor): Cadd9 - Em7 - Fmaj13 - G  (I - iii7 - IV - V)
+4. **Noche Sintética** (Menor): Am(add9) - Fmaj7(#11) - Cmaj7 - G6/9  (i - VI - III - VII)
+
