@@ -1,4 +1,4 @@
-LACH MUSIC · INSTALADOR DE TODOS LOS PLUGINS
+﻿LACH MUSIC · INSTALADOR DE TODOS LOS PLUGINS
 ============================================
 
 1. Haz doble clic en "Instalar LACH Music.pkg".
