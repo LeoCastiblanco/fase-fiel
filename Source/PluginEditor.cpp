@@ -238,10 +238,10 @@ WaveformDisplay::WaveformDisplay (FaseFielProcessor& p)
 {
     setOpaque (false);
     thresholdParam = proc.apvts.getParameter (FaseFielProcessor::slotPrefix (0) + "threshold");
-    setTooltip ("UMBRAL: arrastra la linea naranja hacia arriba o abajo. Solo los golpes cuya linea blanca "
-                "pasa por encima de ella disparan el sample. Bajala para que agarre las ghost notes, "
-                "subela para ignorarlas. Doble clic: valor inicial.\n"
-                "Zoom: rueda del mouse (o Cmd + rueda) donde está el cursor, o pellizca el trackpad. Shift + rueda: mirar hacia atrás / adelante.");
+    setTooltip (juce::String::fromUTF8 ("UMBRAL: arrastra la línea naranja hacia arriba o abajo. Solo los golpes cuya línea blanca "
+                "pasa por encima de ella disparan el sample. Bájala para que agarre las ghost notes, "
+                "súbela para ignorarlas. Doble clic: valor inicial.\n"
+                "Zoom: rueda del mouse (o Cmd + rueda) donde está el cursor, o pellizca el trackpad. Shift + rueda: mirar hacia atrás / adelante."));
 }
 
 float WaveformDisplay::levelOf (float v) noexcept
