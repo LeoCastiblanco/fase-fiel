@@ -3,6 +3,7 @@
 // Tests for LACH Chords. Run: LACHChordsTests [folder for pictures]
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
+#include "../Source/HelpText.h"
 #include <iostream>
 
 static int failures = 0;
@@ -639,7 +640,66 @@ static void clickTests()
         CHECK (a < s * 2.5f, "sin click al cambiar de acorde con nota en comun, motor " + std::to_string (e) + " (" + std::to_string (a / s) + "x)");
     }
     { auto [s, a] = run (false, 0, true); CHECK (a < s * 2.5f, "sin click al robar una voz (" + std::to_string (a / s) + "x)"); }
+    // RITMO / arpeggio: the same chord struck again while it still sounds (pure sine, so any jump shows)
+    for (int e = 0; e < 3; ++e)
+    {
+        Sound::Synth syn;
+        syn.prepare (sr);
+        Sound::Params p;
+        p.engine = e; p.wave1 = p.wave2 = 0; p.fmIndex = 0.0f; p.epHard = 0.0f; p.epBell = 0.0f; p.cutoff = 18000.0f; p.reso = 0.0f; p.filterEnv = 0.0f;
+        p.analogDrift = 0.0f; p.vibrato = 0.0f; p.ampA = 0.001f; p.ampD = 1.0f; p.ampS = 1.0f; p.ampR = 0.4f; p.bassType = 0;
+        syn.setParams (p);
+        const int blk = 32, step = (int) (0.25 * sr), total = step * 6;
+        std::vector<float> L ((size_t) total, 0.0f), R ((size_t) total, 0.0f), BL ((size_t) total, 0.0f), BR ((size_t) total, 0.0f);
+        float v = 0.9f;
+        for (int pos = 0; pos < total; pos += blk)
+        {
+            if (pos % step == 0) { for (int n : { 60, 64, 67 }) syn.noteOn (n, v, 0.07f, 1.0f); v = v > 0.7f ? 0.55f : 0.9f; }   // humanized velocity
+            if (pos % step == (int) (0.6 * step) / blk * blk) for (int n : { 60, 64, 67 }) syn.noteOff (n);
+            syn.render (L.data() + pos, R.data() + pos, BL.data() + pos, BR.data() + pos, blk);
+        }
+        auto d2 = [&] (int a, int b) { float m = 0; for (int i = juce::jmax (2, a); i < b; ++i) m = juce::jmax (m, std::abs (L[(size_t) i] - 2 * L[(size_t) i - 1] + L[(size_t) i - 2])); return m; };
+        float around = 0, steady = 0;
+        for (int k = 2; k < 6; ++k) { around = juce::jmax (around, d2 (k * step - 50, k * step + 2000)); steady = juce::jmax (steady, d2 (k * step + 4000, k * step + 7000)); }
+        CHECK (around < steady * 2.0f, "ritmo: acorde repetido sin click, motor " + std::to_string (e) + " (" + std::to_string (around / steady) + "x)");
+    }
     { auto [s, a] = run (true, 0, false); CHECK (a < s * 2.5f, "sin click al cambiar la nota del bajo (" + std::to_string (a / s) + "x)"); }
+}
+
+static bool garbled (const juce::String& t) { return t.containsChar ((juce::juce_wchar) 0xC3) || t.containsChar ((juce::juce_wchar) 0xC2); }
+static void collectTips (juce::Component& c, juce::StringArray& out)
+{
+    if (auto* tc = dynamic_cast<juce::SettableTooltipClient*> (&c)) out.add (tc->getTooltip());
+    if (auto* b = dynamic_cast<juce::Button*> (&c)) out.add (b->getButtonText());
+    if (auto* l = dynamic_cast<juce::Label*> (&c)) out.add (l->getText());
+    for (auto* ch : c.getChildren()) collectTips (*ch, out);
+}
+static void accentTests()
+{
+    juce::StringArray bad;
+    for (auto& pr : Presets::factory()) { if (garbled (pr.name)) bad.add (pr.name); if (garbled (pr.category)) bad.add (pr.category); }
+    const auto h = chordsHelp();
+    if (garbled (h.plugin) || garbled (h.summary)) bad.add (h.summary);
+    for (auto& sec : h.sections)
+    {
+        if (garbled (sec.title)) bad.add (sec.title);
+        for (auto& it : sec.items) { if (garbled (it.name)) bad.add (it.name); if (garbled (it.text)) bad.add (it.text); }
+    }
+    for (auto& pr : Theory::library()) if (garbled (juce::String::fromUTF8 (pr.name))) bad.add (pr.name);
+    for (auto& g : Theory::genreNames()) if (garbled (g)) bad.add (g);
+    ChordsProcessor p;
+    for (auto* prm : p.getParameters())
+    {
+        if (garbled (prm->getName (100))) bad.add (prm->getName (100));
+        if (auto* ch = dynamic_cast<juce::AudioParameterChoice*> (prm)) for (auto& c : ch->choices) if (garbled (c)) bad.add (c);
+    }
+    for (auto& n : p.presetNames()) if (garbled (n)) bad.add (n);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    juce::StringArray tips;
+    collectTips (*ed, tips);
+    for (auto& t : tips) if (garbled (t)) bad.add (t);
+    CHECK (bad.isEmpty(), "tildes bien escritas en presets, ayuda, progresiones, parametros y textos de la ventana ("
+                          + juce::String (tips.size()) + " textos revisados)" + (bad.isEmpty() ? "" : ": " + bad.joinIntoString (" | ").substring (0, 300)));
 }
 
 int main (int argc, char** argv)
@@ -648,6 +708,7 @@ int main (int argc, char** argv)
     if (lach::helpShotRequested<ChordsProcessor>()) return 0; // LACH_HELP_SHOT=picture.png: just the help panel
     theoryTests();
     clickTests();
+    accentTests();
     processorTests (argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getParentDirectory() : juce::File());
     std::cout << (failures == 0 ? "\nTODO OK\n" : "\nHAY FALLAS: " + std::to_string (failures) + "\n");
     return failures == 0 ? 0 : 1;

@@ -51,6 +51,10 @@ namespace Sound
     public:
         void prepare (double sampleRate);
         void start (int note, float velocity, const Params&, juce::Random&, float attackCap = -1.0f, float gain = 1.0f);
+        /** Plays the same note again on a voice that is still sounding: oscillators, filter and pan keep
+            going and the envelopes rise again from where they are, so a repeated note (RITMO, arpeggio)
+            never clicks. */
+        void retrigger (float velocity, const Params&, float attackCap = -1.0f, float gain = 1.0f);
         void release();
         void kill() { active = false; }
         /** Quick (~8 ms) fade to silence, used when this voice is stolen or retriggered. */
@@ -69,6 +73,8 @@ namespace Sound
         float vel = 1.0f, pan = 0.0f, driftCents = 0.0f;
         double ph1 = 0, ph2 = 0, phSub = 0, phMod = 0, phBell = 0, phLfo = 0, phDrift = 0;
         float modPrev = 0.0f, idxEnv = 1.0f, bellEnv = 1.0f, hammerEnv = 1.0f;
+        float velSm = 1.0f, gainSm = 1.0f, ampSm = 0.0f;   // ampSm: envelope with rounded corners (~1 ms)          // glide to a new velocity / level on a re-strike
+        float idxInc = 0.0f, bellInc = 0.0f, hammerInc = 0.0f; int strikeLeft = 0;   // 2 ms rise of the FM / bell strike
         float ic1eq = 0, ic2eq = 0, ic1eqB = 0, ic2eqB = 0;    // filter state (2 x 12 dB)
         float g = 0.1f, k = 1.0f;
         int coefCounter = 0;

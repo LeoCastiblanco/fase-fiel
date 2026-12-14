@@ -80,7 +80,10 @@ void Voice::start (int n, float velocity, const Params& p, juce::Random& r, floa
     note = n;
     attackCap = cap; noteGain = gain;
     fadeGain = 1.0f; fadeStep = 0.0f;
-    vel = velocity;
+    vel = velSm = velocity;
+    ampSm = 0.0f;
+    gainSm = gain;
+    strikeLeft = 0;
     active = held = true;
     driftCents = (r.nextFloat() * 2.0f - 1.0f) * 6.0f * p.analogDrift;
     pan = (r.nextFloat() * 2.0f - 1.0f) * 0.6f * p.width;
@@ -110,6 +113,23 @@ void Voice::start (int n, float velocity, const Params& p, juce::Random& r, floa
     fenv.noteOn();
 }
 
+void Voice::retrigger (float velocity, const Params& p, float cap, float gain)
+{
+    attackCap = cap; noteGain = gain; vel = velocity;
+    held = true;
+    const float a = attackCap > 0.0f ? juce::jmin (p.ampA, attackCap) : p.ampA;
+    const float fa = attackCap > 0.0f ? juce::jmin (p.filA, attackCap) : p.filA;
+    amp.setParameters ({ juce::jmax (0.003f, a), p.ampD, p.ampS, juce::jmax (0.012f, p.ampR) });
+    fenv.setParameters ({ juce::jmax (0.002f, fa), p.filD, p.filS, p.filR });
+    amp.noteOn();                                       // no reset: rises from the current level
+    fenv.noteOn();
+    // FM index / bell strike rise again over ~2 ms instead of jumping (a jump is a click).
+    strikeLeft = juce::jmax (1, (int) (0.002 * sr));
+    idxInc = (1.0f - idxEnv) / (float) strikeLeft;
+    bellInc = (1.0f - bellEnv) / (float) strikeLeft;
+    hammerInc = (1.0f - hammerEnv) / (float) strikeLeft;
+}
+
 void Voice::release()
 {
     held = false;
@@ -128,8 +148,8 @@ void Voice::render (float* left, float* right, int num, const Params& p)
 
     const double baseHz = 440.0 * std::pow (2.0, (note - 69) / 12.0);
     const double osc2Mul = std::pow (2.0, (double) (p.osc2Oct - 1)) * std::pow (2.0, p.detune / 1200.0);
-    const float velGain = 1.0f - p.velSens + p.velSens * vel;
-    const float velBright = 0.6f * p.velSens * (vel - 0.7f);
+    const float glide = 1.0f - (float) std::exp (-1.0 / (0.004 * sr));   // ~4 ms
+    const float corner = 1.0f - (float) std::exp (-1.0 / (0.001 * sr));  // ~1 ms
     const float key = (float) (note - 60) / 12.0f * 0.5f;
     const float gl = std::sqrt (0.5f * (1.0f - pan)), gr = std::sqrt (0.5f * (1.0f + pan));
     const float idxCoef  = (float) std::exp (-1.0 / (juce::jmax (0.01, (double) (p.engine == epiano ? 0.25f + 0.7f * (1.0f - p.epHard) : p.fmDecay)) * sr));
@@ -142,6 +162,15 @@ void Voice::render (float* left, float* right, int num, const Params& p)
         advance (phLfo, p.lfoRate / sr);
         advance (phDrift, 0.27 / sr);
         if ((i & 7) == 0) stepSmoothed (p);          // every 8 samples is plenty smooth (and light on CPU)
+        velSm += glide * (vel - velSm);
+        gainSm += glide * (noteGain - gainSm);
+        if (strikeLeft > 0)
+        {
+            idxEnv += idxInc; bellEnv += bellInc; hammerEnv += hammerInc;
+            --strikeLeft;
+        }
+        const float velGain = 1.0f - p.velSens + p.velSens * velSm;
+        const float velBright = 0.6f * p.velSens * (velSm - 0.7f);
         const float lfo = (float) std::sin (twoPi * phLfo);
         const float cents = p.vibrato * lfo + driftCents + 3.0f * p.analogDrift * (float) std::sin (twoPi * phDrift);
         const double f = baseHz * std::pow (2.0, cents / 1200.0);
@@ -161,7 +190,7 @@ void Voice::render (float* left, float* right, int num, const Params& p)
             case fm:
             {
                 const double fm = f * p.fmRatio;
-                const float idx = sm.fmIndex * (0.25f + 0.75f * idxEnv) * (0.6f + 0.4f * vel);
+                const float idx = sm.fmIndex * (0.25f + 0.75f * idxEnv) * (0.6f + 0.4f * velSm);
                 const float m = (fm < nyq) ? (float) std::sin (twoPi * phMod + p.fmFeedback * 2.5f * modPrev) : 0.0f;
                 modPrev = m;
                 const float c1 = (float) std::sin (twoPi * ph1 + idx * m);
@@ -173,11 +202,11 @@ void Voice::render (float* left, float* right, int num, const Params& p)
             }
             default: // electric piano: soft FM tine + bell + hammer click
             {
-                const float idx = 0.2f + (0.6f + 2.2f * p.epHard) * vel * idxEnv;
+                const float idx = 0.2f + (0.6f + 2.2f * p.epHard) * velSm * idxEnv;
                 const float m = (float) std::sin (twoPi * phMod);
                 s = (float) std::sin (twoPi * ph1 + idx * m) + 0.08f * (float) std::sin (twoPi * 2.0 * ph1);
-                if (f * 14.0 < nyq) s += 0.6f * p.epBell * vel * bellEnv * (float) std::sin (twoPi * phBell);
-                s += 0.25f * p.epHard * vel * hammerEnv * (rnd.nextFloat() * 2.0f - 1.0f);
+                if (f * 14.0 < nyq) s += 0.6f * p.epBell * velSm * bellEnv * (float) std::sin (twoPi * phBell);
+                s += 0.25f * p.epHard * velSm * hammerEnv * (rnd.nextFloat() * 2.0f - 1.0f);
                 advance (phMod, dt1); advance (ph1, dt1); advance (phBell, f * 14.0 / sr);
                 idxEnv *= idxCoef; bellEnv *= bellCoef; hammerEnv *= hammerCoef;
                 break;
@@ -207,13 +236,14 @@ void Voice::render (float* left, float* right, int num, const Params& p)
         y = svf (y, ic1eqB, ic2eqB, 1.414f);
 
         const float trem = 1.0f - sm.tremolo * (0.5f + 0.5f * lfo);
-        const float a = amp.getNextSample();
-        y *= a * velGain * trem * 0.16f * fadeGain * noteGain;
+        ampSm += corner * (amp.getNextSample() - ampSm);   // a re-strike or attack end never has a sharp corner
+        const float a = ampSm;
+        y *= a * velGain * trem * 0.16f * fadeGain * gainSm;
         left[i]  += y * gl;
         right[i] += y * gr;
 
         if (fadeStep > 0.0f && (fadeGain -= fadeStep) <= 0.0f) { active = false; fadeStep = 0.0f; fadeGain = 1.0f; break; }
-        if (! amp.isActive()) { active = false; break; }
+        if (! amp.isActive() && ampSm < 1.0e-4f) { active = false; break; }
     }
     if (! std::isfinite (ic1eq + ic2eq + ic1eqB + ic2eqB)) { ic1eq = ic2eq = ic1eqB = ic2eqB = 0.0f; active = false; }
 }
@@ -321,8 +351,13 @@ void Synth::noteOn (int n, float velocity, float attackCap, float gain)
         for (auto& v : voices) if (! v.held && (target == nullptr || v.age < target->age)) target = &v;
         if (target == nullptr) for (auto& v : voices) if (target == nullptr || v.age < target->age) target = &v;
     }
-    if (target->active) ghost (*target);
     target->age = ++counter;
+    if (target->active && target->note == n && ! target->isFading())
+    {
+        target->retrigger (velocity, params, attackCap, gain);   // same note still sounding: re-strike it smoothly
+        return;
+    }
+    if (target->active) ghost (*target);
     target->start (n, velocity, params, rnd, attackCap, gain);
 }
 

@@ -1,4 +1,5 @@
 #include "Presets.h"
+#include <string>
 
 namespace Presets
 {
@@ -75,7 +76,15 @@ const std::vector<Preset>& factory()
         { "Cassette Keys", "Psicodélico", { { "engine", 2.0f }, { "epHard", 0.4f }, { "epBell", 0.15f }, { "ampA", 0.002f }, { "ampD", 2.2f }, { "ampS", 0.25f }, { "ampR", 0.5f }, { "cutoff", 6000.0f }, { "filterEnv", 0.0f }, { "tapeWow", 1.0f }, { "tapeDrive", 0.5f }, { "tone", 0.35f }, { "chorusMix", 0.2f }, { "reverbMix", 0.3f }, { "bassType", 0.0f } , { "volume", -7.5f } } },
         { "Flor de Neón", "Psicodélico", { { "wave1", 0.0f }, { "wave2", 0.0f }, { "osc2Oct", 2.0f }, { "detune", 16.0f }, { "cutoff", 1000.0f }, { "reso", 0.55f }, { "filterEnv", 0.5f }, { "filA", 0.4f }, { "filD", 1.5f }, { "filS", 0.3f }, { "ampA", 0.3f }, { "ampS", 0.9f }, { "ampR", 1.5f }, { "lfoFilter", 0.2f }, { "lfoRate", 0.4f }, { "chorusMix", 0.5f }, { "delayMix", 0.2f }, { "reverbMix", 0.45f }, { "bassType", 2.0f } , { "volume", -1.0f } } },
         };
-        for (auto& p : l) { p.name = juce::String::fromUTF8 (p.name.toRawUTF8()); p.category = juce::String::fromUTF8 (p.category.toRawUTF8()); }
+        // The literals above are UTF-8, but juce::String (const char*) reads them byte by byte (Latin-1),
+        // which shows "SintÃ©tica". Put the original bytes back together and decode them as UTF-8.
+        auto fix = [] (const juce::String& s)
+        {
+            std::string bytes;
+            for (auto ch : s) { if (ch > 255) return s; bytes.push_back ((char) (unsigned char) ch); }
+            return juce::String::fromUTF8 (bytes.c_str(), (int) bytes.size());
+        };
+        for (auto& p : l) { p.name = fix (p.name); p.category = fix (p.category); }
         return l;
     }();
     return list;
