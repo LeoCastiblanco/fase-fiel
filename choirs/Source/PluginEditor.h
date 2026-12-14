@@ -54,6 +54,8 @@ public:
     void setLane (SongView* view, bool compactLane, bool showBarNumbers)
     { song = view; compact = compactLane; showBars = showBarNumbers; }
     LevelProcessor& getProcessor() noexcept { return proc; }
+    /** The colour of this coro's wave (its track colour in Ableton). */
+    void setWaveColour (juce::Colour c) { if (c != waveColour) { waveColour = c; repaint(); } }
     void selectSegment (int s) { selected = s; repaint(); }
 
 private:
@@ -85,6 +87,7 @@ private:
     void pushView();   // lanes: give our view to the song (every lane follows)
     bool laneSamples (double& origin, double& hopSamples, int& n) const;
     SongView* song = nullptr;
+    juce::Colour waveColour { 0xffffa800 }; // deep gold at the edges of the neon yellow
     bool compact = false, showBars = true;
     int songChanges = -1;
     int frameAt (float x) const;

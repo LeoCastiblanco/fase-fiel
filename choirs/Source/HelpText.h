@@ -20,19 +20,23 @@ inline lach::HelpContent levelHelp()
                                                 "La luz CLIP queda encendida si se pasó; haz clic en ella para apagarla.") },
                 { u8 ("Nombre del plugin"), u8 ("Abre esta ayuda.") },
             } },
-            { u8 ("COROS (lista de la izquierda)"), {
-                { u8 ("Lista de coros"), u8 ("Cada pista de tu canción que tiene LACH Level Choirs, con el nombre que tiene en Ableton "
-                                             "(si Ableton no lo dice, aparece CORO 1, CORO 2...). La rayita de color es el color de la pista.") },
-                { u8 ("Clic en un coro"), u8 ("Lo muestras aquí mismo para verlo y editarlo, sin abrir su ventana. El que estás viendo queda resaltado; AQUÍ marca la pista de esta ventana.") },
+            { u8 ("COROS (todas las pistas)"), {
+                { u8 ("Pistas"), u8 ("Cada pista de tu canción que tiene LACH Level Choirs aparece aquí, una debajo de otra y alineadas con la canción, "
+                                     "como en Ableton. Si son muchas, se hacen más delgadas para que quepan todas.") },
+                { u8 ("Nombres a la izquierda"), u8 ("El nombre de cada pista en Ableton (si Ableton no lo dice, aparece CORO 1, CORO 2...). AQUÍ marca la pista de esta ventana.") },
+                { u8 ("Rayita de color junto al nombre"), u8 ("El color de esa pista en Ableton (o uno distinto por coro), para saber cuál es cuál.") },
+                { u8 ("Clic en un nombre"), u8 ("Las perillas y los botones de abajo pasan a ese coro. El marco amarillo marca cuál es.") },
+                { u8 ("Editar en cualquier pista"), u8 ("Todos los gestos del mouse funcionan en cada pista, directo, sin cambiar de coro.") },
+                { u8 ("Zoom en una pista"), u8 ("Todas las pistas hacen el mismo zoom y se mueven juntas, para que no se descuadren.") },
                 { u8 ("Luz de cada coro"), u8 ("Verde: listo y nivelado. Amarilla parpadeando: analizando o esperando PLAY para ubicar la voz. Roja: grabando. Gris: vacío.") },
                 { u8 ("PROPIO (azul)"), u8 ("Ese coro tiene IGUAL A TODOS apagado: usa sus propias perillas.") },
-                { u8 ("Arrastrar un archivo encima de un coro"), u8 ("Carga esa voz en esa pista.") },
+                { u8 ("Arrastrar un archivo a una pista o a un nombre"), u8 ("Carga esa voz en ese coro.") },
                 { u8 ("CAPTURAR TODOS / DETENER TODOS"), u8 ("Prepara la grabación de todos los coros a la vez: dale PLAY a la canción y STOP al final. "
                                                              "Mientras graban dice DETENER TODOS.") },
             } },
             { u8 ("Pantalla: colores"), {
                 { u8 ("ORIGINAL (línea)"), u8 ("Cómo venía tu voz antes del plugin.") },
-                { u8 ("NIVELADA (amarillo)"), u8 ("Tu voz ya nivelada, como va a sonar.") },
+                { u8 ("NIVELADA (amarillo neón)"), u8 ("Tu voz ya nivelada, como va a sonar.") },
                 { u8 ("RESPIRACIONES (azul)"), u8 ("Las respiraciones que encontró el plugin. Se dejan como están, o como diga la perilla RESPIRACIONES.") },
                 { u8 ("VOLUMEN (línea clara)"), u8 ("La curva de volumen que el plugin le aplica a la voz.") },
                 { u8 ("DE-ESSER (rosado)"), u8 ("Las eses y sonidos parecidos que mueve la perilla DE-ESSER.") },

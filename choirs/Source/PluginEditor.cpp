@@ -42,6 +42,25 @@ namespace
 
 namespace { const juce::Colour essPink (0xffe9a0a0); } // the "s" sounds ESES is moving
 
+/** Each coro's colour: its track colour in Ableton, or one of these (no blues or pinks, so the
+    breaths and the de-esser still stand out). */
+static juce::Colour choirColour (LevelProcessor& p, int index)
+{
+    const auto tc = p.getTrackColour();
+    if (tc.getAlpha() > 0) return tc.getBrightness() < 0.45f ? tc.withBrightness (0.7f) : tc;
+    static const juce::uint32 palette[] = { 0xffffb341, 0xff7ed957, 0xffb48cff, 0xffff7a3d,
+                                            0xfff2e05a, 0xff3fd0a8, 0xffc5e86c, 0xffe0a070 };
+    return juce::Colour (palette[(size_t) juce::jmax (0, index) % 8]);
+}
+
+/** Breaths are light blue, unless the coro itself is blue: then they go white. */
+static juce::Colour breathColourFor (juce::Colour wave)
+{
+    const float dh = std::abs (wave.getHue() - Console::air.getHue());
+    const bool blueish = juce::jmin (dh, 1.0f - dh) < 0.09f && wave.getSaturation() > 0.25f;
+    return blueish ? Console::cream : Console::air;
+}
+
 //==============================================================================
 LabelledKnob::LabelledKnob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
                             const juce::String& t, const juce::String& tip, juce::Colour accent)
@@ -382,6 +401,12 @@ void LevelScreen::paint (juce::Graphics& g)
 
     const int cols = (int) w.getWidth();
     juce::Path origTop, origBottom;
+    juce::Path edgeTop, edgeBottom; // the leveled wave's outline, lit like neon
+    bool edgeOpen = false;
+    juce::ColourGradient neon (waveColour.withAlpha (0.85f), 0.0f, mid - half, waveColour.withAlpha (0.85f), 0.0f, mid + half, false);
+    neon.addColour (0.5, juce::Colour (0xfffff6b0));
+    neon.addColour (0.32, juce::Colour (0xffffe14a));
+    neon.addColour (0.68, juce::Colour (0xffffe14a));
     for (int c = 0; c < cols; ++c)
     {
         const int f0 = (int) std::floor ((viewStart + viewLen * c / cols) * n);
@@ -399,14 +424,30 @@ void LevelScreen::paint (juce::Graphics& g)
         }
         const float x = w.getX() + (float) c + 0.5f;
         const float hl = peakHeight (pl) * half * 0.96f;
-        g.setColour (recording ? rec.withAlpha (0.85f) : (br ? air.withAlpha (0.85f) : (es ? essPink.withAlpha (0.9f) : amber.withAlpha (0.88f))));
+        if (recording)   g.setColour (rec.withAlpha (0.85f));
+        else if (br)     g.setColour (breathColourFor (waveColour).withAlpha (0.85f));
+        else if (es)     g.setColour (essPink.withAlpha (0.9f));
+        else             g.setGradientFill (neon); // futuristic yellow: hot white-yellow core, deeper gold edges
         if (hl > 0.3f) g.drawVerticalLine ((int) x, mid - hl, mid + hl);
+        if (! recording && ! br && ! es && hl > 0.3f)
+        {
+            if (! edgeOpen) { edgeTop.startNewSubPath (x, mid - hl); edgeBottom.startNewSubPath (x, mid + hl); edgeOpen = true; }
+            else { edgeTop.lineTo (x, mid - hl); edgeBottom.lineTo (x, mid + hl); }
+        }
+        else edgeOpen = false;
         const float ho = peakHeight (po) * half * 0.96f;
         if (c == 0) { origTop.startNewSubPath (x, mid - ho); origBottom.startNewSubPath (x, mid + ho); }
         else { origTop.lineTo (x, mid - ho); origBottom.lineTo (x, mid + ho); }
     }
     if (! recording)
     {
+        // Neon edge: a soft glow plus a thin bright line on the leveled wave.
+        g.setColour (juce::Colour (0xffffe14a).withAlpha (0.18f));
+        g.strokePath (edgeTop, juce::PathStrokeType (4.0f));
+        g.strokePath (edgeBottom, juce::PathStrokeType (4.0f));
+        g.setColour (juce::Colour (0xfffffbd6).withAlpha (0.9f));
+        g.strokePath (edgeTop, juce::PathStrokeType (1.0f));
+        g.strokePath (edgeBottom, juce::PathStrokeType (1.0f));
         g.setColour (juce::Colour (0xffb9b0a3).withAlpha (0.55f));
         g.strokePath (origTop, juce::PathStrokeType (1.0f));
         g.strokePath (origBottom, juce::PathStrokeType (1.0f));
@@ -1042,8 +1083,7 @@ void ChoirList::paint (juce::Graphics& g)
             }
         }
         // The track's own colour from Ableton (when Ableton tells us), as a thin strip.
-        const auto tc = p->getTrackColour();
-        if (tc.getAlpha() > 0)
+        const auto tc = choirColour (*p, i);
         {
             g.setColour (tc);
             g.fillRoundedRectangle (r.getX() + 3.0f, r.getY() + 5.0f, 3.0f, r.getHeight() - 10.0f, 1.5f);
@@ -1204,7 +1244,10 @@ LevelPanel::LevelPanel (LevelProcessor& p, LevelProcessor& own, SongView& sv,
         addAndMakeVisible (lane);
     }
     updateSongExtent();
-    for (auto* lane : lanes) lane->update();
+    for (int i = 0; i < lanes.size(); ++i)
+    {
+        lanes[i]->update();
+    }
     addAndMakeVisible (choirs);
     addAndMakeVisible (captureAllButton);
     addAndMakeVisible (together);
@@ -1239,7 +1282,10 @@ juce::String LevelPanel::statusText() const
 
 void LevelPanel::timerCallback()
 {
-    for (auto* lane : lanes) lane->update();
+    for (int i = 0; i < lanes.size(); ++i)
+    {
+        lanes[i]->update();
+    }
     updateSongExtent();
     choirs.update();
     {
