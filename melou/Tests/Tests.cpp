@@ -1,6 +1,7 @@
 // Tests for LACH Melou. Run: LACHMelouTests [folder for pictures]
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
+#include "../Source/HelpText.h"
 #include <iostream>
 #include <cmath>
 
@@ -454,6 +455,42 @@ static void strumTests()
     CHECK (std::abs (p.strumSettings (120.0).totalMs - 125.0) < 0.01, "SYNC: 1/16 a 120 BPM = 125 ms");
 }
 
+// Accents must show as á é í ó ú ñ, never as "Ã©" (text built from UTF-8 bytes read as Latin-1).
+static bool garbled (const juce::String& t) { return t.containsChar ((juce::juce_wchar) 0xC3) || t.containsChar ((juce::juce_wchar) 0xC2); }
+static void collectTips (juce::Component& c, juce::StringArray& out)
+{
+    if (auto* tc = dynamic_cast<juce::SettableTooltipClient*> (&c)) out.add (tc->getTooltip());
+    if (auto* b = dynamic_cast<juce::Button*> (&c)) out.add (b->getButtonText());
+    if (auto* l = dynamic_cast<juce::Label*> (&c)) out.add (l->getText());
+    for (auto* ch : c.getChildren()) collectTips (*ch, out);
+}
+static void accentTests()
+{
+    juce::StringArray bad;
+    for (auto& pr : Presets::factory()) { if (garbled (pr.name)) bad.add (pr.name); if (garbled (pr.category)) bad.add (pr.category); }
+    for (auto& c : Presets::categories()) if (garbled (c)) bad.add (c);
+    const auto h = mwHelp();
+    if (garbled (h.plugin) || garbled (h.summary)) bad.add (h.summary);
+    for (auto& sec : h.sections)
+    {
+        if (garbled (sec.title)) bad.add (sec.title);
+        for (auto& it : sec.items) { if (garbled (it.name)) bad.add (it.name); if (garbled (it.text)) bad.add (it.text); }
+    }
+    MelouProcessor p;
+    for (auto* prm : p.getParameters())
+    {
+        if (garbled (prm->getName (100))) bad.add (prm->getName (100));
+        if (auto* ch = dynamic_cast<juce::AudioParameterChoice*> (prm)) for (auto& c : ch->choices) if (garbled (c)) bad.add (c);
+    }
+    for (auto& n : p.presetNames()) if (garbled (n)) bad.add (n);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    juce::StringArray tips;
+    collectTips (*ed, tips);
+    for (auto& t : tips) if (garbled (t)) bad.add (t);
+    CHECK (bad.isEmpty(), "tildes bien escritas en nombres, grupos, ayuda, parámetros y textos de la ventana ("
+                          + juce::String (tips.size()) + " textos revisados)" + (bad.isEmpty() ? "" : ": " + bad.joinIntoString (" | ").substring (0, 300)));
+}
+
 static void chordTests()
 {
     MelouProcessor p;
@@ -592,6 +629,7 @@ int main (int argc, char** argv)
     undoTests();
     strumTests();
     chordTests();
+    accentTests();
     pictureTests (argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]).getParentDirectory()
                            : juce::File::getCurrentWorkingDirectory());
     std::cout << (failures == 0 ? "\nTODO BIEN\n" : "\nHAY FALLAS: " + std::to_string (failures) + "\n");

@@ -1,4 +1,4 @@
-LACH Mellow - instalador para Mac
+﻿LACH Mellow - instalador para Mac
 
 1. Doble clic en "LACH Mellow Instalador.pkg".
 2. Si el Mac dice que no puede abrirlo (no está firmado por Apple):
