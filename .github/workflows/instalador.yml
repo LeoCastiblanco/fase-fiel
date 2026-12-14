@@ -34,6 +34,7 @@ jobs:
           - { name: guitar-polish,     ref: claude/project-thread-8doiit, zref: claude/project-thread-8doiit, dir: guitar,    target: LACHGuitarPolish }
           - { name: clean,             ref: claude/project-thread-apeewk, zref: claude/project-thread-apeewk, dir: clean,     target: LACHClean }
           - { name: mirror,            ref: claude/project-thread-13xmxo, zref: claude/project-thread-13xmxo, dir: mirror,    target: LACHMirror }
+          - { name: choirs,            ref: claude/project-thread-deabli, zref: claude/project-thread-deabli, dir: choirs,    target: LACHChoirs }
     name: ${{ matrix.name }}
     runs-on: macos-15-intel
     steps:
@@ -83,7 +84,7 @@ jobs:
           mkdir -p root/VST3 root/support
           for z in dl/vst3-*/plugin.zip; do ditto -x -k "$z" root/VST3; done
           ls root/VST3
-          test "$(ls -d root/VST3/*.vst3 | wc -l | tr -d ' ')" = 12
+          test "$(ls -d root/VST3/*.vst3 | wc -l | tr -d ' ')" = 13
           # LACH Uninstall app (newest release build) -> /Applications
           curl -fsSL -o uninstall.zip https://github.com/LeoCastiblanco/fase-fiel/releases/download/desinstalador-descarga/LACH-Uninstall-macOS.zip
           mkdir -p un && ditto -x -k uninstall.zip un
