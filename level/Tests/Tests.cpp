@@ -612,6 +612,7 @@ void testPlugin (const juce::String& screenshot)
     check (proc.getCaptureOrigin() == songOffset && proc.getCaptureLength() == length, "the capture knows where it sits in the song");
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
     check (proc.waitUntilIdle (60000) && proc.getStage() == LevelProcessor::Stage::ready, "analysis finishes");
+    check (std::abs (proc.getHostBpm() - 120.0) < 1.0e-6 && proc.getBeatsPerBar() == 4, "it knows Ableton's tempo and bars (for the bar numbers)");
     std::cout << "         24 s analysed in " << (int) (juce::Time::getMillisecondCounterHiRes() - t0) << " ms" << std::endl;
 
     // Playback = the input times the engine's curve.

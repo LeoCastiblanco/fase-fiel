@@ -95,6 +95,10 @@ public:
     Stage getStage() const noexcept { return stage.load(); }
     double getProgress() const noexcept { return progress.load(); }
     bool isHostPlaying() const noexcept { return hostPlaying.load(); }
+    /** Ableton's tempo and time signature (0 bpm = not known yet), for the bar numbers. */
+    double getHostBpm() const noexcept { return hostBpm.load(); }
+    int getBeatsPerBar() const noexcept { return sigNum.load(); }
+    int getBeatUnit() const noexcept { return sigDen.load(); }
     juce::int64 getPlayPosition() const noexcept { return lastTimelinePos.load(); }
     juce::int64 getCaptureOrigin() const noexcept { return captureOrigin.load(); }
     juce::int64 getCaptureLength() const noexcept { return captureLength.load(); }
@@ -165,6 +169,8 @@ private:
     std::atomic<juce::int64> captureOrigin { 0 }, captureLength { 0 }, lastTimelinePos { 0 };
     std::atomic<Stage> stage { Stage::empty };
     std::atomic<bool> hostPlaying { false };
+    std::atomic<double> hostBpm { 0.0 };
+    std::atomic<int> sigNum { 4 }, sigDen { 4 };
     std::atomic<float> inMeter { 0.0f }, currentGainDb { 0.0f };
     std::atomic<float> outMeter[2] { { 0.0f }, { 0.0f } };
     std::atomic<bool> clipped { false };

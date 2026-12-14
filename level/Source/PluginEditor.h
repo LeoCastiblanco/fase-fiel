@@ -54,6 +54,8 @@ private:
     double panAnchor = -1.0;
     bool draggingBreath = false, voicePending = false, selecting = false;
     bool cmdPending = false, drawingHand = false;
+    int blinkPhase = 0, shownPerBar = 0;
+    double shownBpm = -1.0;
     int lastDrawFrame = 0;
     float lastDrawDb = 0.0f, drawCursorDb = 0.0f, drawCursorX = 0.0f;
     float dbAtY (float y) const;

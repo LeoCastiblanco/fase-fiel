@@ -183,6 +183,16 @@ void LevelScreen::update()
         shownPos = -1;
         changed = true;
     }
+    if (st != shownStage) changed = true;
+    if (st == Stage::locating || st == Stage::analysing)
+    {
+        const int phase = (int) ((juce::Time::getMillisecondCounter() / 450) % 2);
+        if (phase != blinkPhase) { blinkPhase = phase; changed = true; } // the "UBICANDO" light blinks
+    }
+    if (! juce::approximatelyEqual (proc.getHostBpm(), shownBpm) || proc.getBeatsPerBar() != shownPerBar)
+    {
+        shownBpm = proc.getHostBpm(); shownPerBar = proc.getBeatsPerBar(); changed = true;
+    }
     shownStage = st;
     if (changed) repaint();
 }
@@ -437,6 +447,69 @@ void LevelScreen::paint (juce::Graphics& g)
         g.setColour (amber);
         g.drawRoundedRectangle (r, 6.0f, 1.0f);
         g.drawText (text, r, juce::Justification::centred, false);
+    }
+
+    // Ableton's bars (like the other LACH plugins): a faint line at every bar, its number below.
+    if (! emptyScreen && n > 0 && proc.getHostBpm() > 1.0 && (st == Stage::ready || recording))
+    {
+        const double rate = recording ? proc.getCaptureRate() : disp.sampleRate;
+        const double h = recording ? rate * LevelEngine::hopSeconds : (double) juce::jmax (1, disp.hop);
+        const double origin = (double) (recording ? proc.getCaptureOrigin() : disp.origin);
+        const double beat = 60.0 / proc.getHostBpm() * 4.0 / juce::jmax (1, proc.getBeatUnit()) * rate;
+        const int perBar = juce::jmax (1, proc.getBeatsPerBar());
+        const double barLen = beat * perBar;
+        if (rate > 0.0 && barLen > 1.0)
+        {
+            const double s0 = origin + viewStart * n * h, s1 = origin + (viewStart + viewLen) * n * h;
+            const float barPx = (float) (barLen / ((s1 - s0) / w.getWidth()));
+            const float beatPx = barPx / (float) perBar;
+            const int every = barPx >= 34.0f ? 1 : (barPx >= 17.0f ? 2 : (barPx >= 8.0f ? 4 : (barPx >= 4.0f ? 8 : 16)));
+            g.saveState();
+            g.reduceClipRegion (w.toNearestInt());
+            g.setFont (mono (10.0f));
+            const auto firstBeat = (juce::int64) std::floor (s0 / beat);
+            const auto lastBeat = (juce::int64) std::ceil (s1 / beat);
+            for (auto k = juce::jmax ((juce::int64) 0, firstBeat); k <= lastBeat; ++k)
+            {
+                const bool isBar = k % perBar == 0;
+                if (! isBar && beatPx < 22.0f) continue;
+                const auto barNo = k / perBar + 1;
+                if (isBar && (barNo - 1) % every != 0) continue;
+                const float x = xOfFrame (((double) k * beat - origin) / h);
+                g.setColour (isBar ? cream.withAlpha (0.13f) : cream.withAlpha (0.05f));
+                g.drawVerticalLine ((int) x, w.getY(), w.getBottom());
+                if (! isBar) continue;
+                const auto label = juce::String (barNo);
+                const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), label) + 8.0f;
+                const auto box = juce::Rectangle<float> (x + 2.0f, w.getBottom() - 16.0f, tw, 13.0f);
+                g.setColour (juce::Colour (0xd0141312));
+                g.fillRoundedRectangle (box, 3.0f);
+                g.setColour (cream.withAlpha (0.8f));
+                g.drawText (label, box, juce::Justification::centred, false);
+            }
+            g.restoreState();
+        }
+    }
+
+    // Is it ready to edit? A clear light at the top right of the screen.
+    if (! emptyScreen && ! recording && st != Stage::failed)
+    {
+        const bool ready = st == Stage::ready;
+        const auto text = ready ? juce::String::fromUTF8 ("LISTO PARA EDITAR")
+                                : (st == Stage::locating ? juce::String::fromUTF8 ("UBICANDO LA VOZ...") : juce::String::fromUTF8 ("ANALIZANDO..."));
+        const auto col = ready ? juce::Colour (0xff3ddc6a) : amber;
+        g.setFont (wide (10.0f, 0.15f));
+        const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 30.0f;
+        const auto r = juce::Rectangle<float> (b.getRight() - 16.0f - tw, 6.0f, tw, 18.0f);
+        g.setColour (juce::Colour (0xe0141312));
+        g.fillRoundedRectangle (r, 9.0f);
+        g.setColour (col.withAlpha (ready ? 0.7f : 0.9f));
+        g.drawRoundedRectangle (r, 9.0f, 1.0f);
+        const bool on = ready || (juce::Time::getMillisecondCounter() / 450) % 2 == 0;
+        g.setColour (on ? col : col.withAlpha (0.25f));
+        g.fillEllipse (juce::Rectangle<float> (r.getX() + 8.0f, r.getCentreY() - 4.0f, 8.0f, 8.0f));
+        g.setColour (col);
+        g.drawText (text, r.withTrimmedLeft (20.0f).withTrimmedRight (6.0f), juce::Justification::centredLeft, false);
     }
 
     // Bottom: time / zoom.

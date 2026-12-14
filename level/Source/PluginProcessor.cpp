@@ -123,6 +123,9 @@ void LevelProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         if (auto info = ph->getPosition())
         {
             playing = info->getIsPlaying() || info->getIsRecording();
+            if (auto bpm = info->getBpm(); bpm && *bpm > 1.0) hostBpm = *bpm;
+            if (auto sig = info->getTimeSignature(); sig && sig->numerator > 0 && sig->denominator > 0)
+            { sigNum = sig->numerator; sigDen = sig->denominator; }
             if (auto t = info->getTimeInSamples())
                 pos = *t;
             else if (auto ppq = info->getPpqPosition(); ppq && info->getBpm())
