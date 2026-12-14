@@ -36,7 +36,7 @@ inline lach::HelpContent levelHelp()
             } },
             { u8 ("Pantalla: colores"), {
                 { u8 ("ORIGINAL (línea)"), u8 ("Cómo venía tu voz antes del plugin.") },
-                { u8 ("NIVELADA (amarillo neón)"), u8 ("Tu voz ya nivelada, como va a sonar.") },
+                { u8 ("NIVELADA (amarillo dorado)"), u8 ("Tu voz ya nivelada, como va a sonar.") },
                 { u8 ("RESPIRACIONES (azul)"), u8 ("Las respiraciones que encontró el plugin. Se dejan como están, o como diga la perilla RESPIRACIONES.") },
                 { u8 ("VOLUMEN (línea clara)"), u8 ("La curva de volumen que el plugin le aplica a la voz.") },
                 { u8 ("DE-ESSER (rosado)"), u8 ("Las eses y sonidos parecidos que mueve la perilla DE-ESSER.") },

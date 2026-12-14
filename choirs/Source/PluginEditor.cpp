@@ -404,9 +404,9 @@ void LevelScreen::paint (juce::Graphics& g)
     juce::Path edgeTop, edgeBottom; // the leveled wave's outline, lit like neon
     bool edgeOpen = false;
     juce::ColourGradient neon (waveColour.withAlpha (0.85f), 0.0f, mid - half, waveColour.withAlpha (0.85f), 0.0f, mid + half, false);
-    neon.addColour (0.5, juce::Colour (0xfffff6b0));
-    neon.addColour (0.32, juce::Colour (0xffffe14a));
-    neon.addColour (0.68, juce::Colour (0xffffe14a));
+    neon.addColour (0.5, juce::Colour (0xffffc95a));   // warm gold in the middle
+    neon.addColour (0.3, juce::Colour (0xffffb83d));
+    neon.addColour (0.7, juce::Colour (0xffffb83d));
     for (int c = 0; c < cols; ++c)
     {
         const int f0 = (int) std::floor ((viewStart + viewLen * c / cols) * n);
@@ -427,7 +427,7 @@ void LevelScreen::paint (juce::Graphics& g)
         if (recording)   g.setColour (rec.withAlpha (0.85f));
         else if (br)     g.setColour (breathColourFor (waveColour).withAlpha (0.85f));
         else if (es)     g.setColour (essPink.withAlpha (0.9f));
-        else             g.setGradientFill (neon); // futuristic yellow: hot white-yellow core, deeper gold edges
+        else             g.setGradientFill (neon); // warm gold, deeper amber at the edges
         if (hl > 0.3f) g.drawVerticalLine ((int) x, mid - hl, mid + hl);
         if (! recording && ! br && ! es && hl > 0.3f)
         {
@@ -442,10 +442,10 @@ void LevelScreen::paint (juce::Graphics& g)
     if (! recording)
     {
         // Neon edge: a soft glow plus a thin bright line on the leveled wave.
-        g.setColour (juce::Colour (0xffffe14a).withAlpha (0.18f));
+        g.setColour (juce::Colour (0xffff9d1e).withAlpha (0.16f));
         g.strokePath (edgeTop, juce::PathStrokeType (4.0f));
         g.strokePath (edgeBottom, juce::PathStrokeType (4.0f));
-        g.setColour (juce::Colour (0xfffffbd6).withAlpha (0.9f));
+        g.setColour (juce::Colour (0xffffd88a).withAlpha (0.75f));
         g.strokePath (edgeTop, juce::PathStrokeType (1.0f));
         g.strokePath (edgeBottom, juce::PathStrokeType (1.0f));
         g.setColour (juce::Colour (0xffb9b0a3).withAlpha (0.55f));

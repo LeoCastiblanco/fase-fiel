@@ -87,7 +87,7 @@ private:
     void pushView();   // lanes: give our view to the song (every lane follows)
     bool laneSamples (double& origin, double& hopSamples, int& n) const;
     SongView* song = nullptr;
-    juce::Colour waveColour { 0xffffa800 }; // deep gold at the edges of the neon yellow
+    juce::Colour waveColour { 0xffe8901a }; // deep amber at the edges of the warm gold
     bool compact = false, showBars = true;
     int songChanges = -1;
     int frameAt (float x) const;
