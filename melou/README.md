@@ -1,6 +1,6 @@
 # LACH Mellow · Sintetizador de melodías, bajos y texturas
 
-Instrumento (VST3 y AU) con la misma idea de LACH Chords: **sigue la tonalidad de tu canción**. Tiene **3 osciladores + sub-oscilador + ruido**, un **filtro escalera de 24 dB** hecho etapa por etapa (con la saturación de cada transistor y resonancia que auto-oscila), **mono con legato y glide** o **poli de 8 voces**, un **arpegiador que arma el acorde de la nota que tocas** (con 7, 9, 10, 11 y 13, mayor o menor según la tonalidad), efectos, y **104 sonidos propios** en 9 grupos: Melodías, Bajos, Texturas, Plucks, Arpegios, R&B / Neo Soul, Granular, Pianos y Rhodes, y **rasgueo** (strum) para los acordes.
+Instrumento (VST3 y AU) con la misma idea de LACH Chords: **sigue la tonalidad de tu canción**. Tiene **3 osciladores + sub-oscilador + ruido**, un **filtro escalera de 24 dB** hecho etapa por etapa (con la saturación de cada transistor y resonancia que auto-oscila), **mono con legato y glide** o **poli de 8 voces**, un **arpegiador que arma el acorde de la nota que tocas** (con 7, 9, 10, 11 y 13, mayor o menor según la tonalidad), efectos, y **143 sonidos propios** en 14 grupos: Melodías, Bajos, Texturas, Plucks, Arpegios, R&B / Neo Soul, Granular, Pianos, Rhodes y 5 grupos rehechos de tus presets de Serum (Melodic House, Referencia 1, EDM Pianos, Neo Soul Synths, Psych y UK Dance), y **rasgueo** (strum) para los acordes.
 
 ![Interfaz](docs/interfaz.png)
 
@@ -19,7 +19,7 @@ Instrumento (VST3 y AU) con la misma idea de LACH Chords: **sigue la tonalidad d
 
 | Sección | Para qué sirve |
 | --- | --- |
-| **PROGRAMA** | Sonido actual (A = Melodías, B = Bajos, C = Texturas, D = Plucks, E = Arpegios, F = R&B / Neo Soul, G = Granular, H = Pianos, I = Rhodes). **GUARDAR** guarda el tuyo en Música/LACH Mellow/Presets ("MIS SONIDOS"). |
+| **PROGRAMA** | Sonido actual (A = Melodías, B = Bajos, C = Texturas, D = Plucks, E = Arpegios, F = R&B / Neo Soul, G = Granular, H = Pianos, I = Rhodes, J = Melodic House, K = Referencia 1, L = EDM Pianos, M = Neo Soul Synths, N = Psych y UK Dance). **GUARDAR** guarda el tuyo en Música/LACH Mellow/Presets ("MIS SONIDOS"). |
 | **CANCIÓN** | Tonalidad, ESCALA / LIBRE, MONO / POLI, LEGATO (si tocas ligado no se reataca y el glide se desliza), GLIDE y VOLUMEN. |
 | **ARPEGIADOR** | Modos ↑, ↑↓, ↓, AZAR y RITMO (el acorde completo en cada paso, mejor en POLI). Con RITMO aparecen las figuras: **blanca, negra, corchea, semicorchea** y el botón **3 (tresillo)**. VELOC. (blanca a fusa, con tresillos; se automatiza en Ableton como "Velocidad arpegio"), OCTAVAS (1 a 3), GATE y SWING. Si una tensión choca con el acorde (por ejemplo la 11 sobre un acorde mayor), se omite sola; en los dominantes se permiten b9 y b13. |
 | **ACORDE** | Tocas una sola tecla y suena el acorde completo de la tonalidad (con las tensiones prendidas), sostenido y sin ritmo. Al prenderlo pasa solo a POLI y apaga el arpegiador. Se rasguea si el RASGUEO está prendido. |
