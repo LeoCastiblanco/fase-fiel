@@ -1062,7 +1062,15 @@ void testPlugin (const juce::String& screenshot)
         coro2.updateTrackProperties ({ "Coro 2 Medio", juce::Colour (0xffb08cff) });
         coro3.updateTrackProperties ({ "Coro 3 Bajo", juce::Colour (0xff6cc6e8) });
         coro4.updateTrackProperties ({ "Coro 4 Doble", juce::Colour (0xff8be07a) });
-        coro3.startCapture();
+        {
+            juce::MemoryBlock state;
+            proc.getStateInformation (state);
+            coro2.setStateInformation (state.getData(), (int) state.getSize());
+            coro3.setStateInformation (state.getData(), (int) state.getSize());
+            coro2.waitUntilIdle (30000); coro3.waitUntilIdle (30000);
+            coro2.runBackgroundNow(); coro3.runBackgroundNow();
+        }
+        coro4.startCapture();
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         auto* e = dynamic_cast<LevelEditor*> (ed.get());
         e->refreshNow();
@@ -1127,14 +1135,14 @@ void testPlugin (const juce::String& screenshot)
         // Resizing: corner drag keeps the shape, everything scales, and the size is remembered.
         {
             const bool resizable = ed->isResizable();
-            ed->setSize (1620, 900);
+            ed->setSize (1620, 1140);
             const auto t = e->getPanel().getTransform();
             const bool scaled = std::abs (t.mat00 - 1.5f) < 0.01f;
             save (*ed, out.getSiblingFile (out.getFileNameWithoutExtension() + "-grande.png"), 1.0f);
             ed.reset();
             std::unique_ptr<juce::AudioProcessorEditor> again (proc.createEditor());
-            const bool remembered = again->getWidth() == 1620 && again->getHeight() == 900;
-            again->setSize (540, 300);
+            const bool remembered = again->getWidth() == 1620 && again->getHeight() == 1140;
+            again->setSize (540, 380);
             const bool small = again->getWidth() == 540;
             again.reset();
             check (resizable && scaled && remembered && small, "plugin window resizes (50-200 %) and remembers its size");

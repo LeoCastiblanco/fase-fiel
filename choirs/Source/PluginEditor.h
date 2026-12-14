@@ -20,6 +20,17 @@ struct LabelledKnob : public juce::Component
 };
 
 //==============================================================================
+/** LACH Level Choirs: what part of the song every coro lane shows (song samples), so all the
+    coros stay lined up in time, like tracks in Ableton. Zoom or scroll one lane: all follow. */
+struct SongView
+{
+    double start = 0.0, end = 0.0;           // on screen
+    double extentStart = 0.0, extentEnd = 0.0; // from the earliest coro to the end of the last
+    bool whole = true;                        // showing everything (follows when a new take is longer)
+    int changes = 0;                          // bumps on every move, so the lanes repaint
+};
+
+//==============================================================================
 /** The screen: your take (grey), the leveled take (amber), the breaths (blue) and the
     volume curve (cream line). Click a breath and drag up/down to change only that one. */
 class LevelScreen : public juce::Component, public juce::SettableTooltipClient
@@ -37,7 +48,12 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
 
-    void setView (double start, double length) { viewStart = start; viewLen = length; clampView(); repaint(); }
+    void setView (double start, double length) { viewStart = start; viewLen = length; clampView(); pushView(); repaint(); }
+    /** One lane of the coros: shares the song's time with the other lanes. Compact = short lane
+        (no legend, no times). */
+    void setLane (SongView* view, bool compactLane, bool showBarNumbers)
+    { song = view; compact = compactLane; showBars = showBarNumbers; }
+    LevelProcessor& getProcessor() noexcept { return proc; }
     void selectSegment (int s) { selected = s; repaint(); }
 
 private:
@@ -65,6 +81,12 @@ private:
 
     juce::Rectangle<float> wave() const;
     void clampView();
+    void pullView();   // lanes: take the song's view
+    void pushView();   // lanes: give our view to the song (every lane follows)
+    bool laneSamples (double& origin, double& hopSamples, int& n) const;
+    SongView* song = nullptr;
+    bool compact = false, showBars = true;
+    int songChanges = -1;
     int frameAt (float x) const;
     float xOfFrame (double f) const;
     int segmentAt (float x, bool breathsOnly) const;
@@ -113,6 +135,7 @@ class ChoirList : public juce::Component, public juce::FileDragAndDropTarget, pu
 {
 public:
     ChoirList (LevelProcessor& own, LevelProcessor& shown, std::function<void (LevelProcessor*)> onPick);
+    void setRowHeight (int h) { rowHeight = juce::jmax (12, h); repaint(); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
@@ -123,9 +146,8 @@ public:
     void filesDropped (const juce::StringArray&, int, int) override;
     void update();
 
-    static constexpr int rowHeight = 30;
-
 private:
+    int rowHeight = 30;
     int rowAt (int y) const;
     LevelProcessor& own;
     LevelProcessor& shown;
@@ -141,7 +163,8 @@ private:
 class LevelPanel : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
-    LevelPanel (LevelProcessor& shown, LevelProcessor& own, std::function<void (LevelProcessor*)> onPick);
+    LevelPanel (LevelProcessor& shown, LevelProcessor& own, SongView& song,
+                std::function<void (LevelProcessor*)> onPick, std::function<void()> onMembersChanged);
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     bool isInterestedInFileDrag (const juce::StringArray&) override;
@@ -150,7 +173,9 @@ public:
     void filesDropped (const juce::StringArray&, int, int) override;
     void resized() override;
     void refreshNow() { timerCallback(); }
-    LevelScreen& getScreen() { return screen; }
+    LevelScreen& getScreen() { return *screen; }
+    /** Height of the lanes area: every coro of the song, one under the other, lined up in time. */
+    static constexpr int lanesTop = 104, lanesHeight = 430, bottomShift = 160;
 
 private:
     void timerCallback() override;
@@ -162,7 +187,14 @@ private:
     juce::TextButton captureAllButton { "CAPTURAR TODOS" };
     juce::ToggleButton together { "IGUAL A TODOS" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> togetherAtt;
-    LevelScreen screen;
+    SongView& song;
+    juce::OwnedArray<LevelScreen> lanes;   // one per coro, same order as the list
+    LevelScreen* screen = nullptr;         // the lane of the coro the knobs below belong to
+    juce::Array<LevelProcessor*> laneOwners;
+    std::function<void()> onMembersChanged;
+    bool rebuildAsked = false;
+    LevelScreen* laneAt (juce::Point<int>) const;
+    void updateSongExtent();
     DragTile dragTile;
     lach::HelpHotspot help; // click the plugin's name: what every control does
     OutputMeter meter;
@@ -189,7 +221,7 @@ public:
     void resized() override;
     void paint (juce::Graphics&) override {}
 
-    static constexpr int baseWidth = 1080, baseHeight = 600;
+    static constexpr int baseWidth = 1080, baseHeight = 760;
     LevelPanel& getPanel() { return *panel; }
     void refreshNow() { panel->refreshNow(); }
     /** Show another coro of the song in this window (from the COROS list). */
@@ -202,6 +234,7 @@ private:
     ConsoleLook look;
     LevelProcessor& proc;
     LevelProcessor* shown = nullptr;
+    SongView song; // kept when switching coros, so the zoom stays
     std::unique_ptr<LevelPanel> panel;
     juce::TooltipWindow tooltips { this, 600 };
 

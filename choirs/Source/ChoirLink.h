@@ -48,10 +48,12 @@ public:
 
     void leave (LevelProcessor* p)
     {
+        {
+            const juce::ScopedLock sl (lock);
+            members.removeAllInstancesOf (p);
+            order.remove (p);
+        }
         listeners.call ([p] (Listener& l) { l.choirLeaving (p); });
-        const juce::ScopedLock sl (lock);
-        members.removeAllInstancesOf (p);
-        order.remove (p);
     }
 
     /** The coros in the order they were added to the song. */

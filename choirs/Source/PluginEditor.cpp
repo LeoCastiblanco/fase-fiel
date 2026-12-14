@@ -82,7 +82,40 @@ LevelScreen::LevelScreen (LevelProcessor& p) : proc (p)
 
 juce::Rectangle<float> LevelScreen::wave() const
 {
-    return getLocalBounds().toFloat().reduced (14.0f, 0.0f).withTrimmedTop (30.0f).withTrimmedBottom (14.0f).withTrimmedRight (34.0f);
+    return getLocalBounds().toFloat().reduced (14.0f, 0.0f).withTrimmedTop (compact ? 4.0f : 30.0f)
+                                                            .withTrimmedBottom (compact ? 4.0f : 14.0f).withTrimmedRight (34.0f);
+}
+
+bool LevelScreen::laneSamples (double& origin, double& h, int& n) const
+{
+    const auto st = proc.getStage();
+    const bool recording = st == Stage::capturing || st == Stage::armed;
+    n = totalFrames();
+    if (recording) { origin = (double) proc.getCaptureOrigin(); h = proc.getCaptureRate() * LevelEngine::hopSeconds; }
+    else           { origin = (double) disp.origin; h = (double) disp.hop; }
+    return n > 0 && h > 0.0;
+}
+
+void LevelScreen::pullView()
+{
+    double origin, h; int n;
+    if (song == nullptr || song->end <= song->start || ! laneSamples (origin, h, n)) return;
+    viewStart = (song->start - origin) / h / n;
+    viewLen = (song->end - song->start) / h / n;
+    songChanges = song->changes;
+}
+
+void LevelScreen::pushView()
+{
+    double origin, h; int n;
+    if (song == nullptr || ! laneSamples (origin, h, n)) return;
+    const double ext = juce::jmax (1.0, song->extentEnd - song->extentStart);
+    double len = juce::jlimit (juce::jmin (ext, 200.0 * h), ext, viewLen * n * h);
+    double start = juce::jlimit (song->extentStart, song->extentEnd - len, origin + viewStart * n * h);
+    song->start = start; song->end = start + len;
+    song->whole = len >= ext * 0.999;
+    ++song->changes;
+    pullView();
 }
 
 int LevelScreen::totalFrames() const
@@ -94,6 +127,7 @@ int LevelScreen::totalFrames() const
 
 void LevelScreen::clampView()
 {
+    if (song != nullptr) return; // lanes: pushView() keeps the song's view in range
     const int n = totalFrames();
     const double minLen = n > 0 ? juce::jmin (1.0, 200.0 / n) : 1.0; // about one second at most zoom
     viewLen = juce::jlimit (minLen, 1.0, viewLen);
@@ -141,7 +175,7 @@ void LevelScreen::update()
         const auto before = live.size();
         proc.copyLivePeaks (live);
         changed = changed || live.size() != before;
-        viewStart = 0.0; viewLen = 1.0;
+        if (song == nullptr) { viewStart = 0.0; viewLen = 1.0; }
     }
     if (proc.getDisplay (disp, generation))
     {
@@ -167,13 +201,14 @@ void LevelScreen::update()
             shownPos = pos;
             changed = true;
             // Zoomed in: follow the song.
-            if (viewLen < 0.999 && disp.hop > 0)
+            if ((song != nullptr ? ! song->whole : viewLen < 0.999) && disp.hop > 0)
             {
                 const double frac = (double) (pos - disp.origin) / disp.hop / juce::jmax (1, totalFrames());
                 if (frac > viewStart + viewLen * 0.92 || frac < viewStart)
                 {
                     viewStart = frac - viewLen * 0.1;
                     clampView();
+                    pushView();
                 }
             }
         }
@@ -184,6 +219,8 @@ void LevelScreen::update()
         changed = true;
     }
     if (st != shownStage) changed = true;
+    if (song != nullptr && song->changes != songChanges) changed = true;
+    pullView();
     if (st == Stage::locating || st == Stage::analysing)
     {
         const int phase = (int) ((juce::Time::getMillisecondCounter() / 450) % 2);
@@ -199,6 +236,7 @@ void LevelScreen::update()
 
 void LevelScreen::paint (juce::Graphics& g)
 {
+    pullView();
     const auto b = getLocalBounds().toFloat();
     g.setColour (screen);
     g.fillRoundedRectangle (b, 8.0f);
@@ -221,6 +259,7 @@ void LevelScreen::paint (juce::Graphics& g)
             const float dash[] = { 3.0f, 5.0f };
             g.drawDashedLine (juce::Line<float> (w.getX(), y, w.getRight(), y), dash, 2, 0.8f);
         }
+        if (compact && db != 0) continue;
         g.setFont (mono (10.0f));
         g.setColour (textDim);
         g.drawText ((db > 0 ? "+" : "") + juce::String (db), juce::Rectangle<float> (w.getRight() + 4.0f, y - 7.0f, 30.0f, 14.0f),
@@ -228,6 +267,7 @@ void LevelScreen::paint (juce::Graphics& g)
     }
 
     // Legend.
+    if (! compact)
     {
         auto top = b.withHeight (28.0f).reduced (16.0f, 0.0f);
         g.setFont (wide (10.5f, 0.18f));
@@ -252,6 +292,16 @@ void LevelScreen::paint (juce::Graphics& g)
     const bool recording = st == Stage::capturing || st == Stage::armed;
     const int n = totalFrames();
 
+    if ((n == 0 || st == Stage::empty || st == Stage::loading) && compact)
+    {
+        g.setFont (wide (11.0f, 0.15f));
+        g.setColour (textDim);
+        const auto title = st == Stage::armed   ? juce::String::fromUTF8 ("LISTO · DALE PLAY A LA CANCIÓN")
+                         : st == Stage::loading ? juce::String::fromUTF8 ("CARGANDO LA VOZ...")
+                                                : juce::String::fromUTF8 ("ARRASTRA AQUÍ LA VOZ DE ESTE CORO   ·   O CAPTURA CON PLAY");
+        g.drawText (title, w, juce::Justification::centred, false);
+        return;
+    }
     if (n == 0 || st == Stage::empty || st == Stage::loading)
     {
         g.setFont (wide (15.0f, 0.2f));
@@ -366,12 +416,15 @@ void LevelScreen::paint (juce::Graphics& g)
     if (! recording && ! disp.curveDb.empty())
     {
         juce::Path curve;
+        bool started = false;
         for (int c = 0; c < cols; c += 1)
         {
-            const int f = juce::jlimit (0, (int) disp.curveDb.size() - 1, (int) std::floor ((viewStart + viewLen * (c + 0.5) / cols) * n));
+            const int fr = (int) std::floor ((viewStart + viewLen * (c + 0.5) / cols) * n);
+            if (fr < 0 || fr >= (int) disp.curveDb.size()) { if (started && fr >= 0) break; continue; }
+            const int f = fr;
             const float y = mid - juce::jlimit (-curveRangeDb, curveRangeDb, disp.curveDb[(size_t) f]) / curveRangeDb * half;
             const float x = w.getX() + (float) c;
-            if (c == 0) curve.startNewSubPath (x, y); else curve.lineTo (x, y);
+            if (! started) { curve.startNewSubPath (x, y); started = true; } else curve.lineTo (x, y);
         }
         g.setColour (juce::Colours::black.withAlpha (0.6f));
         g.strokePath (curve, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved));
@@ -478,7 +531,7 @@ void LevelScreen::paint (juce::Graphics& g)
                 const float x = xOfFrame (((double) k * beat - origin) / h);
                 g.setColour (isBar ? cream.withAlpha (0.13f) : cream.withAlpha (0.05f));
                 g.drawVerticalLine ((int) x, w.getY(), w.getBottom());
-                if (! isBar) continue;
+                if (! isBar || ! showBars) continue;
                 const auto label = juce::String (barNo);
                 const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), label) + 8.0f;
                 const auto box = juce::Rectangle<float> (x + 2.0f, w.getBottom() - 16.0f, tw, 13.0f);
@@ -492,7 +545,7 @@ void LevelScreen::paint (juce::Graphics& g)
     }
 
     // Is it ready to edit? A clear light at the top right of the screen.
-    if (! emptyScreen && ! recording && st != Stage::failed)
+    if (! emptyScreen && ! recording && st != Stage::failed && getHeight() >= 80)
     {
         const bool ready = st == Stage::ready;
         const auto text = ready ? juce::String::fromUTF8 ("LISTO PARA EDITAR")
@@ -513,6 +566,7 @@ void LevelScreen::paint (juce::Graphics& g)
     }
 
     // Bottom: time / zoom.
+    if (compact) return;
     g.setFont (mono (10.0f));
     g.setColour (textDim);
     const double sr = juce::jmax (1.0, recording ? proc.getCaptureRate() : disp.sampleRate);
@@ -527,6 +581,7 @@ void LevelScreen::paint (juce::Graphics& g)
 
 void LevelScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d)
 {
+    pullView();
     if (totalFrames() == 0) return;
     if (std::abs (d.deltaX) > std::abs (d.deltaY) || e.mods.isShiftDown())
     {
@@ -543,6 +598,7 @@ void LevelScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWh
         viewLen = newLen;
     }
     clampView();
+    pushView();
     repaint();
 }
 
@@ -554,6 +610,7 @@ void LevelScreen::mouseMagnify (const juce::MouseEvent& e, float scale)
     viewStart = frac - (frac - viewStart) * (newLen / viewLen);
     viewLen = newLen;
     clampView();
+    pushView();
     repaint();
 }
 
@@ -570,6 +627,7 @@ int LevelScreen::voicePieceAtX (float x) const
 
 void LevelScreen::mouseDown (const juce::MouseEvent& e)
 {
+    pullView();
     draggingBreath = false;
     voicePending = false;
     panAnchor = -1.0;
@@ -695,10 +753,11 @@ void LevelScreen::mouseDrag (const juce::MouseEvent& e)
         }
         return;
     }
-    if (panAnchor >= 0.0 && viewLen < 0.999) // Shift + drag moves the view
+    if (panAnchor >= 0.0 && (song != nullptr ? ! song->whole : viewLen < 0.999)) // Shift + drag moves the view
     {
         viewStart = panAnchor - viewLen * e.getDistanceFromDragStartX() / wave().getWidth();
         clampView();
+        pushView();
         repaint();
     }
 }
@@ -737,15 +796,23 @@ void LevelScreen::mouseDoubleClick (const juce::MouseEvent& e)
         if (s < 0) s = voicePieceAtX (e.position.x);
         if (s >= 0) { proc.resetBreath (s); selected = s; update(); return; }
     }
-    if (viewLen < 0.999) { viewStart = 0.0; viewLen = 1.0; }
+    const bool zoomed = song != nullptr ? ! song->whole : viewLen < 0.999;
+    if (zoomed && song != nullptr)
+    {
+        song->start = song->extentStart; song->end = song->extentEnd; song->whole = true; ++song->changes;
+        pullView();
+    }
+    else if (zoomed) { viewStart = 0.0; viewLen = 1.0; }
     else
     {
         const auto w = wave();
         const double frac = viewStart + viewLen * (double) (e.position.x - w.getX()) / w.getWidth();
-        viewLen = 0.15;
-        viewStart = frac - viewLen * 0.5;
+        const double newLen = song != nullptr ? viewLen * 0.15 : 0.15;
+        viewStart = frac - newLen * 0.5;
+        viewLen = newLen;
     }
     clampView();
+    pushView();
     repaint();
 }
 
@@ -1071,8 +1138,9 @@ void ChoirList::filesDropped (const juce::StringArray& files, int, int y)
 }
 
 //==============================================================================
-LevelPanel::LevelPanel (LevelProcessor& p, LevelProcessor& own, std::function<void (LevelProcessor*)> onPick)
-    : proc (p), choirs (own, p, std::move (onPick)), screen (p), dragTile (p), meter (p),
+LevelPanel::LevelPanel (LevelProcessor& p, LevelProcessor& own, SongView& sv,
+                        std::function<void (LevelProcessor*)> onPick, std::function<void()> membersChanged)
+    : proc (p), choirs (own, p, std::move (onPick)), song (sv), onMembersChanged (std::move (membersChanged)), dragTile (p), meter (p),
       amount (p.apvts, "amount", juce::String::fromUTF8 ("CUÁNTO"),
               juce::String::fromUTF8 ("Qué tan parejo queda. 100 %: todo al mismo volumen. 60-80 %: más parejo pero conserva algo de tu dinámica. 0 %: sin cambios."),
               amber),
@@ -1126,12 +1194,23 @@ LevelPanel::LevelPanel (LevelProcessor& p, LevelProcessor& own, std::function<vo
     togetherAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "together", together);
     captureAllButton.setTooltip (juce::String::fromUTF8 ("Prepara la grabación de TODOS los coros a la vez: dale PLAY a la canción y STOP al final."));
     captureAllButton.onClick = [this] { proc.getLink().captureAll(); timerCallback(); };
+    // One lane per coro, all lined up with the song.
+    laneOwners = p.getLink().getMembers();
+    if (! laneOwners.contains (&p)) laneOwners.add (&p);
+    for (auto* m : laneOwners)
+    {
+        auto* lane = lanes.add (new LevelScreen (*m));
+        if (m == &p) screen = lane;
+        addAndMakeVisible (lane);
+    }
+    updateSongExtent();
+    for (auto* lane : lanes) lane->update();
     addAndMakeVisible (choirs);
     addAndMakeVisible (captureAllButton);
     addAndMakeVisible (together);
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &screen, &dragTile, &meter, &captureButton, &loadButton, &clearButton, &listen, &amount, &level, &breath, &speed, &ess, &undoButton, &redoButton })
+             &dragTile, &meter, &captureButton, &loadButton, &clearButton, &listen, &amount, &level, &breath, &speed, &ess, &undoButton, &redoButton })
         addAndMakeVisible (c);
     help.setContent (levelHelp(), amber);
     addAndMakeVisible (help);
@@ -1160,8 +1239,14 @@ juce::String LevelPanel::statusText() const
 
 void LevelPanel::timerCallback()
 {
-    screen.update();
+    for (auto* lane : lanes) lane->update();
+    updateSongExtent();
     choirs.update();
+    {
+        auto now = proc.getLink().getMembers();
+        if (! now.contains (&proc)) now.add (&proc);
+        if (now != laneOwners && ! rebuildAsked && onMembersChanged) { rebuildAsked = true; onMembersChanged(); }
+    }
     {
         const bool rec = proc.getLink().anyRecording();
         captureAllButton.setButtonText (rec ? "DETENER TODOS" : "CAPTURAR TODOS");
@@ -1185,29 +1270,39 @@ void LevelPanel::timerCallback()
     if (status != shownStatus || st != shownStage)
     {
         shownStatus = status; shownStage = st;
-        repaint (24, 394, 236, 184);
+        repaint (24, 394 + bottomShift, 236, 184);
     }
-    if (! juce::approximatelyEqual (in, shownIn)) { shownIn = in; repaint (24, 394, 236, 184); }
-    if (! juce::approximatelyEqual (gain, shownGain)) { shownGain = gain; repaint (848, 394, 208, 110); }
+    if (! juce::approximatelyEqual (in, shownIn)) { shownIn = in; repaint (24, 394 + bottomShift, 236, 184); }
+    if (! juce::approximatelyEqual (gain, shownGain)) { shownGain = gain; repaint (848, 394 + bottomShift, 208, 110); }
 }
 
 void LevelPanel::resized()
 {
-    choirs.setBounds (30, 104, 178, 232);
-    captureAllButton.setBounds (24, 346, 190, 32);
-    screen.setBounds (226, 78, 830, 300);
+    // The lanes: as tall as they fit (one coro = one big screen), names lined up on the left.
+    {
+        const int count = juce::jmax (1, lanes.size());
+        const int laneH = juce::jmin (lanesHeight, lanesHeight / count);
+        for (int i = 0; i < lanes.size(); ++i)
+        {
+            lanes[i]->setBounds (226, lanesTop + i * laneH, 830, laneH - (count > 1 ? 4 : 0));
+            lanes[i]->setLane (&song, true, i == lanes.size() - 1 || laneH >= 120);
+        }
+        choirs.setBounds (24, lanesTop, 190, laneH * count);
+        choirs.setRowHeight (laneH);
+    }
+    captureAllButton.setBounds (24, 70, 190, 28);
     meter.setBounds (766, 20, 290, 44);
     undoButton.setBounds (548, 28, 98, 28);
     redoButton.setBounds (652, 28, 98, 28);
-    captureButton.setBounds (42, 430, 200, 46);
-    loadButton.setBounds (42, 484, 118, 30);
-    clearButton.setBounds (166, 484, 76, 30);
+    captureButton.setBounds (42, 430 + bottomShift, 200, 46);
+    loadButton.setBounds (42, 484 + bottomShift, 118, 30);
+    clearButton.setBounds (166, 484 + bottomShift, 76, 30);
     // Five knobs in a row: how much, where, how fast, then the breaths and the "s" sounds.
     LabelledKnob* knobs[] = { &amount, &level, &speed, &breath, &ess };
-    for (int i = 0; i < 5; ++i) knobs[i]->setBounds (286 + i * 108, 424, 104, 120);
-    listen.setBounds (300, 548, 220, 24);
-    together.setBounds (560, 548, 200, 24);
-    dragTile.setBounds (864, 514, 176, 50);
+    for (int i = 0; i < 5; ++i) knobs[i]->setBounds (286 + i * 108, 424 + bottomShift, 104, 120);
+    listen.setBounds (300, 548 + bottomShift, 220, 24);
+    together.setBounds (560, 548 + bottomShift, 200, 24);
+    dragTile.setBounds (864, 514 + bottomShift, 176, 50);
     {
         // Help hotspot over the plugin's name (drawn in paint, right after the LACH logo).
         float x = 30.0f;
@@ -1260,8 +1355,39 @@ void LevelPanel::paint (juce::Graphics& g)
         g.drawText ("nivelador de coros", juce::Rectangle<float> (x + w1 + w2 + 18.0f, 22.0f, 200.0f, 34.0f), juce::Justification::centredLeft, false);
     }
 
+    // Above the lanes: what the colours mean.
+    {
+        auto top = juce::Rectangle<float> (240.0f, 72.0f, 600.0f, 26.0f);
+        g.setFont (wide (10.5f, 0.18f));
+        auto item = [&] (juce::Colour c, const juce::String& text, bool line)
+        {
+            auto r = top.removeFromLeft (14.0f).withSizeKeepingCentre (12.0f, line ? 2.0f : 8.0f);
+            g.setColour (c);
+            g.fillRoundedRectangle (r, 1.0f);
+            g.setColour (textDim);
+            const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 8.0f;
+            g.drawText (text, top.removeFromLeft (tw), juce::Justification::centredLeft, false);
+            top.removeFromLeft (12.0f);
+        };
+        item (original, "ORIGINAL", true);
+        item (amber, "NIVELADA", false);
+        item (air, "RESPIRACIONES", false);
+        item (cream, "VOLUMEN", true);
+        item (juce::Colour (0xffe9a0a0), "DE-ESSER", false);
+        // Song time on screen, at the right.
+        if (song.end > song.start)
+        {
+            const double sr = juce::jmax (1.0, proc.getCaptureRate() > 0.0 ? proc.getCaptureRate() : 48000.0);
+            g.setFont (mono (10.0f));
+            g.drawText (timeString (song.start / sr) + " - " + timeString (song.end / sr)
+                            + (song.whole ? juce::String() : "   ZOOM x" + juce::String ((song.extentEnd - song.extentStart) / (song.end - song.start), 1)),
+                        juce::Rectangle<float> (840.0f, 72.0f, 216.0f, 26.0f), juce::Justification::centredRight, false);
+        }
+    }
+    g.saveState();
+    g.setOrigin (0, bottomShift);
+
     // Panels.
-    drawPanel (g, { 24.0f, 78.0f, 190.0f, 264.0f }, "COROS");
     drawPanel (g, { 24.0f, 394.0f, 236.0f, 184.0f }, "CAPTURA");
     drawPanel (g, { 274.0f, 394.0f, 560.0f, 184.0f }, juce::String::fromUTF8 ("NIVELACIÓN"));
     drawPanel (g, { 848.0f, 394.0f, 208.0f, 184.0f }, "SALIDA");
@@ -1305,6 +1431,7 @@ void LevelPanel::paint (juce::Graphics& g)
         const float shown = shownGain > -99.0f ? shownGain : 0.0f;
         g.drawText ((shown > 0.05f ? "+" : "") + juce::String (shown, 1) + " dB", r, juce::Justification::centredLeft, false);
     }
+    g.restoreState();
 }
 
 bool LevelPanel::keyPressed (const juce::KeyPress& k)
@@ -1327,19 +1454,69 @@ bool LevelPanel::isInterestedInFileDrag (const juce::StringArray& files)
 void LevelPanel::fileDragEnter (const juce::StringArray&, int, int) { dragHover = true; repaint(); }
 void LevelPanel::fileDragExit (const juce::StringArray&) { dragHover = false; repaint(); }
 
-void LevelPanel::filesDropped (const juce::StringArray& files, int, int)
+LevelScreen* LevelPanel::laneAt (juce::Point<int> pos) const
+{
+    for (auto* lane : lanes)
+        if (lane->getBounds().contains (pos)) return lane;
+    return nullptr;
+}
+
+void LevelPanel::updateSongExtent()
+{
+    // From the earliest coro to the end of the last one (song samples).
+    double a = 0.0, b = 0.0;
+    bool any = false;
+    for (auto* m : laneOwners)
+    {
+        LevelProcessor::Display d;
+        int gen = -1;
+        const auto st = m->getStage();
+        double o = 0.0, e = 0.0;
+        if (st == LevelProcessor::Stage::capturing || st == LevelProcessor::Stage::armed)
+        {
+            o = (double) m->getCaptureOrigin();
+            e = o + (double) m->getCaptureLength();
+        }
+        else if (st != LevelProcessor::Stage::empty && st != LevelProcessor::Stage::loading && m->getDisplay (d, gen) && d.length > 0)
+        {
+            o = (double) d.origin; e = o + (double) d.length;
+        }
+        else continue;
+        if (e <= o) continue;
+        a = any ? juce::jmin (a, o) : o;
+        b = any ? juce::jmax (b, e) : e;
+        any = true;
+    }
+    if (! any) return;
+    if (! juce::approximatelyEqual (a, song.extentStart) || ! juce::approximatelyEqual (b, song.extentEnd))
+    {
+        song.extentStart = a; song.extentEnd = b;
+        if (song.whole || song.end <= song.start) { song.start = a; song.end = b; song.whole = true; }
+        ++song.changes;
+        repaint (840, 70, 216, 30);
+    }
+}
+
+void LevelPanel::filesDropped (const juce::StringArray& files, int x, int y)
 {
     dragHover = false;
+    auto* lane = laneAt ({ x, y });
     for (auto& f : files)
-        if (LevelProcessor::isAudioFile (f)) { proc.loadFile (juce::File (f)); break; }
+        if (LevelProcessor::isAudioFile (f)) { (lane != nullptr ? lane->getProcessor() : proc).loadFile (juce::File (f)); break; }
     timerCallback();
     repaint();
 }
 
 void LevelPanel::paintOverChildren (juce::Graphics& g)
 {
+    // The coro the knobs belong to: amber frame around its lane.
+    if (screen != nullptr && lanes.size() > 1)
+    {
+        g.setColour (amber.withAlpha (0.8f));
+        g.drawRoundedRectangle (screen->getBounds().toFloat().expanded (1.5f), 9.0f, 1.5f);
+    }
     if (! dragHover) return;
-    const auto r = screen.getBounds().toFloat().reduced (6.0f);
+    const auto r = juce::Rectangle<float> (226.0f, (float) lanesTop, 830.0f, (float) lanesHeight).reduced (6.0f);
     g.setColour (juce::Colour (0xd0141312));
     g.fillRoundedRectangle (r, 8.0f);
     juce::Path outline, dashed;
@@ -1382,10 +1559,15 @@ void LevelEditor::makePanel (LevelProcessor& p)
     shown = &p;
     panel.reset(); // the old panel goes first: it points at the coro we are leaving
     juce::Component::SafePointer<LevelEditor> safe (this);
-    panel = std::make_unique<LevelPanel> (p, proc, [safe] (LevelProcessor* other)
+    panel = std::make_unique<LevelPanel> (p, proc, song, [safe] (LevelProcessor* other)
     {
         // Rebuilding the panel from inside its own click is not safe: do it right after.
         juce::MessageManager::callAsync ([safe, other] { if (safe != nullptr) safe->showChoir (other); });
+    },
+    [safe]
+    {
+        // A coro was added to (or taken out of) the song: rebuild the lanes.
+        juce::MessageManager::callAsync ([safe] { if (safe != nullptr && safe->shown != nullptr) safe->makePanel (*safe->shown); });
     });
     addAndMakeVisible (*panel);
     resized();
@@ -1399,7 +1581,9 @@ void LevelEditor::showChoir (LevelProcessor* p)
 
 void LevelEditor::choirLeaving (LevelProcessor* p)
 {
-    if (p == shown && p != &proc) makePanel (proc);
+    // Its lane must go right now (the coro is being deleted).
+    if (p == &proc) return;
+    makePanel (p == shown ? proc : *shown);
 }
 
 void LevelEditor::resized()
