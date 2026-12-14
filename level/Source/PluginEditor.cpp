@@ -495,21 +495,21 @@ void LevelScreen::paint (juce::Graphics& g)
     if (! emptyScreen && ! recording && st != Stage::failed)
     {
         const bool ready = st == Stage::ready;
-        const auto text = ready ? juce::String::fromUTF8 ("LISTO PARA EDITAR")
-                                : (st == Stage::locating ? juce::String::fromUTF8 ("UBICANDO LA VOZ...") : juce::String::fromUTF8 ("ANALIZANDO..."));
+        const auto text = ready ? juce::String::fromUTF8 ("LISTO")
+                                : (st == Stage::locating ? juce::String::fromUTF8 ("UBICANDO...") : juce::String::fromUTF8 ("ANALIZANDO..."));
         const auto col = ready ? juce::Colour (0xff3ddc6a) : amber;
-        g.setFont (wide (10.0f, 0.15f));
-        const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 30.0f;
-        const auto r = juce::Rectangle<float> (b.getRight() - 16.0f - tw, 6.0f, tw, 18.0f);
+        g.setFont (wide (8.5f, 0.12f));
+        const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 22.0f;
+        const auto r = juce::Rectangle<float> (b.getRight() - 16.0f - tw, 8.0f, tw, 14.0f);
         g.setColour (juce::Colour (0xe0141312));
-        g.fillRoundedRectangle (r, 9.0f);
+        g.fillRoundedRectangle (r, 7.0f);
         g.setColour (col.withAlpha (ready ? 0.7f : 0.9f));
-        g.drawRoundedRectangle (r, 9.0f, 1.0f);
+        g.drawRoundedRectangle (r, 7.0f, 1.0f);
         const bool on = ready || (juce::Time::getMillisecondCounter() / 450) % 2 == 0;
         g.setColour (on ? col : col.withAlpha (0.25f));
-        g.fillEllipse (juce::Rectangle<float> (r.getX() + 8.0f, r.getCentreY() - 4.0f, 8.0f, 8.0f));
+        g.fillEllipse (juce::Rectangle<float> (r.getX() + 6.0f, r.getCentreY() - 3.0f, 6.0f, 6.0f));
         g.setColour (col);
-        g.drawText (text, r.withTrimmedLeft (20.0f).withTrimmedRight (6.0f), juce::Justification::centredLeft, false);
+        g.drawText (text, r.withTrimmedLeft (15.0f).withTrimmedRight (4.0f), juce::Justification::centredLeft, false);
     }
 
     // Bottom: time / zoom.

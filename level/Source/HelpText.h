@@ -24,7 +24,7 @@ inline lach::HelpContent levelHelp()
                 { u8 ("RESPIRACIONES (azul)"), u8 ("Las respiraciones que encontró el plugin. Se dejan como están, o como diga la perilla RESPIRACIONES.") },
                 { u8 ("VOLUMEN (línea clara)"), u8 ("La curva de volumen que el plugin le aplica a la voz.") },
                 { u8 ("DE-ESSER (rosado)"), u8 ("Las eses y sonidos parecidos que mueve la perilla DE-ESSER.") },
-                { u8 ("LISTO PARA EDITAR (luz verde)"), u8 ("Ya puedes seleccionar, mover y dibujar. Si dice UBICANDO LA VOZ... (amarillo, parpadea), dale PLAY: "
+                { u8 ("LISTO (luz verde, arriba a la derecha)"), u8 ("Ya puedes seleccionar, mover y dibujar. Si dice UBICANDO... (amarillo, parpadea), dale PLAY: "
                                                             "el plugin está buscando en qué parte de la canción va la voz que cargaste, y en cuanto la encuentra se pone en LISTO.") },
                 { u8 ("Números abajo"), u8 ("Los compases de Ableton, para ubicarte. Con zoom ves también una línea suave en cada tiempo.") },
             } },
