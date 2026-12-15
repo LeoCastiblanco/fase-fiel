@@ -10,4 +10,8 @@ for n in "LACH Sound Replacement" "LACH Background" "LACH Drums" "LACH Level" "L
     mv "$VST3/$n.vst3" "$OLD/$n.vst3.old"
   fi
 done
+# Copias viejas escondidas dentro de VST3 (Ableton tambien las carga): renombrarlas a .old
+find "$VST3" -mindepth 2 -maxdepth 5 -type d -iname 'LACH*.vst3' 2>/dev/null | while read -r b; do
+  mv "$b" "$b.old" 2>/dev/null
+done
 exit 0

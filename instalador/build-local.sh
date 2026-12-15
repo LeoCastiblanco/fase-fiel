@@ -23,6 +23,7 @@ grep -E '^\s+- \{ name: ' "$WF" | while read -r line; do
   git -C "$src" checkout -q -f "origin/$ref" 2>/dev/null || git -C "$src" checkout -q -f "$ref"
   echo "$name|$(git -C "$src" log -1 --format='%h %ci')" >> "$OUT/commits.txt"
   ( cd "$src/$dir"
+    n=$(grep -rc "viewport.mouseWheelMove" Source 2>/dev/null | awk -F: '{s+=$2} END{print s+0}'); echo "help-crash check: $n"; test "$n" = 0
     sed -i '' -E 's/COMPANY_NAME "[^"]*"/COMPANY_NAME "LACH Music"/' CMakeLists.txt
     cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" >/dev/null
     cmake --build build --config Release --parallel 8 --target "${target}_VST3" >/dev/null
