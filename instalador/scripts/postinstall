@@ -14,7 +14,6 @@ if [ -n "$U" ] && [ "$U" != "root" ] && [ -d "$SRC" ]; then
   # Copias viejas de plugins LACH en la carpeta del usuario: Ableton podria cargarlas en vez de las nuevas
   UV="$H/Library/Audio/Plug-Ins/VST3"
   for b in "$UV"/LACH*.vst3 "$UV"/Pimp\ My*.vst3; do
-    case "$(basename "$b")" in "LACH Background.vst3") continue ;; esac
     if [ -e "$b" ]; then
       D="$H/Music/LACH versiones anteriores"
       sudo -u "$U" mkdir -p "$D"

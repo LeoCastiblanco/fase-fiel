@@ -23,6 +23,7 @@ jobs:
       matrix:
         include:
           - { name: sound-replacement, ref: main,                         zref: claude/project-thread-a7q53v, dir: .,         target: FaseFiel }
+          - { name: background,        ref: claude/project-thread-crhbqb, zref: claude/project-thread-a7q53v, dir: voxsync,   target: VoxSync }
           - { name: drums,             ref: claude/project-thread-9f0dg7, zref: claude/project-thread-a7q53v, dir: drums,     target: PimpMyDrums }
           - { name: level,             ref: claude/project-thread-ewiyfz, zref: claude/project-thread-a7q53v, dir: level,     target: PimpMyLevel }
           - { name: drum-level,        ref: claude/project-thread-dfqoxd, zref: claude/project-thread-a7q53v, dir: drumlevel, target: LACHDrumLevel }
@@ -87,7 +88,7 @@ jobs:
           mkdir -p root/VST3 root/support
           for z in dl/vst3-*/plugin.zip; do ditto -x -k "$z" root/VST3; done
           ls root/VST3
-          test "$(ls -d root/VST3/*.vst3 | wc -l | tr -d ' ')" = 16
+          test "$(ls -d root/VST3/*.vst3 | wc -l | tr -d ' ')" = 17
           # LACH Uninstall app (newest release build) -> /Applications
           curl -fsSL -o uninstall.zip https://github.com/LeoCastiblanco/fase-fiel/releases/download/desinstalador-descarga/LACH-Uninstall-macOS.zip
           mkdir -p un && ditto -x -k uninstall.zip un
