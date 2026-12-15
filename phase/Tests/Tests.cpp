@@ -51,11 +51,17 @@ void run (PhaseProcessor& p, double seconds, Gen gen, std::function<void()> tick
 
 juce::String fmt (float v) { return juce::String (v, 3); }
 
-std::vector<lph::Advice> adviceOf (PhaseProcessor& p, float lagMs[3])
+std::vector<lph::Advice> adviceOf (PhaseProcessor& p, float lagMs[lph::numBands])
 {
-    lph::BandStats st[4];
-    for (int b = 0; b < 4; ++b) st[b] = p.analyzer.get (b);
-    return lph::makeAdvice (st, lagMs, 150.0f, 4000.0f);
+    lph::BandStats st[lph::numBands + 1];
+    for (int b = 0; b <= lph::numBands; ++b) st[b] = p.analyzer.get (b);
+    return lph::makeAdvice (st, lagMs, lph::defaultSplits);
+}
+
+void setParam (PhaseProcessor& p, const juce::String& id, float value)
+{
+    auto* prm = p.apvts.getParameter (id);
+    prm->setValueNotifyingHost (prm->convertTo0to1 (value));
 }
 
 bool adviceHas (const std::vector<lph::Advice>& a, const juce::String& word)
@@ -78,15 +84,15 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     if (lach::helpShotRequested<PhaseProcessor>()) return 0;
     juce::Random rnd (7);
-    float noLag[3] = { 0, 0, 0 };
+    float noLag[lph::numBands] = {};
 
     std::cout << "Mono signal: every band at +1" << std::endl;
     {
         auto p = fresh();
         run (*p, 3.0, [&] (int, float& l, float& r) { l = r = rnd.nextFloat() * 0.4f - 0.2f; });
-        for (int b = 0; b < 4; ++b)
+        for (int b = 0; b <= lph::numBands; ++b)
             check (p->analyzer.get (b).corr > 0.98f, "band " + juce::String (b) + " corr " + fmt (p->analyzer.get (b).corr));
-        check (std::abs (p->analyzer.get (lph::lows).monoLossDb) < 0.1f, "no loss in mono");
+        check (std::abs (p->analyzer.get (lph::subs).monoLossDb) < 0.1f, "no loss in mono");
         auto a = adviceOf (*p, noLag);
         check (adviceHas (a, "mono"), "advice: mix is almost mono (" + a[0].title + ")");
     }
@@ -95,7 +101,7 @@ int main (int argc, char** argv)
     {
         auto p = fresh();
         run (*p, 3.0, [&] (int, float& l, float& r) { l = rnd.nextFloat() * 0.4f - 0.2f; r = -l; });
-        for (int b = 0; b < 4; ++b)
+        for (int b = 0; b <= lph::numBands; ++b)
             check (p->analyzer.get (b).corr < -0.98f, "band " + juce::String (b) + " corr " + fmt (p->analyzer.get (b).corr));
         auto a = adviceOf (*p, noLag);
         check (! a.empty() && a[0].level == lph::Advice::bad && a[0].title.containsIgnoreCase ("polaridad"), "first advice: " + a[0].title);
@@ -105,12 +111,12 @@ int main (int argc, char** argv)
     {
         auto p = fresh();
         run (*p, 4.0, [&] (int, float& l, float& r) { l = rnd.nextFloat() * 0.4f - 0.2f; r = rnd.nextFloat() * 0.4f - 0.2f; });
-        for (int b = 0; b < 4; ++b)
+        for (int b = 0; b <= lph::numBands; ++b)
             check (std::abs (p->analyzer.get (b).corr) < 0.15f, "band " + juce::String (b) + " corr " + fmt (p->analyzer.get (b).corr));
         check (std::abs (p->analyzer.get (lph::full).monoLossDb + 3.0f) < 0.6f, "about -3 dB in mono: " + fmt (p->analyzer.get (lph::full).monoLossDb));
     }
 
-    std::cout << "Wide lows only (mids and highs mono): only the lows complain" << std::endl;
+    std::cout << "Wide subs only (everything above mono): only the low bands complain; MONO on subs fixes it" << std::endl;
     {
         auto p = fresh();
         Filter lpA (juce::IIRCoefficients::makeLowPass (sr, 70.0)), lpB (juce::IIRCoefficients::makeLowPass (sr, 70.0));
@@ -121,14 +127,50 @@ int main (int argc, char** argv)
             l = common + lpA (rnd.nextFloat() - 0.5f) * 1.5f;
             r = common + lpB (rnd.nextFloat() - 0.5f) * 1.5f;
         });
-        const auto lo = p->analyzer.get (lph::lows), mi = p->analyzer.get (lph::mids), hi = p->analyzer.get (lph::highs);
-        check (lo.corr < 0.3f, "lows corr " + fmt (lo.corr));
+        const auto lo = p->analyzer.get (lph::subs), mi = p->analyzer.get (lph::mids), hi = p->analyzer.get (lph::highs);
+        check (lo.corr < 0.3f, "subs corr " + fmt (lo.corr));
         check (mi.corr > 0.9f, "mids corr " + fmt (mi.corr));
         check (hi.corr > 0.95f, "highs corr " + fmt (hi.corr));
         auto a = adviceOf (*p, noLag);
         bool onlyLows = ! a.empty();
-        for (auto& x : a) onlyLows = onlyLows && x.band == lph::lows;
-        check (onlyLows, "advice only about the lows: " + a[0].title);
+        for (auto& x : a) onlyLows = onlyLows && x.band >= 0 && x.band <= lph::lowMids;
+        check (onlyLows, "advice only about the low bands: " + a[0].title);
+        check (a[0].text.contains ("MONO"), "advice points to the MONO button");
+
+        setParam (*p, "mono1", 1.0f);
+        setParam (*p, "mono2", 1.0f);
+        run (*p, 4.0, [&] (int, float& l, float& r)
+        {
+            const float common = hp (rnd.nextFloat() - 0.5f) * 0.3f;
+            l = common + lpA (rnd.nextFloat() - 0.5f) * 1.5f;
+            r = common + lpB (rnd.nextFloat() - 0.5f) * 1.5f;
+        });
+        check (p->analyzer.get (lph::subs).corr > 0.97f, "with MONO on subs and low mids: subs corr " + fmt (p->analyzer.get (lph::subs).corr));
+        check (p->analyzer.get (lph::highs).corr > 0.95f, "highs still fine: " + fmt (p->analyzer.get (lph::highs).corr));
+        check (p->isFixing(), "fix light on");
+    }
+
+    std::cout << "Width: 0 % on every band = mono, 150 % = wider" << std::endl;
+    {
+        auto p = fresh();
+        for (int k = 1; k <= lph::numBands; ++k) setParam (*p, "w" + juce::String (k), 0.0f);
+        run (*p, 3.0, [&] (int, float& l, float& r) { l = rnd.nextFloat() * 0.4f - 0.2f; r = rnd.nextFloat() * 0.4f - 0.2f; });
+        check (p->analyzer.get (lph::full).corr > 0.98f, "0 %: mono, corr " + fmt (p->analyzer.get (lph::full).corr));
+        for (int k = 1; k <= lph::numBands; ++k) setParam (*p, "w" + juce::String (k), 1.5f);
+        Filter lp (juce::IIRCoefficients::makeLowPass (sr, 3000.0));
+        run (*p, 3.0, [&] (int, float& l, float& r) { const float c = lp (rnd.nextFloat() - 0.5f); l = c + 0.3f * (rnd.nextFloat() - 0.5f) * 0.2f; r = c; });
+        const float wide = p->analyzer.get (lph::full).width;
+        auto q = fresh();
+        run (*q, 3.0, [&] (int, float& l, float& r) { const float c = lp (rnd.nextFloat() - 0.5f); l = c + 0.3f * (rnd.nextFloat() - 0.5f) * 0.2f; r = c; });
+        check (wide > q->analyzer.get (lph::full).width * 1.5f, "150 %: wider (" + fmt (wide) + " vs " + fmt (q->analyzer.get (lph::full).width) + ")");
+    }
+
+    std::cout << "Polarity button fixes a flipped side" << std::endl;
+    {
+        auto p = fresh();
+        setParam (*p, "flipr", 1.0f);
+        run (*p, 2.0, [&] (int, float& l, float& r) { l = rnd.nextFloat() * 0.4f - 0.2f; r = -l; });
+        check (p->analyzer.get (lph::full).corr > 0.98f, "corr after flip " + fmt (p->analyzer.get (lph::full).corr));
     }
 
     std::cout << "Right side 1 ms late in the mids: the delay is found" << std::endl;
@@ -147,7 +189,8 @@ int main (int argc, char** argv)
         });
         const int lag = p->analyzer.estimateLag (lph::mids);
         check (std::abs (lag - 48) <= 1, "lag " + juce::String (lag) + " samples (expected 48)");
-        float lagMs[3] = { 0, (float) (lag * 1000.0 / sr), 0 };
+        float lagMs[lph::numBands] = {};
+        lagMs[lph::mids] = (float) (lag * 1000.0 / sr);
         auto a = adviceOf (*p, lagMs);
         check (adviceHas (a, "tarde"), "advice mentions the late side");
     }
@@ -172,10 +215,10 @@ int main (int argc, char** argv)
         auto h = phaseHelp();
         juce::String all = h.plugin + h.summary;
         for (auto& s : h.sections) { all += s.title; for (auto& i : s.items) all += i.name + i.text; }
-        float lag[3] = { 0.5f, 0.5f, 0.5f };
-        lph::BandStats st[4];
+        float lag[lph::numBands] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+        lph::BandStats st[lph::numBands + 1];
         for (auto& s : st) { s.active = true; s.levelDb = -20; s.corr = -0.5f; s.balanceDb = 4.0f; s.monoLossDb = -6.0f; }
-        for (auto& a : lph::makeAdvice (st, lag, 150, 4000)) all += a.title + a.text;
+        for (auto& a : lph::makeAdvice (st, lag, lph::defaultSplits)) all += a.title + a.text;
         check (! all.contains (juce::String::fromUTF8 ("\xc3\x83")) && ! all.contains (juce::String::fromUTF8 ("\xc3\x82")), "no broken accents in help or advice");
     }
 
@@ -205,7 +248,7 @@ int main (int argc, char** argv)
             (void) lpB;
         }, [&] { editor->refreshNow(); });
         editor->refreshNow();
-        for (int b = 0; b < 4; ++b)
+        for (int b = 0; b <= lph::numBands; ++b)
         {
             auto st = p->analyzer.get (b);
             std::cout << "  band " << b << " corr " << st.corr << " loss " << st.monoLossDb << " width " << st.width << std::endl;

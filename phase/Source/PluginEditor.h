@@ -5,11 +5,13 @@
 #include "LachHelp.h"
 
 //==============================================================================
-/** Metal knobs and dark buttons. */
+/** Round knobs with a white arc, dark buttons, thin width sliders. */
 class PhaseLook : public juce::LookAndFeel_V4
 {
 public:
     PhaseLook();
+    void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float minPos, float maxPos,
+                           juce::Slider::SliderStyle, juce::Slider&) override;
     void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos,
                            float startAngle, float endAngle, juce::Slider&) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
@@ -61,7 +63,8 @@ private:
 class BandStrip : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    BandStrip (int band);
+    BandStrip (PhaseProcessor&, int band);
+    void resized() override;
     void setStats (const lph::BandStats&);
     void setRange (float fromHz, float toHz);
     void setSelected (bool s) { if (s != selected) { selected = s; repaint(); } }
@@ -72,6 +75,11 @@ public:
 private:
     int band;
     bool selected = false;
+    // The fixes for this band: MONO and ANCHO.
+    juce::TextButton monoButton { "MONO" };
+    juce::Slider widthSlider;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> monoAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> widthAtt;
     lph::BandStats st;
     float minHold = 1.0f;
     int minHoldTicks = 0;
@@ -87,19 +95,19 @@ class TimeGraph : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     TimeGraph();
-    void push (const lph::BandStats st[3]);
+    void push (const lph::BandStats st[lph::numBands]);
     void setSolo (int band) { solo = band; repaint(); }
     void paint (juce::Graphics&) override;
 
     static constexpr int size = 450;
 private:
-    std::array<std::array<float, size>, 3> hist {};
-    std::array<std::array<bool, size>, 3> on {};
+    std::array<std::array<float, size>, lph::numBands> hist {};
+    std::array<std::array<bool, size>, lph::numBands> on {};
     int pos = 0, count = 0, solo = -1;
 };
 
 //==============================================================================
-/** Pill switch: TODAS / GRAVES / MEDIOS / AGUDOS (what the image and the graph show). */
+/** Pill switch: Todas / Subs / M. bajos / Medios / M. altos / Agudos (what the image and the graph show). */
 class PillSelector : public juce::Component
 {
 public:
@@ -133,10 +141,12 @@ class AdvicePanel : public juce::Component
 {
 public:
     void setAdvice (std::vector<lph::Advice>);
+    void setFixing (bool f) { if (f != fixing) { fixing = f; repaint(); } }
     void paint (juce::Graphics&) override;
 
 private:
     std::vector<lph::Advice> items;
+    bool fixing = false;
 };
 
 //==============================================================================
@@ -180,13 +190,17 @@ private:
     juce::TextButton undoButton, redoButton;
     StereoScope scope;
     TotalMeter total;
-    std::array<std::unique_ptr<BandStrip>, 3> strips;
+    std::array<std::unique_ptr<BandStrip>, lph::numBands> strips;
     TimeGraph graph;
     PillSelector pills;
+    juce::TextButton flipL { juce::String::fromUTF8 ("\xc3\x98 L") }, flipR { juce::String::fromUTF8 ("\xc3\x98 R") };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flipLAtt, flipRAtt;
+    bool shownFixing = false;
     AdvicePanel advice;
-    LabelledKnob lowKnob, highKnob, respKnob;
+    std::array<std::unique_ptr<LabelledKnob>, lph::numSplits> splitKnobs;
+    LabelledKnob respKnob;
     int solo = -1, ticks = 0;
-    float lagMs[3] {};
+    float lagMs[lph::numBands] {};
 };
 
 //==============================================================================

@@ -4,46 +4,31 @@
 
 namespace
 {
-// Look of the plugin. Three styles were drawn for LEO to choose from (LACH_PHASE_THEME in the tests).
+// Look of the plugin (LEO picked the modern, flat style with the running graph).
 struct Theme
 {
     juce::Colour bgTop, bgBottom, edge, faceText, faceDim, text, textDim, accent,
                  panelTop, panelBottom, bezelTop, bezelBottom, tubeCentre, tubeEdge, grid,
                  capLight, capDark, skirtLight, skirtDark, pointer, btnTop, btnBottom, btnText;
-    juce::Colour bands[3];
-    bool screws = true, brushed = true, wood = false, flat = false;
+    juce::Colour bands[lph::numBands];
+    bool screws = false, brushed = false, wood = false, flat = true;
 };
-Theme makeTheme (int i)
+Theme makeTheme()
 {
     using C = juce::Colour;
-    if (i == 1) // Vintage: cream faceplate, walnut sides, green tube, bakelite knobs
-        return { C (0xffeee5cf), C (0xffd8cbac), C (0xffb3a487), C (0xff2b231c), C (0xff7d6c56), C (0xffefe6d2), C (0xff9a9080), C (0xffd0612e),
-                 C (0xff221d19), C (0xff16130f), C (0xffd9c9a3), C (0xff8a7752), C (0xff0f1d12), C (0xff040805), C (0xffa8f0b0),
-                 C (0xff3a332d), C (0xff0d0b09), C (0xff2a241f), C (0xff0a0807), C (0xfff1e6cc), C (0xfff4ecd9), C (0xffd2c4a2), C (0xff3a2f24),
-                 { C (0xffffb347), C (0xffc4f08a), C (0xff7fe0d0) }, true, false, true, false };
-    if (i == 2) // Modern: flat charcoal, light-blue line, white arcs (LEO's reference picture)
-        return { C (0xff18191b), C (0xff141517), C (0xff2a2b2f), C (0xffe9eaec), C (0xff7d7f86), C (0xffe9eaec), C (0xff7d7f86), C (0xff7cc4f0),
-                 C (0xff1c1d20), C (0xff1a1b1e), C (0xff1c1d20), C (0xff1c1d20), C (0xff101114), C (0xff0b0b0d), C (0xffaeb7c8),
-                 C (0xff2b2c2f), C (0xff1b1c1e), C (0xff2b2c2f), C (0xff1b1c1e), C (0xffe9eaec), C (0xff26272a), C (0xff1f2023), C (0xffe9eaec),
-                 { C (0xff6fc3f5), C (0xff8be0b5), C (0xffd0a6ff) }, false, false, false, true };
-    // Studio hardware (first design): dark brushed metal, teal
-    return { C (0xff262a30), C (0xff15171b), C (0xff3a3f47), C (0xffece7dc), C (0xff8f949c), C (0xffece7dc), C (0xff8f949c), C (0xff3fd0c0),
-             C (0xff1c1f24), C (0xff131518), C (0xff4b5058), C (0xff1b1e22), C (0xff0c1714), C (0xff030505), C (0xff9fe8d8),
-             C (0xffd3d7dd), C (0xff5a6068), C (0xff5c626b), C (0xff1c1f23), C (0xff111316), C (0xff3a3f47), C (0xff22262b), C (0xffece7dc),
-             { C (0xffffa040), C (0xff9be564), C (0xff5ec8ff) }, true, true, false, false };
+    return { C (0xff18191b), C (0xff141517), C (0xff2a2b2f), C (0xffe9eaec), C (0xff7d7f86), C (0xffe9eaec), C (0xff7d7f86), C (0xff7cc4f0),
+             C (0xff1c1d20), C (0xff1a1b1e), C (0xff1c1d20), C (0xff1c1d20), C (0xff101114), C (0xff0b0b0d), C (0xffaeb7c8),
+             C (0xff2b2c2f), C (0xff1b1c1e), C (0xff2b2c2f), C (0xff1b1c1e), C (0xffe9eaec), C (0xff26272a), C (0xff1f2023), C (0xffe9eaec),
+             { C (0xff4f8dff), C (0xff6fc3f5), C (0xff8be0b5), C (0xfff5d76f), C (0xffd0a6ff) } };
 }
-int themeIndex()
-{
-    return juce::jlimit (0, 2, juce::SystemStats::getEnvironmentVariable ("LACH_PHASE_THEME", "0").getIntValue());
-}
-const Theme T = makeTheme (themeIndex());
+const Theme T = makeTheme();
 const juce::Colour& bgTop = T.bgTop; const juce::Colour& bgBottom = T.bgBottom; const juce::Colour& edge = T.edge;
 const juce::Colour& text = T.text; const juce::Colour& textDim = T.textDim; const juce::Colour& accent = T.accent;
 const juce::Colour green (0xff3ddc6a), yellow (0xffffd23f), red (0xffff4d4d);
 
 juce::Colour bandColour (int b)
 {
-    return b >= 0 && b < 3 ? T.bands[b] : accent;
+    return b >= 0 && b < lph::numBands ? T.bands[b] : accent;
 }
 juce::Colour zoneColour (int z) { return z == 0 ? green : z == 1 ? yellow : red; }
 
@@ -57,16 +42,8 @@ juce::Font wide (float h, float kern = 0.08f, bool bold = true)
 }
 juce::Font plain (float h) { return juce::Font (juce::FontOptions (h)); }
 
-juce::String bandTitle (int b)
-{
-    switch (b)
-    {
-        case lph::lows:  return "GRAVES";
-        case lph::mids:  return "MEDIOS";
-        case lph::highs: return "AGUDOS";
-        default:         return "TOTAL";
-    }
-}
+using lph::bandTitle;
+
 juce::String hzText (float f)
 {
     if (f >= 1000.0f) return juce::String (f / 1000.0f, 1).replaceCharacter ('.', ',').replace (",0", "") + " kHz";
@@ -270,12 +247,36 @@ void PhaseLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h,
     g.fillPath (p, juce::AffineTransform::rotation (angle).translated (c));
 }
 
+void PhaseLook::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
+                                  juce::Slider::SliderStyle, juce::Slider& sl)
+{
+    const auto r = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h);
+    const float cy = r.getCentreY();
+    g.setColour (juce::Colour (0xff0e0f11));
+    g.fillRoundedRectangle (r.getX(), cy - 2.0f, r.getWidth(), 4.0f, 2.0f);
+    // 100 % mark, and the fill from it to the value.
+    const float x100 = r.getX() + r.getWidth() * (float) sl.valueToProportionOfLength (1.0);
+    const auto col = sl.findColour (juce::Slider::thumbColourId);
+    g.setColour (col.withAlpha (0.7f));
+    g.fillRect (juce::jmin (x100, pos), cy - 2.0f, std::abs (pos - x100), 4.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.35f));
+    g.fillRect (x100 - 0.5f, cy - 5.0f, 1.0f, 10.0f);
+    g.setColour (juce::Colours::white);
+    g.fillEllipse (pos - 6.0f, cy - 6.0f, 12.0f, 12.0f);
+}
+
 void PhaseLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
     auto r = b.getLocalBounds().toFloat().reduced (0.5f);
     g.setGradientFill (juce::ColourGradient (down ? T.btnBottom.darker (0.3f) : T.btnTop, 0, r.getY(),
                                              down ? T.btnBottom : T.btnBottom, 0, r.getBottom(), false));
     g.fillRoundedRectangle (r, 4.0f);
+    if (b.getToggleState())
+    {
+        const auto on = b.findColour (juce::TextButton::buttonOnColourId);
+        g.setColour (on.withAlpha (0.9f));
+        g.fillRoundedRectangle (r, 4.0f);
+    }
     g.setColour (juce::Colours::black.withAlpha (0.7f));
     g.drawRoundedRectangle (r, 4.0f, 1.0f);
     g.setColour (juce::Colours::white.withAlpha (over && b.isEnabled() ? 0.18f : 0.08f));
@@ -285,7 +286,7 @@ void PhaseLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const 
 void PhaseLook::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
     g.setFont (wide (11.0f, 0.12f));
-    g.setColour (b.isEnabled() ? T.btnText : T.btnText.withAlpha (0.35f));
+    g.setColour (b.getToggleState() ? juce::Colour (0xff111214) : b.isEnabled() ? T.btnText : T.btnText.withAlpha (0.35f));
     g.drawText (b.getButtonText(), b.getLocalBounds(), juce::Justification::centred, false);
 }
 
@@ -314,11 +315,11 @@ void LabelledKnob::paintOverChildren (juce::Graphics& g)
 {
     if (! T.flat) return;
     auto r = slider.getBounds().toFloat();
-    g.setFont (juce::Font (juce::FontOptions (13.5f)));
+    g.setFont (juce::Font (juce::FontOptions (11.5f)));
     g.setColour (T.faceText);
     juce::StringArray words;
     words.addTokens (title, " ", "");
-    const float lh = 15.0f, y0 = r.getCentreY() - lh * (float) words.size() * 0.5f;
+    const float lh = 13.0f, y0 = r.getCentreY() - lh * (float) words.size() * 0.5f;
     for (int i = 0; i < words.size(); ++i)
         g.drawText (words[i].substring (0, 1) + words[i].substring (1).toLowerCase(),
                     juce::Rectangle<float> (r.getX(), y0 + lh * (float) i, r.getWidth(), lh), juce::Justification::centred, false);
@@ -504,7 +505,7 @@ void StereoScope::paint (juce::Graphics& g)
 
     // Legend / solo.
     auto legend = juce::Rectangle<float> (s.getX() + 12, s.getBottom() - 22, s.getWidth() - 24, 14);
-    g.setFont (wide (9.5f, 0.12f));
+    g.setFont (wide (8.5f, 0.08f));
     if (solo < 0)
     {
         float x = legend.getX();
@@ -513,8 +514,9 @@ void StereoScope::paint (juce::Graphics& g)
             g.setColour (bandColour (bnd));
             g.fillEllipse (x, legend.getCentreY() - 3.5f, 7.0f, 7.0f);
             g.setColour (bandColour (bnd).withAlpha (0.8f));
-            g.drawText (bandTitle (bnd), juce::Rectangle<float> (x + 11, legend.getY(), 70, legend.getHeight()), juce::Justification::centredLeft, false);
-            x += 80.0f;
+            const char* shortNames[] = { "SUBS", "M.BAJOS", "MEDIOS", "M.ALTOS", "AGUDOS" };
+            g.drawText (shortNames[bnd], juce::Rectangle<float> (x + 10, legend.getY(), 62, legend.getHeight()), juce::Justification::centredLeft, false);
+            x += 72.0f;
         }
     }
     else
@@ -535,22 +537,41 @@ void StereoScope::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-BandStrip::BandStrip (int b) : band (b)
+BandStrip::BandStrip (PhaseProcessor& p, int b) : band (b)
 {
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
-    setTooltip (u8 ("Correlación de fase de los ") + bandTitle (b).toLowerCase()
+    setTooltip (u8 ("Correlación de fase de ") + lph::bandInSentence (b)
                 + u8 (". +1: igual en los dos lados (perfecto en mono). 0: muy ancho. Negativo: se cancela en mono. "
-                      "Clic: ver solo esta banda en la imagen estéreo."));
+                      "Clic: ver solo esta banda en la imagen y en la gráfica."));
+    const auto id = juce::String (b + 1);
+    monoButton.setClickingTogglesState (true);
+    monoButton.setTooltip (u8 ("Pone esta banda en mono (lo mismo a la izquierda y a la derecha). Ideal para subs y medios bajos."));
+    monoButton.onClick = [&p] { p.undoManager.beginNewTransaction(); };
+    monoButton.setColour (juce::TextButton::buttonOnColourId, bandColour (b));
+    addAndMakeVisible (monoButton);
+    monoAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "mono" + id, monoButton);
+    widthSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    widthSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    widthSlider.setTooltip (u8 ("ANCHO de esta banda. 100 %: como viene. Menos: más al centro (0 % = mono). Más: más abierta. Doble clic: 100 %."));
+    widthSlider.setColour (juce::Slider::thumbColourId, bandColour (b));
+    widthSlider.onDragStart = [&p] { p.undoManager.beginNewTransaction(); };
+    widthSlider.onValueChange = [this] { repaint(); };
+    addAndMakeVisible (widthSlider);
+    widthAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "w" + id, widthSlider);
+    widthSlider.setDoubleClickReturnValue (true, 1.0);
+}
+
+void BandStrip::resized()
+{
+    auto r = getLocalBounds().reduced (10, 10);
+    monoButton.setBounds (r.removeFromBottom (24));
+    r.removeFromBottom (6);
+    widthSlider.setBounds (r.removeFromBottom (16));
 }
 
 void BandStrip::setStats (const lph::BandStats& s)
 {
     st = s;
-    const float v = s.active ? s.corr : 1.0f;
-    if (v <= minHold || --minHoldTicks <= 0) { minHold = v; minHoldTicks = 90; }
-    history[(size_t) histPos] = v;
-    histPos = (histPos + 1) % (int) history.size();
-    histCount = juce::jmin (histCount + 1, (int) history.size());
     repaint();
 }
 
@@ -568,108 +589,68 @@ void BandStrip::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
     const auto col = bandColour (band);
-    if (T.flat)
-    {
-        // Modern card: name, big number, a thin meter and two numbers.
-        g.setColour (selected ? T.panelTop.brighter (0.12f) : T.panelTop);
-        g.fillRoundedRectangle (r, 10.0f);
-        if (selected) { g.setColour (col.withAlpha (0.7f)); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.2f); }
-        r.reduce (14.0f, 10.0f);
-        auto top = r.removeFromTop (18.0f);
-        const auto zc = st.active ? zoneColour (lph::zoneOf (band, st.corr)) : textDim.withAlpha (0.4f);
-        g.setColour (zc);
-        g.fillEllipse (top.getX(), top.getCentreY() - 4.0f, 8.0f, 8.0f);
-        g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
-        g.setColour (col);
-        g.drawText (bandTitle (band).substring (0, 1) + bandTitle (band).substring (1).toLowerCase(), top.withTrimmedLeft (14.0f), juce::Justification::centredLeft, false);
-        g.setFont (juce::Font (juce::FontOptions (11.0f)));
-        g.setColour (textDim);
-        juce::String range = band == lph::lows ? u8 ("< ") + hzText (lo) : band == lph::highs ? u8 ("> ") + hzText (hi) : hzText (lo) + u8 ("–") + hzText (hi);
-        g.drawText (range, top, juce::Justification::centredRight, false);
-        g.setFont (juce::Font (juce::FontOptions (30.0f)));
-        g.setColour (zc);
-        g.drawText (st.active ? signedText (st.corr, 2) : u8 ("—"), r.removeFromTop (38.0f), juce::Justification::centredLeft, false);
-        auto bar = r.removeFromTop (5.0f);
-        g.setColour (juce::Colour (0xff0e0f11));
-        g.fillRoundedRectangle (bar, 2.5f);
-        if (st.active)
-        {
-            const float x0 = bar.getCentreX(), x1 = bar.getX() + bar.getWidth() * (st.corr + 1.0f) * 0.5f;
-            g.setColour (zc);
-            g.fillRoundedRectangle (juce::Rectangle<float> (juce::jmin (x0, x1), bar.getY(), std::abs (x1 - x0) + 1.0f, bar.getHeight()), 2.5f);
-        }
-        g.setColour (juce::Colours::white.withAlpha (0.25f));
-        g.fillRect (bar.getCentreX() - 0.5f, bar.getY() - 2.0f, 1.0f, bar.getHeight() + 4.0f);
-        r.removeFromTop (8.0f);
-        g.setFont (juce::Font (juce::FontOptions (11.5f)));
-        auto row = [&] (const juce::String& k, const juce::String& v)
-        {
-            auto rr = r.removeFromTop (16.0f);
-            g.setColour (textDim);
-            g.drawText (k, rr, juce::Justification::centredLeft, false);
-            g.setColour (text);
-            g.drawText (v, rr, juce::Justification::centredRight, false);
-        };
-        row ("En mono", st.active ? signedText (st.monoLossDb, 1) + " dB" : u8 ("—"));
-        row ("Ancho", st.active ? juce::String (juce::roundToInt (st.width * 100.0f)) + " %" : u8 ("—"));
-        return;
-    }
-    // Panel inset.
-    g.setGradientFill (juce::ColourGradient (T.panelTop, 0, r.getY(), T.panelBottom, 0, r.getBottom(), false));
-    g.fillRoundedRectangle (r, 8.0f);
-    g.setColour (selected ? col.withAlpha (0.8f) : juce::Colours::black.withAlpha (0.7f));
-    g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, selected ? 1.6f : 1.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.05f));
-    g.drawLine (r.getX() + 8, r.getY() + 1.5f, r.getRight() - 8, r.getY() + 1.5f, 1.0f);
+    g.setColour (selected ? T.panelTop.brighter (0.12f) : T.panelTop);
+    g.fillRoundedRectangle (r, 10.0f);
+    if (selected) { g.setColour (col.withAlpha (0.7f)); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.2f); }
+    r.reduce (10.0f, 9.0f);
 
-    r.reduce (14.0f, 10.0f);
-    // Name, LED and range.
-    auto left = r.removeFromLeft (112.0f);
+    // Name and range.
+    auto top = r.removeFromTop (16.0f);
+    const auto zc = st.active ? zoneColour (lph::zoneOf (band, st.corr)) : textDim.withAlpha (0.4f);
+    g.setColour (zc);
+    g.fillEllipse (top.getX(), top.getCentreY() - 3.5f, 7.0f, 7.0f);
+    g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::bold)));
+    g.setColour (col);
+    const auto t = bandTitle (band);
+    g.drawText (t.substring (0, 1) + t.substring (1).toLowerCase(), top.withTrimmedLeft (12.0f), juce::Justification::centredLeft, false);
+    g.setFont (juce::Font (juce::FontOptions (10.5f)));
+    g.setColour (textDim);
+    juce::String range = band == 0 ? u8 ("hasta ") + hzText (hi)
+                       : band == lph::numBands - 1 ? u8 ("desde ") + hzText (lo)
+                       : hzText (lo) + u8 (" – ") + hzText (hi);
+    g.drawText (range, r.removeFromTop (14.0f), juce::Justification::centredLeft, false);
+
+    // Big number and a thin meter (centre = 0).
+    g.setFont (juce::Font (juce::FontOptions (27.0f)));
+    g.setColour (zc);
+    g.drawText (st.active ? signedText (st.corr, 2) : u8 ("—"), r.removeFromTop (34.0f), juce::Justification::centredLeft, false);
+    auto bar = r.removeFromTop (5.0f);
+    g.setColour (juce::Colour (0xff0e0f11));
+    g.fillRoundedRectangle (bar, 2.5f);
+    if (st.active)
     {
-        auto led = juce::Rectangle<float> (left.getX(), left.getY() + 4.0f, 10.0f, 10.0f);
-        const auto zc = st.active ? zoneColour (lph::zoneOf (band, st.corr)) : textDim.withAlpha (0.3f);
-        g.setColour (zc.withAlpha (0.3f));
-        g.fillEllipse (led.expanded (3.0f));
-        g.setGradientFill (juce::ColourGradient (zc.brighter (0.6f), led.getX(), led.getY(), zc.darker (0.4f), led.getRight(), led.getBottom(), true));
-        g.fillEllipse (led);
-        g.setFont (wide (16.0f, 0.14f));
-        g.setColour (col);
-        g.drawText (bandTitle (band), juce::Rectangle<float> (left.getX() + 18, left.getY(), 100, 18), juce::Justification::centredLeft, false);
-        g.setFont (plain (11.0f));
-        g.setColour (textDim);
-        juce::String range = band == lph::lows ? u8 ("hasta ") + hzText (lo)
-                           : band == lph::highs ? u8 ("desde ") + hzText (hi)
-                           : hzText (lo) + u8 (" – ") + hzText (hi);
-        g.drawText (range, juce::Rectangle<float> (left.getX(), left.getY() + 24, 110, 14), juce::Justification::centredLeft, false);
-        g.setFont (wide (9.0f, 0.1f));
-        g.setColour (selected ? col.withAlpha (0.9f) : textDim.withAlpha (0.55f));
-        g.drawText (selected ? u8 ("EN PANTALLA") : u8 ("CLIC: VER SOLO"), juce::Rectangle<float> (left.getX(), left.getBottom() - 14, 112, 12),
-                    juce::Justification::centredLeft, false);
-    }
-    // Numbers on the right.
-    auto right = r.removeFromRight (128.0f);
-    {
-        const auto zc = st.active ? zoneColour (lph::zoneOf (band, st.corr)) : textDim;
-        g.setFont (wide (28.0f, 0.02f));
+        const float x0 = bar.getCentreX(), x1 = bar.getX() + bar.getWidth() * (st.corr + 1.0f) * 0.5f;
         g.setColour (zc);
-        g.drawText (st.active ? signedText (st.corr, 2) : u8 ("—"), right.removeFromTop (32.0f), juce::Justification::centredRight, false);
-        g.setFont (plain (11.0f));
-        auto line = [&] (const juce::String& k, const juce::String& v)
-        {
-            auto row = right.removeFromTop (16.0f);
-            g.setColour (textDim);
-            g.drawText (k, row, juce::Justification::centredLeft, false);
-            g.setColour (text.withAlpha (0.9f));
-            g.drawText (v, row, juce::Justification::centredRight, false);
-        };
-        line ("EN MONO", st.active ? signedText (st.monoLossDb, 1) + " dB" : u8 ("—"));
-        line ("ANCHO", st.active ? juce::String (juce::roundToInt (st.width * 100.0f)) + " %" : u8 ("—"));
-        line ("L / R", st.active ? signedText (st.balanceDb, 1) + " dB" : u8 ("—"));
+        g.fillRoundedRectangle (juce::Rectangle<float> (juce::jmin (x0, x1), bar.getY(), std::abs (x1 - x0) + 1.0f, bar.getHeight()), 2.5f);
     }
-    r.removeFromRight (16.0f);
-    drawCorrMeter (g, r.removeFromTop (36.0f), band, st.corr, minHold, st.active);
-    r.removeFromTop (6.0f);
-    drawHistory (g, r, band, history.data(), (int) history.size(), histPos, histCount);
+    g.setColour (juce::Colours::white.withAlpha (0.25f));
+    g.fillRect (bar.getCentreX() - 0.5f, bar.getY() - 2.0f, 1.0f, bar.getHeight() + 4.0f);
+    r.removeFromTop (8.0f);
+
+    g.setFont (juce::Font (juce::FontOptions (11.0f)));
+    auto row = [&] (const juce::String& k, const juce::String& v)
+    {
+        auto rr = r.removeFromTop (15.0f);
+        g.setColour (textDim);
+        g.drawText (k, rr, juce::Justification::centredLeft, false);
+        g.setColour (text);
+        g.drawText (v, rr, juce::Justification::centredRight, false);
+    };
+    row ("En mono", st.active ? signedText (st.monoLossDb, 1) + " dB" : u8 ("—"));
+    row ("Ancho", st.active ? juce::String (juce::roundToInt (st.width * 100.0f)) + " %" : u8 ("—"));
+    row ("L / R", st.active ? signedText (st.balanceDb, 1) + " dB" : u8 ("—"));
+
+    // Fix area: a hairline, then the ANCHO value over its slider.
+    auto fixTop = (float) widthSlider.getY() - 22.0f;
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.fillRect (r.getX(), fixTop - 4.0f, r.getWidth(), 1.0f);
+    g.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::bold)));
+    g.setColour (textDim);
+    auto lab = juce::Rectangle<float> (r.getX(), fixTop, r.getWidth(), 14.0f);
+    g.drawText ("ARREGLO ANCHO", lab, juce::Justification::centredLeft, false);
+    const float w = (float) widthSlider.getValue();
+    g.setColour (std::abs (w - 1.0f) > 0.005f ? col : textDim);
+    g.drawText (juce::String (juce::roundToInt (w * 100.0f)) + " %", lab, juce::Justification::centredRight, false);
 }
 
 //==============================================================================
@@ -679,9 +660,9 @@ TimeGraph::TimeGraph()
                     "Las puntas rojas que cuelgan de arriba marcan los momentos con problemas de fase."));
 }
 
-void TimeGraph::push (const lph::BandStats st[3])
+void TimeGraph::push (const lph::BandStats st[lph::numBands])
 {
-    for (int b = 0; b < 3; ++b)
+    for (int b = 0; b < lph::numBands; ++b)
     {
         hist[(size_t) b][(size_t) pos] = st[b].active ? st[b].corr : 1.0f;
         on[(size_t) b][(size_t) pos] = st[b].active;
@@ -722,7 +703,7 @@ void TimeGraph::paint (juce::Graphics& g)
         for (int i = 0; i < count; ++i)
         {
             float worst = 0.0f;
-            for (int b = 0; b < 3; ++b)
+            for (int b = 0; b < lph::numBands; ++b)
                 if ((solo < 0 || solo == b) && active (b, i))
                     worst = juce::jmax (worst, (lph::yellowBelow (b) - at (b, i)) / (lph::yellowBelow (b) + 1.0f));
             spikes.lineTo (xAt (i), plot.getY() + plot.getHeight() * 0.42f * juce::jlimit (0.0f, 1.0f, worst));
@@ -733,7 +714,7 @@ void TimeGraph::paint (juce::Graphics& g)
         g.fillPath (spikes);
     }
 
-    for (int b = 2; b >= 0; --b)
+    for (int b = lph::numBands - 1; b >= 0; --b)
     {
         if (solo >= 0 && solo != b) continue;
         juce::Path line, area;
@@ -747,7 +728,7 @@ void TimeGraph::paint (juce::Graphics& g)
         area.lineTo (xAt (count - 1), plot.getBottom());
         area.closeSubPath();
         const auto col = bandColour (b);
-        const float fillA = solo >= 0 ? 0.32f : 0.13f;
+        const float fillA = solo >= 0 ? 0.32f : 0.08f;
         g.setGradientFill (juce::ColourGradient (col.withAlpha (fillA), 0, plot.getY(), col.withAlpha (0.0f), 0, plot.getBottom(), false));
         g.fillPath (area);
         g.setColour (col);
@@ -763,9 +744,9 @@ void PillSelector::paint (juce::Graphics& g)
     auto r = getLocalBounds().toFloat();
     g.setColour (juce::Colour (0xff0f1012));
     g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-    const float w = r.getWidth() / 4.0f;
-    const char* names[] = { "Todas", "Graves", "Medios", "Agudos" };
-    for (int i = 0; i < 4; ++i)
+    const float w = r.getWidth() / 6.0f;
+    const char* names[] = { "Todas", "Subs", "M. bajos", "Medios", "M. altos", "Agudos" };
+    for (int i = 0; i < 6; ++i)
     {
         auto seg = juce::Rectangle<float> (r.getX() + w * (float) i, r.getY(), w, r.getHeight()).reduced (3.0f);
         const bool sel = (i - 1) == selected;
@@ -783,7 +764,7 @@ void PillSelector::paint (juce::Graphics& g)
 void PillSelector::mouseUp (const juce::MouseEvent& e)
 {
     if (! e.mouseWasClicked()) return;
-    const int i = juce::jlimit (0, 3, (int) (e.position.x / ((float) getWidth() / 4.0f)));
+    const int i = juce::jlimit (0, 5, (int) (e.position.x / ((float) getWidth() / 6.0f)));
     if (onChange) onChange (i - 1);
 }
 
@@ -840,9 +821,22 @@ void AdvicePanel::paint (juce::Graphics& g)
     g.setFont (wide (12.0f, 0.2f));
     g.setColour (accent);
     g.drawText ("CONSEJOS", head, juce::Justification::centredLeft, false);
-    g.setFont (plain (10.5f));
-    g.setColour (textDim);
-    g.drawText (u8 ("se actualizan solos mientras suena"), head, juce::Justification::centredRight, false);
+    if (fixing)
+    {
+        auto badge = head.removeFromRight (150.0f).reduced (0.0f, 1.0f);
+        g.setColour (juce::Colour (0xfff5e663).withAlpha (0.15f));
+        g.fillRoundedRectangle (badge, badge.getHeight() * 0.5f);
+        g.setColour (juce::Colour (0xfff5e663));
+        g.fillEllipse (badge.getX() + 9.0f, badge.getCentreY() - 3.0f, 6.0f, 6.0f);
+        g.setFont (wide (9.5f, 0.12f));
+        g.drawText (u8 ("ARREGLOS ACTIVOS"), badge.withTrimmedLeft (20.0f), juce::Justification::centredLeft, false);
+    }
+    else
+    {
+        g.setFont (plain (10.5f));
+        g.setColour (textDim);
+        g.drawText (u8 ("el plugin no está tocando el sonido"), head, juce::Justification::centredRight, false);
+    }
     r.removeFromTop (6.0f);
 
     for (const auto& a : items)
@@ -959,11 +953,7 @@ void OutputMeter::paint (juce::Graphics& g)
 //==============================================================================
 PhasePanel::PhasePanel (PhaseProcessor& p)
     : proc (p), meter (p), scope (p),
-      lowKnob (p, "lowx", "CORTE GRAVES",
-               u8 ("Dónde terminan los graves y empiezan los medios. 150 Hz va bien para casi todo; súbelo a 200-250 Hz si quieres incluir el cuerpo del bajo. Doble clic: vuelve a 150 Hz.")),
-      highKnob (p, "highx", "CORTE AGUDOS",
-                u8 ("Dónde terminan los medios y empiezan los agudos. 4 kHz va bien para casi todo. Doble clic: vuelve a 4 kHz.")),
-      respKnob (p, "resp", "RESPUESTA",
+      respKnob (p, "resp", "Respuesta",
                 u8 ("Qué tan rápido se mueven los medidores. Corto: ves cada golpe. Largo: ves el promedio de la canción, más tranquilo. Doble clic: 0,8 s."))
 {
     setWantsKeyboardFocus (true);
@@ -973,30 +963,44 @@ PhasePanel::PhasePanel (PhaseProcessor& p)
     addAndMakeVisible (meter);
     undoButton.setButtonText ("DESHACER");
     redoButton.setButtonText ("REHACER");
-    undoButton.setTooltip (u8 ("Deshace el último cambio de perillas. Cmd+Z"));
+    undoButton.setTooltip (u8 ("Deshace el último cambio (perillas, MONO, ANCHO, polaridad). Cmd+Z"));
     redoButton.setTooltip (u8 ("Rehace lo que deshiciste. Cmd+Shift+Z"));
     undoButton.onClick = [this] { proc.undoManager.undo(); refreshNow (false); };
     redoButton.onClick = [this] { proc.undoManager.redo(); refreshNow (false); };
     addAndMakeVisible (undoButton);
     addAndMakeVisible (redoButton);
+    for (auto* f : { &flipL, &flipR })
+    {
+        f->setClickingTogglesState (true);
+        f->setColour (juce::TextButton::buttonOnColourId, red);
+        f->onClick = [this] { proc.undoManager.beginNewTransaction(); };
+        addAndMakeVisible (*f);
+    }
+    flipL.setTooltip (u8 ("Invierte la polaridad del lado izquierdo. Úsalo solo si los consejos dicen que un lado está al revés."));
+    flipR.setTooltip (u8 ("Invierte la polaridad del lado derecho. Úsalo solo si los consejos dicen que un lado está al revés."));
+    flipLAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "flipl", flipL);
+    flipRAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "flipr", flipR);
     addAndMakeVisible (scope);
     addAndMakeVisible (total);
     for (int b = 0; b < lph::numBands; ++b)
     {
-        strips[(size_t) b] = std::make_unique<BandStrip> (b);
+        strips[(size_t) b] = std::make_unique<BandStrip> (p, b);
         strips[(size_t) b]->onClick = [this] (int band) { setSolo (solo == band ? -1 : band); };
         addAndMakeVisible (*strips[(size_t) b]);
     }
     addAndMakeVisible (advice);
-    if (T.flat)
+    graph.setSolo (-1);
+    pills.onChange = [this] (int band) { setSolo (band); };
+    addAndMakeVisible (graph);
+    addAndMakeVisible (pills);
+    const char* splitTitles[] = { "Fin Subs", "Fin M.Bajos", "Fin Medios", "Fin M.Altos" };
+    for (int k = 0; k < lph::numSplits; ++k)
     {
-        graph.setSolo (-1);
-        pills.onChange = [this] (int band) { setSolo (band); };
-        addAndMakeVisible (graph);
-        addAndMakeVisible (pills);
+        splitKnobs[(size_t) k] = std::make_unique<LabelledKnob> (p, "x" + juce::String (k + 1), splitTitles[k],
+            u8 ("Dónde terminan ") + lph::bandInSentence (k) + u8 (" y empiezan ")
+            + lph::bandInSentence (k + 1) + u8 (". Doble clic: vuelve al valor de fábrica."));
+        addAndMakeVisible (*splitKnobs[(size_t) k]);
     }
-    addAndMakeVisible (lowKnob);
-    addAndMakeVisible (highKnob);
     addAndMakeVisible (respKnob);
     setSize (PhaseEditor::baseWidth, PhaseEditor::baseHeight);
     refreshNow();
@@ -1016,37 +1020,27 @@ void PhasePanel::setSolo (int band)
 
 void PhasePanel::resized()
 {
-    meter.setBounds (800, 20, 270, 44);
-    undoButton.setBounds (580, 28, 96, 28);
-    redoButton.setBounds (684, 28, 96, 28);
-    scope.setBounds (30, 86, 420, 420);
-    total.setBounds (34, 520, 412, 46);
-    lowKnob.setBounds (40, 578, 120, 104);
-    highKnob.setBounds (180, 578, 120, 104);
-    respKnob.setBounds (320, 578, 120, 104);
-    if (T.flat)
-    {
-        // Modern: the big running graph on top, the band switch, three cards, then the advice.
-        graph.setBounds (460, 86, 610, 236);
-        pills.setBounds (585, 332, 360, 32);
-        for (int b = 0; b < lph::numBands; ++b)
-            strips[(size_t) b]->setBounds (460 + b * 207, 376, 196, 134);
-        advice.setBounds (460, 520, 610, 158);
-        lowKnob.setBounds (30, 572, 130, 112);
-        highKnob.setBounds (165, 572, 130, 112);
-        respKnob.setBounds (300, 572, 130, 112);
-    }
-    else
-    {
-        for (int b = 0; b < lph::numBands; ++b)
-            strips[(size_t) b]->setBounds (474, 86 + b * 120, 596, 112);
-        advice.setBounds (474, 446, 596, 230);
-    }
+    flipL.setBounds (556, 28, 52, 28);
+    flipR.setBounds (612, 28, 52, 28);
+    undoButton.setBounds (680, 28, 90, 28);
+    redoButton.setBounds (776, 28, 90, 28);
+    meter.setBounds (880, 20, 190, 44);
+    // Left: the stereo image, the total, the knobs.
+    scope.setBounds (30, 86, 400, 400);
+    total.setBounds (34, 498, 392, 46);
+    for (int k = 0; k < lph::numSplits; ++k) splitKnobs[(size_t) k]->setBounds (30 + k * 80, 556, 80, 128);
+    respKnob.setBounds (30 + 4 * 80, 556, 80, 128);
+    // Right: the running graph, the band switch, five cards, the advice.
+    graph.setBounds (460, 86, 610, 170);
+    pills.setBounds (460, 264, 610, 30);
+    for (int b = 0; b < lph::numBands; ++b)
+        strips[(size_t) b]->setBounds (460 + juce::roundToInt ((float) b * 123.75f), 302, 115, 216);
+    advice.setBounds (460, 528, 610, 152);
     {
         float x = 30.0f;
         if (brandLogo.isValid())
             x += 26.0f * (float) brandLogo.getWidth() / (float) juce::jmax (1, brandLogo.getHeight()) + 16.0f;
-        const float w = juce::GlyphArrangement::getStringWidth (wide (24.0f, 0.12f), "LACH PHASE");
+        const float w = juce::GlyphArrangement::getStringWidth (wide (24.0f, 0.12f), "LACH PHASE PRISM");
         help.setBounds (juce::Rectangle<float> (x - 4.0f, 20.0f, w + 24.0f, 36.0f).toNearestInt());
         help.setBadgeSize (14.0f);
     }
@@ -1057,32 +1051,6 @@ void PhasePanel::paint (juce::Graphics& g)
     const auto b = getLocalBounds().toFloat();
     g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bgBottom, 0, b.getBottom(), false));
     g.fillAll();
-    if (T.brushed)
-        for (int y = 0; y < getHeight(); y += 3)
-        {
-            g.setColour (juce::Colours::white.withAlpha ((y / 3) % 2 == 0 ? 0.012f : 0.0f));
-            g.drawHorizontalLine (y, 0.0f, b.getRight());
-        }
-    if (T.wood)
-    {
-        // Walnut side cheeks with a little grain.
-        for (auto side : { b.withWidth (14.0f), b.withLeft (b.getRight() - 14.0f) })
-        {
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff6b3f22), side.getX(), 0, juce::Colour (0xff3a2012), side.getRight(), 0, false));
-            g.fillRect (side);
-            juce::Random grain (11);
-            for (int i = 0; i < 40; ++i)
-            {
-                g.setColour (juce::Colour (0xff2a160b).withAlpha (0.25f + 0.3f * grain.nextFloat()));
-                const float x = side.getX() + grain.nextFloat() * side.getWidth();
-                g.drawLine (x, 0.0f, x + grain.nextFloat() * 4.0f - 2.0f, b.getBottom(), 0.6f);
-            }
-        }
-    }
-    if (T.screws)
-     for (auto c : { juce::Point<float> (12, 12), juce::Point<float> (b.getRight() - 12, 12),
-                    juce::Point<float> (12, b.getBottom() - 12), juce::Point<float> (b.getRight() - 12, b.getBottom() - 12) })
-        drawScrew (g, c + juce::Point<float> (T.wood ? (c.x < 100 ? 12.0f : -12.0f) : 0.0f, 0.0f), 5.0f);
 
     // Header: LACH logo, the plugin's name (click it for help), a small subtitle.
     float x = 30.0f;
@@ -1090,7 +1058,7 @@ void PhasePanel::paint (juce::Graphics& g)
     {
         const float h = 26.0f, w = h * (float) brandLogo.getWidth() / (float) juce::jmax (1, brandLogo.getHeight());
         g.setColour (T.faceText);
-        g.drawImage (brandLogo, juce::Rectangle<float> (x, 25.0f, w, h), juce::RectanglePlacement::centred, T.wood); // dark logo on cream
+        g.drawImage (brandLogo, juce::Rectangle<float> (x, 25.0f, w, h), juce::RectanglePlacement::centred);
         x += w + 16.0f;
         g.setColour (T.faceDim.withAlpha (0.5f));
         g.fillRect (x - 8.0f, 24.0f, 1.0f, 28.0f);
@@ -1100,11 +1068,7 @@ void PhasePanel::paint (juce::Graphics& g)
     g.drawText ("LACH", juce::Rectangle<float> (x, 22.0f, 200.0f, 32.0f), juce::Justification::centredLeft, false);
     const float lw = juce::GlyphArrangement::getStringWidth (wide (24.0f, 0.12f), "LACH ");
     g.setColour (accent);
-    g.drawText ("PHASE", juce::Rectangle<float> (x + lw, 22.0f, 200.0f, 32.0f), juce::Justification::centredLeft, false);
-    const float nw = juce::GlyphArrangement::getStringWidth (wide (24.0f, 0.12f), "LACH PHASE");
-    g.setFont (wide (10.0f, 0.18f, false));
-    g.setColour (T.faceDim);
-    g.drawText (u8 ("FASE POR BANDAS"), juce::Rectangle<float> (x + nw + 30.0f, 30.0f, 200.0f, 18.0f), juce::Justification::centredLeft, false);
+    g.drawText ("PHASE PRISM", juce::Rectangle<float> (x + lw, 22.0f, 260.0f, 32.0f), juce::Justification::centredLeft, false);
 
     g.setColour (juce::Colours::black.withAlpha (0.5f));
     g.fillRect (24.0f, 72.0f, b.getWidth() - 48.0f, 1.0f);
@@ -1125,31 +1089,35 @@ bool PhasePanel::keyPressed (const juce::KeyPress& k)
 
 void PhasePanel::refreshNow (bool withAdvice)
 {
-    lph::BandStats st[4];
-    for (int b = 0; b < 4; ++b) st[b] = proc.analyzer.get (b);
-    const float lo = proc.apvts.getRawParameterValue ("lowx")->load();
-    const float hi = proc.apvts.getRawParameterValue ("highx")->load();
+    lph::BandStats st[lph::numBands + 1];
+    for (int b = 0; b <= lph::numBands; ++b) st[b] = proc.analyzer.get (b);
+    float hz[lph::numSplits];
+    for (int k = 0; k < lph::numSplits; ++k)
+    {
+        hz[k] = proc.apvts.getRawParameterValue ("x" + juce::String (k + 1))->load();
+        if (k > 0) hz[k] = juce::jmax (hz[k], hz[k - 1] * 1.25f);
+    }
     for (int b = 0; b < lph::numBands; ++b)
     {
         strips[(size_t) b]->setStats (st[b]);
-        strips[(size_t) b]->setRange (lo, hi);
+        strips[(size_t) b]->setRange (b > 0 ? hz[b - 1] : 0.0f, b < lph::numSplits ? hz[b] : 0.0f);
     }
     total.setStats (st[lph::full]);
-    if (T.flat) graph.push (st);
+    graph.push (st);
     scope.update();
     if (meter.update()) meter.repaint();
     undoButton.setEnabled (proc.undoManager.canUndo());
     redoButton.setEnabled (proc.undoManager.canRedo());
+    advice.setFixing (proc.isFixing());
 
     if (withAdvice)
     {
-        // One side arriving late: only worth looking for when a band isn't already in phase.
+        // One side arriving late: only looked for from the mids up (bass notes repeat so fast
+        // that any shift looks like a delay), and only when a band isn't already in phase.
         const double sr = proc.analyzer.getSampleRate();
-        // Lows are left out: bass notes repeat so fast that any shift looks like a delay.
-        lagMs[lph::lows] = 0.0f;
-        for (int b = lph::mids; b < lph::numBands; ++b)
-            lagMs[b] = (st[b].active && st[b].corr < 0.9f) ? (float) (proc.analyzer.estimateLag (b) * 1000.0 / sr) : 0.0f;
-        advice.setAdvice (lph::makeAdvice (st, lagMs, lo, hi));
+        for (int b = 0; b < lph::numBands; ++b)
+            lagMs[b] = (b >= lph::mids && st[b].active && st[b].corr < 0.9f) ? (float) (proc.analyzer.estimateLag (b) * 1000.0 / sr) : 0.0f;
+        advice.setAdvice (lph::makeAdvice (st, lagMs, hz));
     }
 }
 

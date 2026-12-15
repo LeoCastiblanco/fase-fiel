@@ -1,6 +1,7 @@
-// LACH Phase: put it on the master. It measures, band by band (lows, mids, highs), whether
-// the left and right sides are in phase, draws the stereo image and says what to fix.
-// The sound goes through untouched.
+// LACH Phase: put it on the master. It measures, band by band (subs, low mids, mids, high mids,
+// highs), whether the left and right sides are in phase, draws the stereo image and says what
+// to fix. It can also fix it: per band MONO and ANCHO (width), and flip the polarity of L or R.
+// With every fix off the sound goes through untouched, bit for bit.
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -42,15 +43,27 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     lph::PhaseAnalyzer analyzer;
 
+    /** True when some fix is changing the sound (for the light at the top). */
+    bool isFixing() const noexcept { return fixing.load(); }
+
     /** Output peak per side (linear, decays), and whether it went over 0 dBFS (stays lit until reset). */
     float getOutputLevel (int channel) const noexcept { return outMeter[(size_t) juce::jlimit (0, 1, channel)].load(); }
     bool hasClipped() const noexcept { return clipped.load(); }
     void resetClip() noexcept { clipped = false; }
 
 private:
-    std::atomic<float>* lowX = nullptr;
-    std::atomic<float>* highX = nullptr;
+    std::array<std::atomic<float>*, lph::numSplits> splitParam {};
+    std::array<std::atomic<float>*, lph::numBands> widthParam {}, monoParam {};
+    std::atomic<float>* flipL = nullptr;
+    std::atomic<float>* flipR = nullptr;
     std::atomic<float>* resp = nullptr;
+
+    // The fixer: mid and side split into the same five bands; each band's side is scaled by
+    // its width (MONO = 0). Mid goes through the same filters, so both stay lined up.
+    std::array<juce::dsp::LinkwitzRileyFilter<float>, lph::numSplits> fixSplit;
+    std::array<float, lph::numBands> gainNow {};
+    float mixNow = 0.0f;           // 0 = untouched input, 1 = fixed signal (crossfades)
+    std::atomic<bool> fixing { false };
     float shownResp = -1.0f;
     std::array<std::atomic<float>, 2> outMeter {};
     std::atomic<bool> clipped { false };

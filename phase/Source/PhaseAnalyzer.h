@@ -1,4 +1,5 @@
-// LACH Phase: the measuring part. Splits left and right into lows, mids and highs
+// LACH Phase: the measuring part. Splits left and right into five bands (subs, low mids, mids,
+// high mids, highs)
 // (Linkwitz-Riley crossovers, the same on both sides so they never add phase of their own)
 // and measures, per band, how alike the two sides are (correlation, -1 ... +1).
 #pragma once
@@ -10,8 +11,10 @@
 
 namespace lph
 {
-enum Band { lows = 0, mids = 1, highs = 2, full = 3 };
-constexpr int numBands = 3;
+enum Band { subs = 0, lowMids = 1, mids = 2, highMids = 3, highs = 4, full = 5 };
+constexpr int numBands = 5, numSplits = numBands - 1;
+/** Factory crossover points (Hz) between the bands. */
+constexpr float defaultSplits[numSplits] = { 80.0f, 300.0f, 2000.0f, 6000.0f };
 
 /** What the meters show for one band. */
 struct BandStats
@@ -40,13 +43,13 @@ public:
 
     void prepare (double sampleRate);
     void reset();
-    void setCrossovers (float lowHz, float highHz);
+    void setCrossovers (const float hz[numSplits]);
     /** How many seconds the meters average over. */
     void setResponse (float seconds);
     /** Audio thread: measures (never changes) the given samples. */
     void process (const float* left, const float* right, int numSamples);
 
-    BandStats get (int band) const;
+    BandStats get (int band) const; // 0 ... numBands - 1, or full
     double getSampleRate() const noexcept { return sampleRate; }
 
     // Scope data: the last samples of every band, left and right.
@@ -62,15 +65,15 @@ public:
 
 private:
     double sampleRate = 48000.0;
-    float lowHz = 150.0f, highHz = 4000.0f, response = 0.8f;
-    std::atomic<float> pendingLow { 150.0f }, pendingHigh { 4000.0f };
-    juce::dsp::LinkwitzRileyFilter<float> splitLow, splitHigh;
+    float splitHz[numSplits] {}, response = 0.8f;
+    std::array<std::atomic<float>, numSplits> pending;
+    std::array<juce::dsp::LinkwitzRileyFilter<float>, numSplits> split;
     double coeff = 0.999;
 
     // Running averages: L*L, R*R, L*R for each band and for the whole signal.
     struct Acc { double ll = 0, rr = 0, lr = 0; };
-    std::array<Acc, 4> acc;
-    std::array<std::array<std::atomic<float>, 3>, 4> shared; // ll, rr, lr
+    std::array<Acc, numBands + 1> acc;
+    std::array<std::array<std::atomic<float>, 3>, numBands + 1> shared; // ll, rr, lr
 
     std::vector<Frame> ring;
     std::atomic<juce::int64> written { 0 };
@@ -78,7 +81,10 @@ private:
 
 /** Builds the advice from what the meters see. lagMs: per band, how late one side is (0 = fine,
     positive = right is late). Never more than four items, worst first. */
-std::vector<Advice> makeAdvice (const BandStats stats[4], const float lagMs[numBands], float lowHz, float highHz);
+std::vector<Advice> makeAdvice (const BandStats stats[numBands + 1], const float lagMs[numBands], const float splitHz[numSplits]);
+/** Band name for the screen ("SUBS", "MEDIOS BAJOS"...) and inside a sentence ("los subs"). */
+juce::String bandTitle (int band);
+juce::String bandInSentence (int band);
 
 /** Colour zone of a correlation value for a band: 0 green, 1 yellow, 2 red. */
 int zoneOf (int band, float corr);

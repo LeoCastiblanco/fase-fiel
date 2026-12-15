@@ -29,10 +29,10 @@ endif()
 
 juce_add_plugin(LACHPhase
     COMPANY_NAME "LACH Music"
-    BUNDLE_ID com.lachmusic.lachphase
+    BUNDLE_ID com.lachmusic.lachphaseprism
     PLUGIN_MANUFACTURER_CODE Leom
     PLUGIN_CODE Lpha
-    PRODUCT_NAME "LACH Phase"
+    PRODUCT_NAME "LACH Phase Prism"
     FORMATS ${LPH_FORMATS}
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
@@ -75,7 +75,7 @@ if(LPH_BUILD_TESTS)
     juce_add_console_app(LACHPhaseTests PRODUCT_NAME "LACHPhaseTests")
     target_sources(LACHPhaseTests PRIVATE Tests/Tests.cpp ${LPH_SOURCES})
     target_compile_definitions(LACHPhaseTests PRIVATE ${LPH_DEFS}
-        JucePlugin_Name="LACH Phase")
+        JucePlugin_Name="LACH Phase Prism")
     target_link_libraries(LACHPhaseTests PRIVATE
         LACHPhaseAssets
         juce::juce_audio_utils juce::juce_dsp
