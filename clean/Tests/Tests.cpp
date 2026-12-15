@@ -446,6 +446,35 @@ int main (int argc, char** argv)
         waitFor ([&] { return ! empty.isAnalysing(); }, 60000);
         dynamic_cast<CleanEditor*> (ed2.get())->getPanel().refreshNow();
         save (*ed2, out.getSiblingFile (out.getFileNameWithoutExtension() + "-arrastrada.png"));
+        // Song playing at 120 bpm, 4/4, 5 s in: the playhead line + bar numbers show.
+        {
+            struct Head : juce::AudioPlayHead
+            {
+                juce::Optional<PositionInfo> getPosition() const override
+                {
+                    PositionInfo p;
+                    p.setIsPlaying (true);
+                    p.setTimeInSamples ((juce::int64) (5.0 * 48000.0));
+                    p.setBpm (120.0);
+                    p.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 });
+                    return p;
+                }
+            } head;
+            empty.setPlayHead (&head);
+            empty.setRateAndBufferSizeDetails (48000.0, 512);
+            empty.prepareToPlay (48000.0, 512);
+            juce::AudioBuffer<float> b (2, 512); b.clear();
+            juce::MidiBuffer m;
+            empty.processBlock (b, m);
+            const auto sp = empty.getSongPosition();
+            check (sp.playing && std::abs (sp.bpm - 120.0) < 1.0e-6 && sp.num == 4 && sp.den == 4,
+                   "song position: playing, tempo and time signature read from the host");
+            dynamic_cast<CleanEditor*> (ed2.get())->getPanel().refreshNow();
+            save (*ed2, out.getSiblingFile (out.getFileNameWithoutExtension() + "-compas.png"));
+            empty.setPlayHead (nullptr);
+            juce::AudioBuffer<float> b2 (2, 512); b2.clear();
+            empty.processBlock (b2, m);
+        }
         empty.startCapture();
         dynamic_cast<CleanEditor*> (ed2.get())->getPanel().refreshNow();
         save (*ed2, out.getSiblingFile (out.getFileNameWithoutExtension() + "-captura.png"));

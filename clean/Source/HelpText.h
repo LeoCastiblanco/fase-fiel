@@ -24,6 +24,8 @@ inline lach::HelpContent cleanHelp()
                 { u8 ("Línea amarilla (UMBRAL)"), u8 ("Lo que pase por encima de la línea suena; lo que quede por debajo se silencia. Muestra su valor en dB. "
                                                      "Arrástrala con el mouse hacia arriba (limpia más) o hacia abajo (deja pasar cosas más suaves).") },
                 { u8 ("Línea blanca delgada"), u8 ("El volumen de la pista en cada momento, en la misma escala que el UMBRAL.") },
+                { u8 ("Línea naranja"), u8 ("Dónde va la canción mientras suena. Arriba dice el COMPÁS (compás.tiempo) y el tiempo. La pantalla la sigue sola.") },
+                { u8 ("Números de arriba"), u8 ("Los compases de la canción, como en tu DAW (con el tempo y el compás que te da el DAW). Sin PLAY todavía muestra el tiempo.") },
                 { u8 ("Regla de arriba"), u8 ("El tiempo de la pista. Al lado derecho, el nombre de la pista y en cuántas partes quedó.") },
                 { u8 ("Franja de abajo"), u8 ("Te recuerda los gestos del mouse y los colores, y dice qué estás haciendo con el mouse.") },
             } },

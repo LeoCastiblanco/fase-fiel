@@ -127,6 +127,16 @@ public:
     /** Where the preview is, in seconds (-1 when not playing). */
     double getPreviewSeconds() const noexcept;
 
+    /** Where the song is (for the playhead line and the bar numbers). */
+    struct SongPosition { juce::int64 samples = 0; bool playing = false; double bpm = 0.0; int num = 4, den = 4; double rate = 44100.0; };
+    SongPosition getSongPosition() const noexcept
+    {
+        SongPosition p;
+        p.samples = songPos.load(); p.playing = songPlaying.load(); p.bpm = songBpm.load();
+        p.num = songNum.load(); p.den = songDen.load(); p.rate = currentRate;
+        return p;
+    }
+
     float getOutputLevel (int channel) const noexcept { return outMeter[juce::jlimit (0, 1, channel)].load(); }
     bool hasClipped() const noexcept { return clipped.load(); }
     void resetClip() noexcept { clipped = false; }
@@ -211,6 +221,11 @@ private:
     juce::SpinLock liveLock;
     std::atomic<bool> liveReady { false };
     float lastLiveGain = 1.0f;
+
+    std::atomic<juce::int64> songPos { 0 };
+    std::atomic<bool> songPlaying { false };
+    std::atomic<double> songBpm { 0.0 };
+    std::atomic<int> songNum { 4 }, songDen { 4 };
 
     std::atomic<float> outMeter[2] { { 0.0f }, { 0.0f } };
     std::atomic<bool> clipped { false };

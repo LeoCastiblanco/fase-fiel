@@ -158,6 +158,19 @@ void CleanScreen::tick()
         repaint();
     }
     if (pv != shownPreview) { shownPreview = pv; repaint(); }
+    const double ph = playheadSeconds();
+    if (ph != shownPlayhead)
+    {
+        shownPlayhead = ph;
+        // While the song plays, the screen follows the line (like the other LACH plugins).
+        if (ph >= 0.0 && proc.getSongPosition().playing && drag == Drag::none
+            && (ph > viewStart + viewLen * 0.92 || ph < viewStart))
+        {
+            viewStart = ph - viewLen * 0.08;
+            clampView();
+        }
+        repaint();
+    }
     if (proc.getCaptureState() != CleanProcessor::Capture::off) repaint();
 }
 
@@ -208,17 +221,42 @@ void CleanScreen::paint (juce::Graphics& g)
     auto ruler = b.reduced (8.0f, 0.0f).withHeight (rulerHeight).withTrimmedLeft (namesWidth);
     {
         const double pxPerSec = ruler.getWidth() / viewLen;
-        double step = 0.1;
-        for (double s : { 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0 })
-            if (s * pxPerSec >= 70.0) { step = s; break; } else step = s;
         g.setFont (mono (10.0f));
-        for (double t = std::ceil (viewStart / step) * step; t <= viewStart + viewLen; t += step)
+        const double spb = secondsPerBar();
+        if (spb > 0.0)
         {
-            const float x = xOf (t);
-            g.setColour (textDim.withAlpha (0.5f));
-            g.fillRect (x, ruler.getBottom() - 6.0f, 1.0f, 6.0f);
-            g.setColour (textDim.withAlpha (0.8f));
-            g.drawText (timeString (t, step < 1.0), juce::Rectangle<float> (x + 3.0f, ruler.getY() + 4.0f, 60.0f, 14.0f), juce::Justification::centredLeft, false);
+            // Bars (compases), as in the DAW: a number every few bars, a small tick on each.
+            int every = 1;
+            for (int k : { 1, 2, 4, 8, 16, 32, 64 }) { every = k; if (k * spb * pxPerSec >= 44.0) break; }
+            const double one = barOneOnTrack();
+            const int first = juce::jmax (1, (int) std::floor ((viewStart - one) / spb) + 1);
+            for (int bar = first; one + (bar - 1) * spb <= viewStart + viewLen; ++bar)
+            {
+                const float x = xOf (one + (bar - 1) * spb);
+                if (x < ruler.getX()) continue;
+                const bool labelled = ((bar - 1) % every) == 0;
+                g.setColour (textDim.withAlpha (labelled ? 0.6f : 0.25f));
+                g.fillRect (x, ruler.getBottom() - (labelled ? 8.0f : 4.0f), 1.0f, labelled ? 8.0f : 4.0f);
+                if (labelled && x + 24.0f < ruler.getRight())
+                {
+                    g.setColour (textDim.withAlpha (0.85f));
+                    g.drawText (juce::String (bar), juce::Rectangle<float> (x + 3.0f, ruler.getY() + 4.0f, 40.0f, 14.0f), juce::Justification::centredLeft, false);
+                }
+            }
+        }
+        else
+        {
+            double step = 0.1;
+            for (double s : { 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0 })
+                if (s * pxPerSec >= 70.0) { step = s; break; } else step = s;
+            for (double t = std::ceil (viewStart / step) * step; t <= viewStart + viewLen; t += step)
+            {
+                const float x = xOf (t);
+                g.setColour (textDim.withAlpha (0.5f));
+                g.fillRect (x, ruler.getBottom() - 6.0f, 1.0f, 6.0f);
+                g.setColour (textDim.withAlpha (0.8f));
+                g.drawText (timeString (t, step < 1.0), juce::Rectangle<float> (x + 3.0f, ruler.getY() + 4.0f, 60.0f, 14.0f), juce::Justification::centredLeft, false);
+            }
         }
         if (n == 1)
         {
@@ -230,12 +268,16 @@ void CleanScreen::paint (juce::Graphics& g)
             {
                 info = juce::String (t.result.pieces) + (t.result.pieces == 1 ? " parte" : " partes");
             }
-            auto box = ruler.withTrimmedRight (6.0f).removeFromRight (360.0f);
-            g.setColour (screen.withAlpha (0.85f));
+            g.setFont (wide (11.0f, 0.06f));
+            const float nw = juce::jmin (220.0f, juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), t.name) + 4.0f);
+            g.setFont (font (10.5f));
+            const float iw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), info + "   ");
+            auto box = ruler.withTrimmedBottom (9.0f).removeFromRight (nw + iw + 22.0f);
+            g.setColour (screen);
             g.fillRect (box);
+            box = box.withTrimmedRight (6.0f);
             g.setFont (wide (11.0f, 0.06f));
             g.setColour (cream);
-            const float nw = juce::jmin (220.0f, juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), t.name) + 4.0f);
             g.drawFittedText (t.name, box.removeFromRight (nw).toNearestInt(), juce::Justification::centredRight, 1, 0.8f);
             g.setFont (font (10.5f));
             g.setColour (t.analysed && ! t.failed ? textDim : amber);
@@ -263,6 +305,40 @@ void CleanScreen::paint (juce::Graphics& g)
         g.setColour (cream);
         g.fillRect (xOf (pv) - 0.5f, area.getY(), 1.5f, area.getHeight());
     }
+    // The song's position: a line that follows PLAY, with the bar and the time on top.
+    const double ph = playheadSeconds();
+    if (ph >= viewStart && ph <= viewStart + viewLen)
+    {
+        const float x = xOf (ph);
+        const juce::Colour lineCol (0xffff7a59);
+        g.setColour (lineCol.withAlpha (0.25f));
+        g.fillRect (x - 2.0f, area.getY(), 5.0f, area.getHeight());
+        g.setColour (lineCol);
+        g.fillRect (x - 0.75f, area.getY(), 1.5f, area.getHeight());
+        juce::Path tri;
+        tri.addTriangle (x - 6.0f, area.getY() - 9.0f, x + 6.0f, area.getY() - 9.0f, x, area.getY() - 1.0f);
+        g.fillPath (tri);
+        juce::String where;
+        const double spb = secondsPerBar();
+        if (spb > 0.0)
+        {
+            const double bars = (ph - barOneOnTrack()) / spb;
+            const auto sp = proc.getSongPosition();
+            const int bar = (int) std::floor (bars) + 1;
+            const int beat = (int) std::floor ((bars - std::floor (bars)) * sp.num) + 1;
+            where = juce::String::fromUTF8 ("COMPÁS ") + juce::String (bar) + "." + juce::String (beat) + "  ";
+        }
+        where << timeString (ph - barOneOnTrack(), true);
+        g.setFont (wide (10.0f, 0.08f));
+        const float w = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), where) + 14.0f;
+        auto pill = juce::Rectangle<float> (juce::jlimit (area.getX(), area.getRight() - w, x + 6.0f), area.getY() + 4.0f, w, 17.0f);
+        g.setColour (screen.withAlpha (0.9f));
+        g.fillRoundedRectangle (pill, 3.0f);
+        g.setColour (lineCol);
+        g.drawRoundedRectangle (pill, 3.0f, 1.0f);
+        g.drawText (where, pill, juce::Justification::centred, false);
+    }
+
     // Bottom strip: what the mouse is doing (left) and the colours (right).
     {
         auto strip = b.reduced (14.0f, 0.0f).withTop (b.getBottom() - legendHeight).withTrimmedBottom (4.0f);
@@ -537,6 +613,29 @@ void CleanScreen::paintLane (juce::Graphics& g, int ti, juce::Rectangle<float> r
 }
 
 //==============================================================================
+double CleanScreen::secondsPerBar() const
+{
+    const auto sp = proc.getSongPosition();
+    if (sp.bpm <= 1.0) return 0.0;
+    return 60.0 / sp.bpm * sp.num * 4.0 / sp.den;
+}
+
+double CleanScreen::barOneOnTrack() const
+{
+    // Bar 1 is the start of the song; a capture starts somewhere in it.
+    if (proc.getNumTracks() != 1) return 0.0;
+    const auto sp = proc.getSongPosition();
+    return -(double) proc.getTrack (0).origin / juce::jmax (1.0, sp.rate);
+}
+
+double CleanScreen::playheadSeconds() const
+{
+    if (proc.getNumTracks() != 1) return -1.0;
+    const auto sp = proc.getSongPosition();
+    const double t = (double) (sp.samples - proc.getTrack (0).origin) / juce::jmax (1.0, sp.rate);
+    return t >= 0.0 && t <= totalSeconds() ? t : -1.0;
+}
+
 float CleanScreen::thresholdOffset (int track, juce::Rectangle<float> lane) const
 {
     const auto& res = proc.getTrack (track).result;

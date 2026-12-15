@@ -117,9 +117,13 @@ void CleanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         {
             hostPlaying = info->getIsPlaying();
             if (auto t = info->getTimeInSamples()) { pos = *t; hasTime = true; }
+            if (auto bpm = info->getBpm()) songBpm = *bpm;
+            if (auto ts = info->getTimeSignature()) { songNum = juce::jmax (1, ts->numerator); songDen = juce::jmax (1, ts->denominator); }
         }
     if (! hasTime) pos = freeRunningPos;
     freeRunningPos = (hostPlaying ? pos : freeRunningPos) + n;
+    songPos = pos;
+    songPlaying = hostPlaying;
 
     // CAPTURAR: record what comes in, at its place in the song.
     auto cap = capture.load();

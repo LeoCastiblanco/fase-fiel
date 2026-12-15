@@ -86,6 +86,12 @@ private:
     bool nearThreshold (float y) const;
     void setThresholdFromY (float y);
     bool hoverThreshold = false;
+    /** The song's position on this track's time line (seconds from the track start), or -1. */
+    double playheadSeconds() const;
+    /** Seconds per bar (0 when the DAW gives no tempo) and where bar 1 is on the track. */
+    double secondsPerBar() const;
+    double barOneOnTrack() const;
+    double shownPlayhead = -1.0;
     double shownLongest = -1.0;
     juce::String hint() const;
 };
