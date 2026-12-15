@@ -702,8 +702,11 @@ void SeventyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         auto* x = trackBuf.getWritePointer (t);
         const float vol = juce::Decibels::decibelsToGain (tp (t, "vol"), -47.9f);
         const float pan = tp (t, "pan");
-        f.gl.setTargetValue (vol * std::cos ((pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f) * 1.414f);
-        f.gr.setTargetValue (vol * std::sin ((pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f) * 1.414f);
+        // headroom: with every effect off the kit sums dry, so each sound sits about 8 dB down
+        // (kick + snare + hats together stay under 0 dBFS; the meters still show a healthy level)
+        constexpr float headroom = 0.4f;
+        f.gl.setTargetValue (vol * std::cos ((pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f) * 1.414f * headroom);
+        f.gr.setTargetValue (vol * std::sin ((pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f) * 1.414f * headroom);
         f.dmg.setTargetValue (tp (t, "damage"));
         for (int i = 0; i < n; ++i)
         {
