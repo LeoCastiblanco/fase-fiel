@@ -25,7 +25,7 @@ grep -E '^\s+- \{ name: ' "$WF" | while read -r line; do
   ( cd "$src/$dir"
     n=$(grep -rc "viewport.mouseWheelMove" Source 2>/dev/null | awk -F: '{s+=$2} END{print s+0}'); echo "help-crash check: $n"; test "$n" = 0
     sed -i '' -E 's/COMPANY_NAME "[^"]*"/COMPANY_NAME "LACH Music"/' CMakeLists.txt
-    cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" >/dev/null
+    cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 >/dev/null
     cmake --build build --config Release --parallel 8 --target "${target}_VST3" >/dev/null
     for b in build/${target}_artefacts/Release/VST3/*.vst3; do
       rm -rf "$W/root/VST3/$(basename "$b")"; cp -R "$b" "$W/root/VST3/"
