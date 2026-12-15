@@ -1,0 +1,107 @@
+name: Build LACH Vista
+
+on:
+  push:
+    branches: [ main, 'claude/**' ]
+    paths: [ 'vista/**', '.github/workflows/vista.yml' ]
+  pull_request:
+    paths: [ 'vista/**', '.github/workflows/vista.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # lets the build publish the download
+
+defaults:
+  run:
+    working-directory: vista
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-15
+            cmake_extra: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          - name: Windows
+            os: windows-latest
+            cmake_extra: ""
+          - name: Linux
+            os: ubuntu-24.04
+            cmake_extra: ""
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_extra }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Run tests
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a ./build/LACHVistaTests_artefacts/Release/LACHVistaTests interfaz.png
+          elif [ -f build/LACHVistaTests_artefacts/Release/LACHVistaTests.exe ]; then
+            build/LACHVistaTests_artefacts/Release/LACHVistaTests.exe
+          else
+            build/LACHVistaTests_artefacts/Release/LACHVistaTests
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p LACHVista
+          cp -R "build/LACHVista_artefacts/Release/VST3/LACH Vista.vst3" LACHVista/
+          if [ -d "build/LACHVista_artefacts/Release/AU/LACH Vista.component" ]; then
+            cp -R "build/LACHVista_artefacts/Release/AU/LACH Vista.component" LACHVista/
+          fi
+          cp README.md LACHVista/LEEME.md
+          case "${{ runner.os }}" in
+            macOS)
+              # Sign (ad-hoc) after everything is inside the bundle, so macOS and Ableton accept it.
+              for b in LACHVista/*.vst3 LACHVista/*.component; do
+                [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
+              done
+              ditto -c -k --keepParent LACHVista "LACHVista-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path LACHVista -DestinationPath LACHVista-Windows.zip" ;;
+            *)       zip -qr "LACHVista-Linux.zip" LACHVista ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LACHVista-${{ matrix.name }}
+          path: vista/LACHVista-${{ matrix.name }}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: interfaz
+          path: vista/interfaz*.png
+
+      # Every push refreshes one Release, so the newest build is always at
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/vista-descarga/LACHVista-macOS.zip
+      - name: Publish release download
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: vista-descarga
+          target_commitish: ${{ github.sha }}
+          name: LACH Vista (ultima version)
+          body: |
+            Descarga el zip de tu sistema (Mac: LACHVista-macOS.zip), abrelo y sigue LEEME.md.
+          make_latest: false
+          files: vista/LACHVista-${{ matrix.name }}.zip
