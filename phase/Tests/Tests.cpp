@@ -271,6 +271,30 @@ int main (int argc, char** argv)
         check (same, "bit for bit the same");
     }
 
+    std::cout << "Help panel: mouse wheel at the very top and bottom (used to crash the host)" << std::endl;
+    {
+        auto p = fresh();
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+        auto* help = lach::findHelpHotspot (ed.get());
+        help->show();
+        juce::Component* overlay = nullptr;
+        for (auto* c : ed->getChildren()) if (dynamic_cast<lach::HelpOverlay*> (c)) overlay = c;
+        bool ok = overlay != nullptr;
+        if (ok)
+        {
+            juce::MouseWheelDetails w {};
+            w.deltaY = 1.0f;
+            auto src = juce::Desktop::getInstance().getMainMouseSource();
+            juce::MouseEvent e (src, { 10.0f, 10.0f }, {}, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, overlay, overlay, juce::Time::getCurrentTime(),
+                                { 10.0f, 10.0f }, juce::Time::getCurrentTime(), 0, false);
+            for (int i = 0; i < 5; ++i) overlay->mouseWheelMove (e, w);   // already at the top
+            w.deltaY = -50.0f;
+            for (int i = 0; i < 5; ++i) overlay->mouseWheelMove (e, w);   // all the way down and past it
+        }
+        help->hide();
+        check (ok, "wheel past both ends doesn't loop");
+    }
+
     std::cout << "Accents" << std::endl;
     {
         auto h = phaseHelp();
