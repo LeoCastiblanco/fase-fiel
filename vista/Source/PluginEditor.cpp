@@ -48,17 +48,79 @@ juce::Colour targetColour (float diff, float tol)
     return blue;
 }
 
+
+//==============================================================================
+// 3D look: raised panels/buttons (soft drop shadow, light from above, bevelled edge)
+// and sunken screens (inner shadow on top, a thin light lip at the bottom).
+void drawRaised (juce::Graphics& g, juce::Rectangle<float> r, float rad, juce::Colour top, juce::Colour bottom, float depth = 1.0f)
+{
+    for (int i = 6; i >= 1; --i)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.07f * depth));
+        g.fillRoundedRectangle (r.translated (0.0f, (float) i * 0.9f * depth).expanded ((float) i * 0.55f * depth), rad + (float) i * 0.5f);
+    }
+    g.setGradientFill (juce::ColourGradient (top, 0, r.getY(), bottom, 0, r.getBottom(), false));
+    g.fillRoundedRectangle (r, rad);
+    // Bevel: bright top edge fading down, dark bottom edge.
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.16f), 0, r.getY(),
+                                             juce::Colours::white.withAlpha (0.0f), 0, r.getY() + juce::jmin (r.getHeight() * 0.5f, 28.0f), false));
+    g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.0f), 0, r.getBottom() - juce::jmin (r.getHeight() * 0.5f, 24.0f),
+                                             juce::Colours::black.withAlpha (0.55f), 0, r.getBottom(), false));
+    g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.2f);
+}
+
+void drawRecessed (juce::Graphics& g, juce::Rectangle<float> r, float rad, juce::Colour fill)
+{
+    g.setColour (fill);
+    g.fillRoundedRectangle (r, rad);
+    juce::Graphics::ScopedSaveState ss (g);
+    juce::Path p;
+    p.addRoundedRectangle (r, rad);
+    g.reduceClipRegion (p);
+    const float d = juce::jmin (12.0f, r.getHeight() * 0.45f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.65f), 0, r.getY(), juce::Colours::transparentBlack, 0, r.getY() + d, false));
+    g.fillRect (r.withHeight (d));
+    const float sd = juce::jmin (6.0f, r.getWidth() * 0.2f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.35f), r.getX(), 0, juce::Colours::transparentBlack, r.getX() + sd, 0, false));
+    g.fillRect (r.withWidth (sd));
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.35f), r.getRight(), 0, juce::Colours::transparentBlack, r.getRight() - sd, 0, false));
+    g.fillRect (r.withLeft (r.getRight() - sd));
+    g.setColour (juce::Colours::black.withAlpha (0.8f));
+    g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
+}
+
+/** The light lip under a sunken screen (drawn outside it). */
+void drawLip (juce::Graphics& g, juce::Rectangle<float> r, float rad)
+{
+    g.setGradientFill (juce::ColourGradient (juce::Colours::transparentWhite, 0, r.getCentreY(), juce::Colours::white.withAlpha (0.09f), 0, r.getBottom() + 1.0f, false));
+    g.drawRoundedRectangle (r.expanded (1.0f), rad + 1.0f, 1.0f);
+}
+
+/** Text with a soft shadow under it, so it sits on the panel. */
+void drawText3D (juce::Graphics& g, const juce::String& t, juce::Rectangle<float> r, juce::Justification j, juce::Colour c)
+{
+    g.setColour (juce::Colours::black.withAlpha (0.55f));
+    g.drawText (t, r.translated (0.0f, 1.5f), j, false);
+    g.setColour (c);
+    g.drawText (t, r, j, false);
+}
+
 /** Horizontal meter bar green -> yellow -> red. */
 void drawPeakBar (juce::Graphics& g, juce::Rectangle<float> bar, float frac, float holdFrac, float yellowAt, float redAt)
 {
-    g.setColour (line);
-    g.fillRoundedRectangle (bar, 2.0f);
+    drawRecessed (g, bar.expanded (1.0f), 3.0f, C (0xff121417));
+    drawLip (g, bar.expanded (1.0f), 3.0f);
     auto lit = bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, frac));
     auto seg = [&] (float a, float b, juce::Colour c)
     {
         auto x0 = bar.getX() + bar.getWidth() * a, x1 = bar.getX() + bar.getWidth() * b;
         auto part = lit.withLeft (juce::jmax (lit.getX(), x0)).withRight (juce::jmin (lit.getRight(), x1));
-        if (part.getWidth() > 0.0f) { g.setColour (c); g.fillRect (part); }
+        if (part.getWidth() > 0.0f)
+        {
+            g.setGradientFill (juce::ColourGradient (c.brighter (0.35f), 0, part.getY(), c.darker (0.35f), 0, part.getBottom(), false));
+            g.fillRect (part);
+        }
     };
     seg (0.0f, yellowAt, green);
     seg (yellowAt, redAt, yellow);
@@ -82,16 +144,16 @@ VistaLook::VistaLook()
 
 void VistaLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
-    auto r = b.getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (down ? C (0xff1b1e22) : C (0xff22262c));
-    g.fillRoundedRectangle (r, 6.0f);
+    auto r = b.getLocalBounds().toFloat().reduced (2.0f, 2.5f);
+    if (down) { drawRecessed (g, r, 6.0f, C (0xff181a1e)); return; }
     if (b.getToggleState())
     {
-        g.setColour (b.findColour (juce::TextButton::buttonOnColourId));
-        g.fillRoundedRectangle (r, 6.0f);
+        const auto on = b.findColour (juce::TextButton::buttonOnColourId);
+        drawRaised (g, r, 6.0f, on.brighter (0.25f), on.darker (0.3f), 0.7f);
+        return;
     }
-    g.setColour (over && b.isEnabled() ? C (0xff4a505a) : C (0xff33383f));
-    g.drawRoundedRectangle (r, 6.0f, 1.0f);
+    const float lift = over && b.isEnabled() ? 0.06f : 0.0f;
+    drawRaised (g, r, 6.0f, C (0xff30353d).brighter (lift), C (0xff1d2025).brighter (lift), b.isEnabled() ? 0.8f : 0.4f);
 }
 
 void VistaLook::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
@@ -134,18 +196,17 @@ void ChoicePills::paint (juce::Graphics& g)
     if (columns <= 0)
     {
         auto r = getLocalBounds().toFloat();
-        g.setColour (C (0xff23272d));
-        g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+        drawRecessed (g, r, r.getHeight() * 0.5f, C (0xff15171b));
+        drawLip (g, r, r.getHeight() * 0.5f);
     }
     for (int i = 0; i < labels.size(); ++i)
     {
         auto c = cell (i).reduced (columns > 0 ? 2.0f : 2.0f);
         const bool sel = i == shown;
-        if (sel || columns > 0)
-        {
-            g.setColour (sel ? accent : C (0xff23272d));
-            g.fillRoundedRectangle (c, c.getHeight() * 0.5f);
-        }
+        if (sel)
+            drawRaised (g, c.reduced (1.0f, 1.5f), c.getHeight() * 0.5f, accent.brighter (0.25f), accent.darker (0.25f), 0.6f);
+        else if (columns > 0)
+            drawRaised (g, c.reduced (1.0f, 1.5f), c.getHeight() * 0.5f, C (0xff2c3138), C (0xff1e2126), 0.6f);
         g.setFont (sel ? juce::Font (juce::FontOptions (12.0f, juce::Font::bold)) : plain (12.0f));
         g.setColour (sel ? C (0xff1a1a1a) : C (0xff9aa1ab));
         g.drawText (labels[i], c, juce::Justification::centred, false);
@@ -303,8 +364,8 @@ void StereoView::paint (juce::Graphics& g)
 {
     drawLabel (g, u8 ("IMAGEN ESTÉREO"), 16.0f, 12.0f);
     const auto s = screen();
-    g.setColour (well);
-    g.fillRoundedRectangle (s, 10.0f);
+    drawRecessed (g, s, 10.0f, well);
+    drawLip (g, s, 10.0f);
     g.saveState();
     juce::Path clip;
     clip.addRoundedRectangle (s, 10.0f);
@@ -426,14 +487,14 @@ void BalanceView::paint (juce::Graphics& g)
         g.setColour (text);
         g.drawText (valueText, juce::Rectangle<float> (130, y, 120, 12), juce::Justification::centredRight, false);
         auto r = juce::Rectangle<float> (16, y + 17, 234, 8);
-        g.setColour (line);
-        g.fillRoundedRectangle (r, 2.0f);
+        drawRecessed (g, r.expanded (1.0f), 3.0f, C (0xff121417));
+        drawLip (g, r.expanded (1.0f), 3.0f);
         const float cx = r.getCentreX(), x = r.getX() + r.getWidth() * (juce::jlimit (-1.0f, 1.0f, value) + 1.0f) * 0.5f;
         g.setColour (textFaint);
         g.fillRect (cx - 0.5f, r.getY() - 3, 1.0f, r.getHeight() + 6);
         if (st.active)
         {
-            g.setColour (col);
+            g.setGradientFill (juce::ColourGradient (col.brighter (0.35f), 0, r.getY(), col.darker (0.35f), 0, r.getBottom(), false));
             g.fillRect (juce::Rectangle<float> (juce::jmin (x, cx), r.getY(), std::abs (x - cx), r.getHeight()));
             g.setColour (juce::Colours::white);
             g.fillRect (x - 1.0f, r.getY() - 3, 2.0f, r.getHeight() + 6);
@@ -485,8 +546,8 @@ SpectrumView::SpectrumView (VistaProcessor& p)
 
 void SpectrumView::resized()
 {
-    chans.setBounds (getWidth() - 14 - 160, 10, 160, 26);
-    mode.setBounds (getWidth() - 14 - 160 - 10 - 130, 10, 130, 26);
+    chans.setBounds (getWidth() - 14 - 150, 10, 150, 26);
+    mode.setBounds (getWidth() - 14 - 150 - 8 - 116, 10, 116, 26);
 }
 
 static const char* bandLabel (int k)
@@ -567,13 +628,18 @@ void SpectrumView::paint (juce::Graphics& g)
     const float L = 34.0f, T = 48.0f, W = (float) getWidth() - 34.0f - 46.0f, H = (float) getHeight() - 48.0f - 30.0f;
     const float top = 0.0f, bottom = -72.0f;
     auto yOf = [&] (float db) { return T + H * juce::jlimit (0.0f, 1.0f, (top - db) / (top - bottom)); };
+    {
+        auto plot = juce::Rectangle<float> (L - 8, T - 18, W + 12, H + 22);
+        drawRecessed (g, plot, 8.0f, C (0xff111316));
+        drawLip (g, plot, 8.0f);
+    }
     g.setFont (plain (9.5f));
     for (float db = 0.0f; db >= bottom; db -= 12.0f)
     {
         g.setColour (line);
         g.drawHorizontalLine ((int) yOf (db), L, L + W);
         g.setColour (textFaint);
-        g.drawText (num (db, 0), juce::Rectangle<float> (L + W + 6, yOf (db) - 6, 36, 12), juce::Justification::centredLeft, false);
+        g.drawText (num (db, 0), juce::Rectangle<float> (L + W + 9, yOf (db) - 6, 36, 12), juce::Justification::centredLeft, false);
     }
     const float bw = W / (float) numBands;
     const bool bars = mode.getSelected() == 0;
@@ -690,6 +756,11 @@ void HistoryView::paintGraph (juce::Graphics& g, juce::Rectangle<float> a)
     const float top = t.lufs + 12.0f, bottom = t.lufs - 24.0f;
     const float L = a.getX() + 26.0f, T = a.getY() + 4.0f, W = a.getRight() - 40.0f - L, H = a.getHeight() - 26.0f;
     auto yOf = [&] (float v) { return T + H * juce::jlimit (0.0f, 1.0f, (top - v) / (top - bottom)); };
+    {
+        auto plot = juce::Rectangle<float> (L - 6, T - 6, W + 12, H + 12);
+        drawRecessed (g, plot, 8.0f, C (0xff111316));
+        drawLip (g, plot, 8.0f);
+    }
     g.setFont (plain (9.5f));
     for (float v = std::ceil (top / 6.0f) * 6.0f; v >= bottom; v -= 6.0f)
     {
@@ -697,7 +768,7 @@ void HistoryView::paintGraph (juce::Graphics& g, juce::Rectangle<float> a)
         g.setColour (line);
         g.drawHorizontalLine ((int) yOf (v), L, L + W);
         g.setColour (textFaint);
-        g.drawText (num (v, 0), juce::Rectangle<float> (L + W + 6, yOf (v) - 6, 34, 12), juce::Justification::centredLeft, false);
+        g.drawText (num (v, 0), juce::Rectangle<float> (L + W + 10, yOf (v) - 6, 34, 12), juce::Justification::centredLeft, false);
     }
     // Target band.
     g.setColour (green.withAlpha (0.10f));
@@ -758,11 +829,12 @@ void HistoryView::paintGraph (juce::Graphics& g, juce::Rectangle<float> a)
     // Momentary bar at the left.
     const auto mom = proc.getMomentaryNow();
     auto mb = juce::Rectangle<float> (a.getX(), T, 12.0f, H);
-    g.setColour (line);
-    g.fillRect (mb);
+    drawRecessed (g, mb.expanded (1.5f), 3.0f, C (0xff111316));
+    drawLip (g, mb.expanded (1.5f), 3.0f);
     if (mom > bottom)
     {
-        g.setColour (targetColour (mom - t.lufs, t.tolerance));
+        const auto mc = targetColour (mom - t.lufs, t.tolerance);
+        g.setGradientFill (juce::ColourGradient (mc.brighter (0.35f), mb.getX(), 0, mc.darker (0.35f), mb.getRight(), 0, false));
         g.fillRect (mb.withTop (yOf (mom)));
     }
     g.setFont (plain (9.5f));
@@ -856,9 +928,8 @@ void NumbersView::paint (juce::Graphics& g)
     const float diff = s.integrated - t.lufs;
     const auto col = has ? targetColour (diff, t.tolerance) : text;
     g.setFont (juce::Font (juce::FontOptions (46.0f)));
-    g.setColour (col);
     const auto big = num (s.integrated);
-    g.drawText (big, juce::Rectangle<float> (x - 2, 30, w, 52), juce::Justification::centredLeft, false);
+    drawText3D (g, big, juce::Rectangle<float> (x - 2, 30, w, 52), juce::Justification::centredLeft, col);
     const float bwid = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (46.0f)), big);
     g.setFont (plain (13.0f));
     g.setColour (textDim);
@@ -876,9 +947,8 @@ void NumbersView::paint (juce::Graphics& g)
     drawLabel (g, u8 ("CORTO · 3 s"), x, 112.0f, 110.0f);
     drawLabel (g, u8 ("MOMENTÁNEO"), x + 112.0f, 112.0f, 110.0f);
     g.setFont (juce::Font (juce::FontOptions (28.0f)));
-    g.setColour (text);
-    g.drawText (num (s.shortTerm), juce::Rectangle<float> (x - 1, 126, 110, 34), juce::Justification::centredLeft, false);
-    g.drawText (num (proc.isPaused() ? s.momentary : proc.getMomentaryNow()), juce::Rectangle<float> (x + 111, 126, 110, 34), juce::Justification::centredLeft, false);
+    drawText3D (g, num (s.shortTerm), juce::Rectangle<float> (x - 1, 126, 110, 34), juce::Justification::centredLeft, text);
+    drawText3D (g, num (proc.isPaused() ? s.momentary : proc.getMomentaryNow()), juce::Rectangle<float> (x + 111, 126, 110, 34), juce::Justification::centredLeft, text);
 
     float ceiling = t.truePeakMax;
     if (juce::String (t.name) == "Spotify" && s.integrated > t.lufs) ceiling = -2.0f;
@@ -909,10 +979,12 @@ void NumbersView::paint (juce::Graphics& g)
     auto box = juce::Rectangle<float> (12, 502, (float) getWidth() - 24, (float) getHeight() - 512);
     const int worst = advice.empty() ? 0 : advice.front().level;
     const auto bc = worst == 2 ? red : worst == 1 ? accent : green;
+    drawRecessed (g, box, 6.0f, C (0xff15171b));
     g.setColour (bc.withAlpha (0.10f));
     g.fillRoundedRectangle (box, 6.0f);
+    drawLip (g, box, 6.0f);
     g.setColour (bc);
-    g.fillRect (box.getX(), box.getY(), 3.0f, box.getHeight());
+    g.fillRect (box.getX() + 1.0f, box.getY() + 3.0f, 3.0f, box.getHeight() - 6.0f);
     auto inner = box.reduced (10.0f, 6.0f).withTrimmedLeft (2.0f);
     for (auto& a : advice)
     {
@@ -986,8 +1058,7 @@ void OutputMeter::paint (juce::Graphics& g)
         g.fillRect (x - 0.5f, scale.getY(), 1.0f, 3.0f);
         g.drawText (juce::String (db), juce::Rectangle<float> (x - 14.0f, scale.getY() + 2.0f, 28.0f, 10.0f), juce::Justification::centred, false);
     }
-    g.setColour (shownClip ? red : C (0xff3a1a1a));
-    g.fillRoundedRectangle (clip, 3.0f);
+    drawRaised (g, clip, 4.0f, shownClip ? red.brighter (0.3f) : C (0xff4a2020), shownClip ? red.darker (0.3f) : C (0xff2a1212), 0.6f);
     g.setFont (wide (9.0f, 0.1f));
     g.setColour (shownClip ? juce::Colours::white : C (0xff8a4040));
     g.drawText ("CLIP", clip, juce::Justification::centred, false);
@@ -1056,7 +1127,10 @@ void VistaPanel::resized()
 
 void VistaPanel::paint (juce::Graphics& g)
 {
-    g.fillAll (bg);
+    g.setGradientFill (juce::ColourGradient (C (0xff1d2025), 0, 0, C (0xff101215), 0, (float) getHeight(), false));
+    g.fillAll();
+    // Header plate, slightly raised.
+    drawRaised (g, juce::Rectangle<float> (6.0f, 6.0f, (float) getWidth() - 12.0f, 60.0f), 10.0f, C (0xff272b31), C (0xff1a1d21), 0.8f);
     float x = 26.0f;
     if (brandLogo.isValid())
     {
@@ -1068,18 +1142,13 @@ void VistaPanel::paint (juce::Graphics& g)
         g.fillRect (x - 8.0f, 20.0f, 1.0f, 32.0f);
     }
     g.setFont (wide (24.0f, 0.18f));
-    g.setColour (text);
-    g.drawText ("LACH", juce::Rectangle<float> (x, 20.0f, 200.0f, 32.0f), juce::Justification::centredLeft, false);
+    drawText3D (g, "LACH", juce::Rectangle<float> (x, 20.0f, 200.0f, 32.0f), juce::Justification::centredLeft, text);
     const float lw = juce::GlyphArrangement::getStringWidth (wide (24.0f, 0.18f), "LACH ");
-    g.setColour (accent);
-    g.drawText ("VISTA", juce::Rectangle<float> (x + lw, 20.0f, 200.0f, 32.0f), juce::Justification::centredLeft, false);
-    g.setColour (line);
-    g.fillRect (0.0f, 66.0f, (float) getWidth(), 1.0f);
+    drawText3D (g, "VISTA", juce::Rectangle<float> (x + lw, 20.0f, 200.0f, 32.0f), juce::Justification::centredLeft, accent);
 
-    // Cards.
-    g.setColour (card);
+    // Cards: raised panels.
     for (auto* c : std::initializer_list<juce::Component*> { &numbers, &history, &spectrum, &stereo, &balance })
-        g.fillRoundedRectangle (c->getBounds().toFloat(), 12.0f);
+        drawRaised (g, c->getBounds().toFloat(), 12.0f, C (0xff252930), C (0xff1a1d22));
 }
 
 bool VistaPanel::keyPressed (const juce::KeyPress& k)
