@@ -8,7 +8,7 @@ cuidando el golpe del bombo y la caja y los graves.
 2. Abre Ableton y busca **LACH Wall** en Plug-ins.
 
 ## Uso rápido
-- Empieza en **TRANSPARENTE**, TECHO −1 dB, y sube **GANANCIA** hasta el volumen que quieres.
+- Empieza en **LIMPIO**, TECHO −1 dB, y sube **GANANCIA** hasta el volumen que quieres.
 - Mira la barra **GR**: si casi siempre pasa de 6 dB, estás empujando mucho.
 - **GAIN MATCH** para comparar sin que lo fuerte te engañe; **DELTA** para oír lo que el muro quita. Apágalos antes de exportar.
 - Clic en el nombre del plugin: ayuda de cada control.

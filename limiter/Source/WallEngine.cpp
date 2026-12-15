@@ -5,10 +5,10 @@ namespace lwall
 const ModeShape& shapeOf (Mode m) noexcept
 {
     //                                  attack  S-curve fast   relx  adapt knee
-    static const ModeShape shapes[] = { { 1.00f, true,  0.20f, 1.0f, 0.85f, 0.55f },   // Transparente
-                                        { 0.40f, true,  0.12f, 0.8f, 1.00f, 0.70f },   // Punch
-                                        { 0.70f, false, 0.07f, 0.6f, 1.00f, 0.80f },   // Loud
-                                        { 1.00f, true,  0.45f, 1.6f, 0.50f, 0.40f } }; // Seguro
+    static const ModeShape shapes[] = { { 1.00f, true,  0.20f, 1.0f, 0.85f, 0.55f },   // Limpio
+                                        { 0.40f, true,  0.12f, 0.8f, 1.00f, 0.70f },   // Golpe
+                                        { 0.70f, false, 0.07f, 0.6f, 1.00f, 0.80f },   // Fuerte
+                                        { 1.00f, true,  0.45f, 1.6f, 0.50f, 0.40f } }; // Suave
     return shapes[juce::jlimit (0, 3, (int) m)];
 }
 

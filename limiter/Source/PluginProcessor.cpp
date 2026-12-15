@@ -38,7 +38,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WallProcessor::createLayout(
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "lowfreq", 1 }, "Frec. Graves", lf, 100.0f,
                                                   attr ("Hz", [] (float v, int) { return String (roundToInt (v)) + " Hz"; })));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "link", 1 }, "Link", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 1.0f, attr ("%", pct)));
-    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Modo", StringArray { "Transparente", "Punch", "Loud", "Seguro" }, 0));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Modo", StringArray { "Limpio", "Golpe", "Fuerte", "Suave" }, 0));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "os", 1 }, "Oversampling", StringArray { "1x", "2x", "4x", "8x" }, 2));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "match", 1 }, "Gain Match", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "delta", 1 }, "Delta", false));

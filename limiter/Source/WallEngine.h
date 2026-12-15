@@ -17,7 +17,7 @@
 
 namespace lwall
 {
-enum class Mode { transparent = 0, punch, loud, safe };
+enum class Mode { clean = 0, punch, loud, gentle }; // LIMPIO, GOLPE, FUERTE, SUAVE
 
 struct Params
 {
@@ -30,7 +30,7 @@ struct Params
     float lowProtect = 0.3f;    // 0 ... 1   bass protection
     float lowFreq = 100.0f;     // Hz
     float link = 1.0f;          // 0 ... 1
-    Mode mode = Mode::transparent;
+    Mode mode = Mode::clean;
     int oversampling = 2;       // 0 = 1x, 1 = 2x, 2 = 4x, 3 = 8x
     bool gainMatch = false, delta = false, lowLatency = false;
 };

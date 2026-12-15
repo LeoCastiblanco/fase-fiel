@@ -5,7 +5,7 @@
 namespace
 {
 using C = juce::Colour;
-const C bgTop (0xff18191b), bgBottom (0xff141517), edge (0xff2a2b2f), text (0xffe9eaec), textDim (0xff7d7f86),
+const C bgTop (0xff1d2025), bgBottom (0xff101215), edge (0xff2a2b2f), text (0xffe9eaec), textDim (0xff7d7f86),
         accent (0xffff7a45), card (0xff1c1d20), screenBg (0xff101114), btnTop (0xff26272a), btnBottom (0xff1f2023);
 const C green (0xff3ddc6a), yellow (0xffffd23f), red (0xffff4d4d), inGrey (0xff4a4d55);
 
@@ -25,12 +25,71 @@ juce::String dbNum (float db, int decimals = 1)
     auto s = juce::String (std::abs (r), decimals).replaceCharacter ('.', ',');
     return (r < 0.0f ? u8 ("\xe2\x88\x92") : juce::String()) + s;
 }
+void cardFill (juce::Graphics& g, juce::Rectangle<float> r);
+
+//==============================================================================
+// 3D look (same family as LACH Vista): raised panels/buttons (soft drop shadow, light from
+// above, bevelled edge) and sunken screens (inner shadow on top, a thin light lip at the bottom).
+// Buttons and pills use a lower depth: LEO asked for less relief on buttons.
+void drawRaised (juce::Graphics& g, juce::Rectangle<float> r, float rad, juce::Colour top, juce::Colour bottom, float depth = 1.0f)
+{
+    for (int i = 6; i >= 1; --i)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.07f * depth));
+        g.fillRoundedRectangle (r.translated (0.0f, (float) i * 0.9f * depth).expanded ((float) i * 0.55f * depth), rad + (float) i * 0.5f);
+    }
+    g.setGradientFill (juce::ColourGradient (top, 0, r.getY(), bottom, 0, r.getBottom(), false));
+    g.fillRoundedRectangle (r, rad);
+    const float bevel = juce::jmin (1.0f, 0.35f + 0.65f * depth);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.16f * bevel), 0, r.getY(),
+                                             juce::Colours::white.withAlpha (0.0f), 0, r.getY() + juce::jmin (r.getHeight() * 0.5f, 28.0f), false));
+    g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.0f), 0, r.getBottom() - juce::jmin (r.getHeight() * 0.5f, 24.0f),
+                                             juce::Colours::black.withAlpha (0.55f * bevel), 0, r.getBottom(), false));
+    g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.2f);
+}
+
+void drawRecessed (juce::Graphics& g, juce::Rectangle<float> r, float rad, juce::Colour fill)
+{
+    g.setColour (fill);
+    g.fillRoundedRectangle (r, rad);
+    juce::Graphics::ScopedSaveState ss (g);
+    juce::Path p;
+    p.addRoundedRectangle (r, rad);
+    g.reduceClipRegion (p);
+    const float d = juce::jmin (12.0f, r.getHeight() * 0.45f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.65f), 0, r.getY(), juce::Colours::transparentBlack, 0, r.getY() + d, false));
+    g.fillRect (r.withHeight (d));
+    const float sd = juce::jmin (6.0f, r.getWidth() * 0.2f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.35f), r.getX(), 0, juce::Colours::transparentBlack, r.getX() + sd, 0, false));
+    g.fillRect (r.withWidth (sd));
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.35f), r.getRight(), 0, juce::Colours::transparentBlack, r.getRight() - sd, 0, false));
+    g.fillRect (r.withLeft (r.getRight() - sd));
+    g.setColour (juce::Colours::black.withAlpha (0.8f));
+    g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
+}
+
+/** The light lip under a sunken screen (drawn outside it). */
+void drawLip (juce::Graphics& g, juce::Rectangle<float> r, float rad)
+{
+    g.setGradientFill (juce::ColourGradient (juce::Colours::transparentWhite, 0, r.getCentreY(), juce::Colours::white.withAlpha (0.09f), 0, r.getBottom() + 1.0f, false));
+    g.drawRoundedRectangle (r.expanded (1.0f), rad + 1.0f, 1.0f);
+}
+
+/** Text with a soft shadow under it, so it sits on the panel. */
+void drawText3D (juce::Graphics& g, const juce::String& t, juce::Rectangle<float> r, juce::Justification j, juce::Colour c)
+{
+    g.setColour (juce::Colours::black.withAlpha (0.55f));
+    g.drawText (t, r.translated (0.0f, 1.5f), j, false);
+    g.setColour (c);
+    g.drawText (t, r, j, false);
+}
+
+constexpr float buttonDepth = 0.45f; // softer than panels
+
 void cardFill (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    g.setColour (card);
-    g.fillRoundedRectangle (r, 8.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.04f));
-    g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+    drawRaised (g, r, 12.0f, C (0xff252930), C (0xff1a1d22));
 }
 } // namespace
 
@@ -67,18 +126,16 @@ void WallLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, 
 
 void WallLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
-    auto r = b.getLocalBounds().toFloat().reduced (0.5f);
-    g.setGradientFill (juce::ColourGradient (down ? btnBottom.darker (0.3f) : btnTop, 0, r.getY(), btnBottom, 0, r.getBottom(), false));
-    g.fillRoundedRectangle (r, 4.0f);
+    auto r = b.getLocalBounds().toFloat().reduced (2.0f, 2.5f);
+    if (down) { drawRecessed (g, r, 6.0f, C (0xff181a1e)); return; }
     if (b.getToggleState())
     {
-        g.setColour (b.findColour (juce::TextButton::buttonOnColourId).withAlpha (0.9f));
-        g.fillRoundedRectangle (r, 4.0f);
+        const auto on = b.findColour (juce::TextButton::buttonOnColourId);
+        drawRaised (g, r, 6.0f, on.brighter (0.2f), on.darker (0.2f), buttonDepth);
+        return;
     }
-    g.setColour (juce::Colours::black.withAlpha (0.7f));
-    g.drawRoundedRectangle (r, 4.0f, 1.0f);
-    g.setColour (juce::Colours::white.withAlpha (over && b.isEnabled() ? 0.18f : 0.08f));
-    g.drawLine (r.getX() + 4.0f, r.getY() + 1.0f, r.getRight() - 4.0f, r.getY() + 1.0f, 1.0f);
+    const float lift = over && b.isEnabled() ? 0.06f : 0.0f;
+    drawRaised (g, r, 6.0f, C (0xff30353d).brighter (lift), C (0xff1d2025).brighter (lift), b.isEnabled() ? buttonDepth : buttonDepth * 0.5f);
 }
 
 void WallLook::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
@@ -141,17 +198,14 @@ void PillChoice::paint (juce::Graphics& g)
 {
     const int sel = (int) proc.apvts.getRawParameterValue (id)->load();
     auto r = getLocalBounds().toFloat();
-    g.setColour (C (0xff0e0f11));
-    g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+    drawRecessed (g, r, r.getHeight() * 0.5f, C (0xff15171b));
+    drawLip (g, r, r.getHeight() * 0.5f);
     const float w = r.getWidth() / (float) labels.size();
     for (int i = 0; i < labels.size(); ++i)
     {
         auto cell = juce::Rectangle<float> (r.getX() + w * (float) i, r.getY(), w, r.getHeight()).reduced (3.0f);
         if (i == sel)
-        {
-            g.setColour (accent);
-            g.fillRoundedRectangle (cell, cell.getHeight() * 0.5f);
-        }
+            drawRaised (g, cell.reduced (0.5f, 1.0f), cell.getHeight() * 0.5f, accent.brighter (0.2f), accent.darker (0.2f), buttonDepth);
         g.setFont (wide (11.0f, 0.08f));
         g.setColour (i == sel ? C (0xff111214) : textDim);
         g.drawText (labels[i], cell, juce::Justification::centred, false);
@@ -199,9 +253,9 @@ void WallDisplay::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
     cardFill (g, r);
-    auto plot = r.reduced (14.0f, 12.0f).withTrimmedRight (34.0f);
-    g.setColour (screenBg);
-    g.fillRoundedRectangle (plot, 6.0f);
+    auto plot = r.reduced (16.0f, 14.0f).withTrimmedRight (34.0f);
+    drawRecessed (g, plot, 8.0f, C (0xff111316));
+    drawLip (g, plot, 8.0f);
 
     // Level scale: -36 ... +6 dBFS from the bottom up. GR scale: 0 ... -18 dB from the top down.
     auto yLevel = [&] (float lin) { const float db = lwall::gainToDb (lin, -60.0f); return plot.getBottom() - plot.getHeight() * juce::jlimit (0.0f, 1.0f, (db + 30.0f) / 36.0f); };
@@ -263,6 +317,39 @@ void WallDisplay::paint (juce::Graphics& g)
     }
     g.setColour (red);
     g.strokePath (grLine, juce::PathStrokeType (1.6f));
+    // How many dB each reduction peak took, written under the dip. Only drawing: it reads the
+    // history the screen already has, so it costs nothing to the audio and almost no CPU.
+    {
+        constexpr int win = 14;   // a peak must be the deepest point within +-14 points (~0,25 s)
+        float lastX = -1.0e9f;
+        g.setFont (wide (10.5f, 0.02f));
+        for (int i = 0; i < points; ++i)
+        {
+            const float v = gr[(size_t) ((head + i) % points)];
+            if (v > -0.5f) continue;
+            bool deepest = true;
+            for (int k = juce::jmax (0, i - win); k <= juce::jmin (points - 1, i + win) && deepest; ++k)
+            {
+                const float w = gr[(size_t) ((head + k) % points)];
+                if (w < v || (w == v && k < i)) deepest = false;
+            }
+            if (! deepest) continue;
+            const float x = plot.getX() + dx * (float) i;
+            if (x - lastX < 48.0f) continue;
+            lastX = x;
+            const auto label = dbNum (v);
+            const float tw = juce::GlyphArrangement::getStringWidth (wide (10.5f, 0.02f), label) + 10.0f;
+            auto pill = juce::Rectangle<float> (x - tw * 0.5f, yGr (v) + 5.0f, tw, 16.0f);
+            pill = pill.withX (juce::jlimit (plot.getX() + 2.0f, plot.getRight() - tw - 2.0f, pill.getX()))
+                       .withY (juce::jmin (pill.getY(), plot.getBottom() - 40.0f));
+            g.setColour (C (0xe0101114));
+            g.fillRoundedRectangle (pill, 4.0f);
+            g.setColour (red.withAlpha (0.7f));
+            g.drawRoundedRectangle (pill.reduced (0.5f), 4.0f, 1.0f);
+            g.setColour (text);
+            g.drawText (label, pill, juce::Justification::centred, false);
+        }
+    }
     // Ceiling.
     const float ceil = proc.apvts.getRawParameterValue ("ceiling")->load();
     const float yc = yLevel (lwall::dbToGain (ceil));
@@ -327,10 +414,10 @@ void NumbersPanel::paint (juce::Graphics& g)
     g.drawText ("GR", bar.removeFromTop (14.0f), juce::Justification::centred, false);
     auto numBox = bar.removeFromBottom (36.0f);
     bar = bar.reduced (10.0f, 4.0f);
-    g.setColour (screenBg);
-    g.fillRoundedRectangle (bar, 3.0f);
+    drawRecessed (g, bar.expanded (1.5f), 4.0f, C (0xff111316));
+    drawLip (g, bar.expanded (1.5f), 4.0f);
     const float frac = juce::jlimit (0.0f, 1.0f, -grShown / 18.0f), fracMax = juce::jlimit (0.0f, 1.0f, -grMax / 18.0f);
-    g.setColour (red);
+    g.setGradientFill (juce::ColourGradient (red.brighter (0.35f), bar.getX(), 0, red.darker (0.35f), bar.getRight(), 0, false));
     g.fillRoundedRectangle (bar.withHeight (bar.getHeight() * frac), 3.0f);
     g.setColour (text);
     g.fillRect (bar.getX(), bar.getY() + bar.getHeight() * fracMax - 1.0f, bar.getWidth(), 2.0f);
@@ -340,8 +427,7 @@ void NumbersPanel::paint (juce::Graphics& g)
         g.drawText (juce::String (db), juce::Rectangle<float> (bar.getRight() + 1.0f, bar.getY() + bar.getHeight() * (float) db / 18.0f - 5.0f, 14.0f, 10.0f),
                     juce::Justification::centredLeft, false);
     g.setFont (wide (14.0f, 0.02f));
-    g.setColour (red);
-    g.drawText (dbNum (grShown), numBox.removeFromTop (18.0f), juce::Justification::centred, false);
+    drawText3D (g, dbNum (grShown), numBox.removeFromTop (18.0f), juce::Justification::centred, red);
     g.setFont (plain (9.5f));
     g.setColour (textDim);
     g.drawText (u8 ("máx ") + dbNum (grMax), numBox, juce::Justification::centred, false);
@@ -355,9 +441,8 @@ void NumbersPanel::paint (juce::Graphics& g)
         g.setColour (textDim);
         g.drawText (name, line.removeFromTop (12.0f), juce::Justification::centredLeft, false);
         g.setFont (wide (bigRow ? 26.0f : 16.0f, 0.02f));
-        g.setColour (col);
         const float vw = juce::GlyphArrangement::getStringWidth (wide (bigRow ? 26.0f : 16.0f, 0.02f), value);
-        g.drawText (value, line, juce::Justification::centredLeft, false);
+        drawText3D (g, value, line, juce::Justification::centredLeft, col);
         g.setFont (plain (10.0f));
         g.setColour (textDim);
         g.drawText (unit, line.withTrimmedLeft (vw + 6.0f), juce::Justification::centredLeft, false);
@@ -411,13 +496,17 @@ void OutputMeter::paint (juce::Graphics& g)
     for (int c = 0; c < 2; ++c)
     {
         auto bar = juce::Rectangle<float> (r.getX(), r.getY() + (float) c * (barH + 4.0f), r.getWidth(), barH);
-        g.setColour (juce::Colours::black.withAlpha (0.7f));
-        g.fillRoundedRectangle (bar, 2.0f);
+        drawRecessed (g, bar.expanded (1.0f), 3.0f, C (0xff121417));
+        drawLip (g, bar.expanded (1.0f), 3.0f);
         auto lit = bar.withRight (r.getX() + r.getWidth() * juce::jmax (0.0f, shown[c]));
         auto seg = [&] (float from, float to, juce::Colour col)
         {
             auto part = lit.withLeft (juce::jmax (lit.getX(), from)).withRight (juce::jmin (lit.getRight(), to));
-            if (part.getWidth() > 0.0f) { g.setColour (col); g.fillRect (part); }
+            if (part.getWidth() > 0.0f)
+            {
+                g.setGradientFill (juce::ColourGradient (col.brighter (0.35f), 0, part.getY(), col.darker (0.35f), 0, part.getBottom(), false));
+                g.fillRect (part);
+            }
         };
         seg (bar.getX(), yellowAt, green);
         seg (yellowAt, redAt, yellow);
@@ -440,8 +529,7 @@ void OutputMeter::paint (juce::Graphics& g)
         g.fillRect (x - 0.5f, scale.getY(), 1.0f, 3.0f);
         g.drawText (juce::String (db), juce::Rectangle<float> (x - 14.0f, scale.getY() + 2.0f, 28.0f, 10.0f), juce::Justification::centred, false);
     }
-    g.setColour (shownClip ? red : C (0xff2a1514));
-    g.fillRoundedRectangle (clip, 3.0f);
+    drawRaised (g, clip, 4.0f, shownClip ? red.brighter (0.3f) : C (0xff4a2020), shownClip ? red.darker (0.3f) : C (0xff2a1212), buttonDepth);
     g.setFont (wide (9.0f, 0.1f));
     g.setColour (shownClip ? juce::Colours::white : textDim.withAlpha (0.6f));
     g.drawText ("CLIP", clip, juce::Justification::centred, false);
@@ -450,7 +538,7 @@ void OutputMeter::paint (juce::Graphics& g)
 //==============================================================================
 WallPanel::WallPanel (WallProcessor& p)
     : proc (p), meter (p), display (p), numbers (p),
-      modes (p, "mode", { "TRANSPARENTE", "PUNCH", "LOUD", "SEGURO" }),
+      modes (p, "mode", { "LIMPIO", "GOLPE", "FUERTE", "SUAVE" }),
       oversampling (p, "os", { "1x", "2x", "4x", "8x" }),
       drive (p, "drive", "Ganancia", u8 ("Cuánto empujas la mezcla contra el muro. Más ganancia = más volumen y más reducción. Doble clic: 0 dB."), true),
       ceiling (p, "ceiling", "Techo", u8 ("El máximo absoluto que sale (true peak, incluye los picos entre muestras). −1 dBTP es lo seguro para Spotify, Apple y YouTube. Doble clic: −1 dB."), true),
@@ -481,8 +569,8 @@ WallPanel::WallPanel (WallProcessor& p)
     addAndMakeVisible (redoButton);
     addAndMakeVisible (display);
     addAndMakeVisible (numbers);
-    modes.setTooltip (u8 ("TRANSPARENTE: limpio, para casi todo. PUNCH: deja respirar el ataque del bombo y la caja. "
-                          "LOUD: lo más fuerte, para música moderna densa. SEGURO: lo más suave y sin artefactos, para acústico, jazz o clásica."));
+    modes.setTooltip (u8 ("LIMPIO: natural, para casi todo. GOLPE: deja respirar el ataque del bombo y la caja. "
+                          "FUERTE: lo más fuerte, para música moderna densa. SUAVE: lo más suave y sin artefactos, para acústico, jazz o clásica."));
     oversampling.setTooltip (u8 ("Calidad del clipper. 4x es el punto ideal. 8x: lo más limpio, más CPU. 1x: sin oversampling (más rápido, puede ensuciar agudos si usas CLIP)."));
     addAndMakeVisible (modes);
     addAndMakeVisible (oversampling);
@@ -539,6 +627,8 @@ void WallPanel::paint (juce::Graphics& g)
     const auto b = getLocalBounds().toFloat();
     g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bgBottom, 0, b.getBottom(), false));
     g.fillAll();
+    // Header plate, slightly raised.
+    drawRaised (g, juce::Rectangle<float> (8.0f, 8.0f, b.getWidth() - 16.0f, 64.0f), 10.0f, C (0xff272b31), C (0xff1a1d21), 0.8f);
     float x = 30.0f;
     if (brandLogo.isValid())
     {
@@ -550,24 +640,19 @@ void WallPanel::paint (juce::Graphics& g)
         g.fillRect (x - 8.0f, 24.0f, 1.0f, 28.0f);
     }
     g.setFont (wide (24.0f, 0.12f));
-    g.setColour (text);
-    g.drawText ("LACH", juce::Rectangle<float> (x, 22.0f, 200.0f, 32.0f), juce::Justification::centredLeft, false);
+    drawText3D (g, "LACH", juce::Rectangle<float> (x, 22.0f, 200.0f, 32.0f), juce::Justification::centredLeft, text);
     const float lw = juce::GlyphArrangement::getStringWidth (wide (24.0f, 0.12f), "LACH ");
-    g.setColour (accent);
-    g.drawText ("WALL", juce::Rectangle<float> (x + lw, 22.0f, 200.0f, 32.0f), juce::Justification::centredLeft, false);
+    drawText3D (g, "WALL", juce::Rectangle<float> (x + lw, 22.0f, 200.0f, 32.0f), juce::Justification::centredLeft, accent);
     g.setFont (plain (11.0f));
     g.setColour (textDim);
     g.drawText ("MASTERING LIMITER", juce::Rectangle<float> (x + lw + 112.0f, 30.0f, 200.0f, 18.0f), juce::Justification::centredLeft, false);
 
-    g.setColour (juce::Colours::black.withAlpha (0.5f));
-    g.fillRect (24.0f, 72.0f, b.getWidth() - 48.0f, 1.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.05f));
-    g.fillRect (24.0f, 73.0f, b.getWidth() - 48.0f, 1.0f);
-
     // Card behind the knobs.
     cardFill (g, juce::Rectangle<float> (30.0f, 476.0f, 1040.0f, 204.0f));
-    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
     g.fillRect (394.0f, 492.0f, 1.0f, 172.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.fillRect (395.0f, 492.0f, 1.0f, 172.0f);
     g.setFont (wide (9.5f, 0.14f));
     g.setColour (textDim);
     g.drawText (u8 ("CARÁCTER"), juce::Rectangle<float> (408.0f, 490.0f, 300.0f, 14.0f), juce::Justification::centredLeft, false);

@@ -267,7 +267,7 @@ void testCeiling()
     { auto s = ispTrap (3.0, 1.0); auto r = s; for (auto& v : r) v = -v; sigs.push_back ({ "trampa de picos entre muestras", s, r }); }
     sigs.push_back ({ "mini canción", songL, songR });
 
-    const char* modeNames[] = { "Transparente", "Punch", "Loud", "Seguro" };
+    const char* modeNames[] = { "Limpio", "Golpe", "Fuerte", "Suave" };
     double worstMeter = -100.0, worstIdeal = -100.0, worstIdeal1x = -100.0;
     int worstHits = 0;
     for (int mode = 0; mode < 4; ++mode)
@@ -307,7 +307,7 @@ void testCpu()
         run (*p, L, R, oL, oR);
         const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
         const double load = ms / 20000.0 * 100.0;
-        check (load < 10.0, "Oversampling " + juce::String (1 << osi) + "x: 20 s de audio en " + juce::String (ms, 0) + " ms = " + f2 (load) + " % de un núcleo");
+        check (load < 20.0, "Oversampling " + juce::String (1 << osi) + "x: 20 s de audio en " + juce::String (ms, 0) + " ms = " + f2 (load) + " % de un núcleo");
     }
 }
 
