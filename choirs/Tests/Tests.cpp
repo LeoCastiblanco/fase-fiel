@@ -1130,6 +1130,42 @@ void testPlugin (const juce::String& screenshot)
             proc.clearHand (0, (int) n);
             e->getPanel().getScreen().setView (0.0, 1.0);
         }
+        // Cmd + Option + drag with a shaky hand: the line stays totally flat.
+        {
+            LevelProcessor::Display d;
+            int gen = -1;
+            proc.getDisplay (d, gen);
+            const auto before = d.curveDb;
+            auto& sc = e->getPanel().getScreen();
+            sc.setView (0.3, 0.2);
+            const auto b = sc.getLocalBounds().toFloat();
+            auto src = juce::Desktop::getInstance().getMainMouseSource();
+            const auto mods = juce::ModifierKeys (juce::ModifierKeys::commandModifier | juce::ModifierKeys::altModifier
+                                                  | juce::ModifierKeys::leftButtonModifier);
+            const juce::Point<float> down (b.getX() + b.getWidth() * 0.3f, b.getCentreY() - 25.0f);
+            auto ev = [&] (juce::Point<float> p)
+            {
+                return juce::MouseEvent (src, p, mods, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &sc, &sc, juce::Time::getCurrentTime(),
+                                         down, juce::Time::getCurrentTime(), 1, p != down);
+            };
+            sc.mouseDown (ev (down));
+            for (int i = 1; i <= 40; ++i)
+                sc.mouseDrag (ev ({ down.x + i * b.getWidth() * 0.01f, down.y + (i % 3 - 1) * 30.0f + (i % 7) * 4.0f }));
+            sc.mouseUp (ev ({ down.x + 40 * b.getWidth() * 0.01f, down.y + 20.0f }));
+            proc.getDisplay (d, gen);
+            int changed = 0; float lo = 1e9f, hi = -1e9f;
+            for (size_t f = 0; f < d.curveDb.size(); ++f)
+                if (std::abs (d.curveDb[f] - before[f]) > 0.05f) { ++changed; }
+            // inside the stroke (away from its two soft edges) the gain must be one single value
+            int first = -1, last = -1;
+            for (size_t f = 0; f < d.curveDb.size(); ++f)
+                if (std::abs (d.curveDb[f] - before[f]) > 0.05f) { if (first < 0) first = (int) f; last = (int) f; }
+            for (int f = first + 4; f <= last - 4 && first >= 0; ++f) { lo = juce::jmin (lo, d.curveDb[(size_t) f]); hi = juce::jmax (hi, d.curveDb[(size_t) f]); }
+            std::cout << "         flat stroke: " << changed << " frames, spread " << (hi - lo) << " dB" << std::endl;
+            check (changed > 50 && hi - lo < 0.05f, "Cmd + Option + drag draws a totally flat line, even with a shaky hand");
+            proc.clearHand (0, (int) d.curveDb.size());
+            sc.setView (0.0, 1.0);
+        }
         head.playing = false;
 
         // Resizing: corner drag keeps the shape, everything scales, and the size is remembered.

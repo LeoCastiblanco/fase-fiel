@@ -71,6 +71,7 @@ private:
     float dragStartDb = 0.0f;
     double panAnchor = -1.0;
     bool draggingBreath = false, voicePending = false, selecting = false;
+    bool flatDraw = false; // Cmd + Option + drag: a totally flat line
     bool cmdPending = false, drawingHand = false;
     int blinkPhase = 0, shownPerBar = 0;
     double shownBpm = -1.0;
