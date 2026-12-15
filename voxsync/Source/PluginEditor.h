@@ -166,6 +166,7 @@ private:
     int loadErrorTicks = 0;
     juce::ToggleButton listen { "ESCUCHAR ALINEADA" };
     juce::TextButton roleDub { "DOBLE" }, roleGuide { juce::String::fromUTF8 ("GUÍA") };
+    juce::TextButton modeVoice { "VOZ" }, modeSoft { "SUAVE" };   // ESTIRADO
     juce::RangedAudioParameter* roleParameter = nullptr;
     bool shownGuideRole = false;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt;

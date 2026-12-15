@@ -11,8 +11,9 @@
        brighter take still matches.
     2. Dynamic time warping (DTW) finds, for every moment of the guide, the moment of the
        dub that sounds the same.
-    3. That path is smoothed (FLEXIBILIDAD), scaled (FUERZA) and used to time-stretch the
-       dub with WSOLA, which moves audio in time without changing its pitch.
+    3. That path is smoothed (FLEXIBILIDAD), scaled (FUERZA), pinned at the start and end of
+       every syllable with even speed in between (like warp markers), and used to time-stretch
+       the dub without changing its pitch.
 */
 namespace AlignEngine
 {
@@ -21,12 +22,15 @@ namespace AlignEngine
         float strength    = 1.0f;  // 0 = untouched, 1 = fully aligned to the guide
         float flexibility = 0.6f;  // 0 = only broad moves, 1 = follows every little detail
         double maxShiftSeconds = 0.75; // how far a word may be moved
+        bool smoothStretch = false;    // ESTIRADO: false = VOZ (grain method, sharpest consonants),
+                                       // true = SUAVE (spectral, like Ableton's Complex Pro)
     };
 
     /** For each 5 ms step of the guide: which position of the dub (in steps) sounds the same. */
     struct Path
     {
         std::vector<float> dubStepForGuideStep;
+        std::vector<float> dubLoudness;   // per dub step: 0 silence (or breath) .. 1 singing
         int hop = 0;           // samples per step
         double sampleRate = 0.0;
         bool isValid() const noexcept { return hop > 0 && ! dubStepForGuideStep.empty(); }
@@ -46,10 +50,12 @@ namespace AlignEngine
 
     double mapAt (const std::vector<double>& mapPerStep, int hop, double outputSample) noexcept;
 
-    /** Plays the dub following the time map, without changing pitch (WSOLA). */
+    /** Plays the dub following the time map, without changing pitch: WSOLA (VOZ), or a
+        spectral stretch (SUAVE) where the speed changes. Where it only moves in time, the
+        original audio is played untouched in both modes. */
     std::vector<float> render (const float* dub, int dubLength, const std::vector<double>& mapPerStep,
                                int hop, int outputLength, double sampleRate,
-                               const CancelFlag* cancel = nullptr);
+                               const CancelFlag* cancel = nullptr, bool smooth = false);
 
     /** Everything in one call (used by the tests). */
     std::vector<float> align (const float* guide, int guideLength, const float* dub, int dubLength,

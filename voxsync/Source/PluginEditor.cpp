@@ -197,7 +197,8 @@ void VoxScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
         repaint();
         return;
     }
-    zoomAround (fracAt (e.position.x), wheelZoomFactor (w));   // plain wheel or Cmd + wheel
+    // Plain wheel or Cmd + wheel, the same way as LACH Level: wheel forward zooms out.
+    zoomAround (fracAt (e.position.x), 1.0 / wheelZoomFactor (w));
 }
 
 void VoxScreen::mouseMagnify (const juce::MouseEvent& e, float scale)
@@ -1013,6 +1014,30 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
     addAndMakeVisible (roleDub);
     addAndMakeVisible (roleGuide);
 
+    // ESTIRADO: how the double is made longer or shorter.
+    modeVoice.setTooltip (juce::String::fromUTF8 ("Estirado VOZ: consonantes más definidas y exactas. Recomendado para la mayoría de coros."));
+    modeSoft.setTooltip (juce::String::fromUTF8 ("Estirado SUAVE: estira como el modo Complex Pro de Ableton, más suave en notas largas. "
+                                                 "Las consonantes quedan un poquito menos definidas."));
+    for (auto* b : { &modeVoice, &modeSoft })
+    {
+        b->setColour (juce::TextButton::buttonOnColourId, cyan);
+        addAndMakeVisible (b);
+    }
+    auto setMode = [this] (float v)
+    {
+        if (auto* prm = proc.apvts.getParameter ("stretchMode"))
+        {
+            proc.undoManager.beginNewTransaction (juce::String::fromUTF8 ("Estirado"));
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (v);
+            prm->endChangeGesture();
+        }
+        proc.runBackgroundNow();
+        timerCallback();
+    };
+    modeVoice.onClick = [setMode] { setMode (0.0f); };
+    modeSoft.onClick = [setMode] { setMode (1.0f); };
+
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &captureButton, &alignButton, &clearButton, &loadButton, &listen, &strength, &flex, &output })
         addAndMakeVisible (c);
@@ -1115,6 +1140,12 @@ void VoxSyncEditor::timerCallback()
     }
     roleGuide.setToggleState (guideRole, juce::dontSendNotification);
     roleDub.setToggleState (! guideRole, juce::dontSendNotification);
+    {
+        const bool soft = proc.apvts.getRawParameterValue ("stretchMode")->load() > 0.5f;
+        modeSoft.setToggleState (soft, juce::dontSendNotification);
+        modeVoice.setToggleState (! soft, juce::dontSendNotification);
+        for (auto* b : { &modeVoice, &modeSoft }) { b->setEnabled (! guideRole); b->setAlpha (guideRole ? 0.3f : 1.0f); }
+    }
     if (guideRole != shownGuideRole) { shownGuideRole = guideRole; repaint(); }
 
     // Output meter (top-right).
@@ -1233,6 +1264,8 @@ void VoxSyncEditor::resized()
 
     // CAPTURA panel.
     roleDub.setBounds (560, 34, 80, 30);
+    modeVoice.setBounds (522, 405, 54, 24);
+    modeSoft.setBounds (580, 405, 62, 24);
     undoButton.setBounds (436, 22, 40, 28);
     redoButton.setBounds (480, 22, 40, 28);
     roleGuide.setBounds (642, 34, 80, 30);
@@ -1261,7 +1294,7 @@ void VoxSyncEditor::resized()
     const auto t = juce::AffineTransform::scale (s);
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &screen, &dragTile, &captureButton, &alignButton, &clearButton, &loadButton, &listen,
-             &strength, &flex, &output, &roleDub, &roleGuide, &undoButton, &redoButton, &help, &tracksButton, &trackList })
+             &strength, &flex, &output, &roleDub, &roleGuide, &undoButton, &redoButton, &help, &tracksButton, &trackList, &modeVoice, &modeSoft })
         c->setTransform (t);
 }
 

@@ -27,7 +27,7 @@ inline lach::HelpContent backgroundHelp()
                 { u8 ("COMPÁS"), u8 ("El número de compás de Ableton donde estás mirando.") },
                 { u8 ("−  /  +"), u8 ("Alejan o acercan el zoom.") },
                 { u8 ("TODO"), u8 ("Vuelve a mostrar toda la captura.") },
-                { u8 ("Rueda del mouse (o Cmd + rueda)"), u8 ("Zoom donde está el cursor, un paso por cada clic de la rueda. En el trackpad, pellizca.") },
+                { u8 ("Rueda del mouse (o Cmd + rueda)"), u8 ("Zoom donde está el cursor: rueda hacia adelante aleja, hacia atrás acerca (como en LACH Level). En el trackpad, pellizca.") },
                 { u8 ("Shift + rueda"), u8 ("Te mueves hacia los lados.") },
                 { u8 ("Arrastrar"), u8 ("Te mueves por la canción.") },
                 { u8 ("Doble clic"), u8 ("Hace zoom ahí, o vuelve a ver todo.") },
@@ -47,6 +47,9 @@ inline lach::HelpContent backgroundHelp()
                 { u8 ("ESTADO"), u8 ("La pantallita te dice qué está pasando y qué hacer después.") },
             } },
             { u8 ("ALINEACIÓN"), {
+                { u8 ("ESTIRADO: VOZ / SUAVE"), u8 ("Cómo se alarga o se acorta el doble. VOZ: consonantes más definidas y exactas (recomendado). "
+                                                    "SUAVE: estira como el modo Complex Pro de Ableton, más suave en notas largas, con consonantes un poquito menos definidas. "
+                                                    "Donde el doble solo se corre en el tiempo, suena igual que la toma original en los dos modos.") },
                 { u8 ("FUERZA"), u8 ("Cuánto se acerca tu voz a la guía. 100 %: igualita. 70 a 90 %: más natural, conserva un poco de tu interpretación.") },
                 { u8 ("FLEXIBILIDAD"), u8 ("Alto: sigue cada detalle de la guía (sílabas, consonantes). Bajo: solo mueve las palabras enteras, suena más natural.") },
                 { u8 ("ESCUCHAR ALINEADA"), u8 ("Encendido: escuchas la voz alineada. Apagado: escuchas tu voz original, para comparar.") },

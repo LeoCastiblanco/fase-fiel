@@ -120,6 +120,36 @@ namespace
         return errs;
     }
 
+    /** Breaths: soft airy noise in the gaps before phrases (a real singer breathes there).
+        'level' is the breath's loudness compared with the voice (0.1 = -20 dB). */
+    void addBreaths (std::vector<float>& out, const std::vector<Syllable>& syl, double sr, uint64_t seed, float level,
+                     double minGap = 0.2)
+    {
+        juce::Random rng ((juce::int64) seed);
+        double voiceRms = 0.0; int cnt = 0;
+        for (size_t i = 0; i < out.size(); i += 7) { voiceRms += (double) out[i] * out[i]; ++cnt; }
+        juce::ignoreUnused (voiceRms, cnt);
+        for (size_t k = 1; k < syl.size(); ++k)
+        {
+            const double gapStart = syl[k - 1].start + syl[k - 1].length + 0.07, gapEnd = syl[k].start - 0.03;
+            if (gapEnd - gapStart < minGap) continue;
+            const double len = juce::jmin (0.35, gapEnd - gapStart - 0.02);
+            const int a = (int) ((gapEnd - len) * sr), n = (int) (len * sr);
+            // Two one-pole filters make band-passed noise (about 600 Hz to 5 kHz), like air.
+            float hp = 0.0f, lp = 0.0f, prev = 0.0f;
+            for (int i = 0; i < n; ++i)
+            {
+                const float w = rng.nextFloat() * 2.0f - 1.0f;
+                hp = 0.92f * (hp + w - prev); prev = w;
+                lp += 0.45f * (hp - lp);
+                const float x = (float) i / (float) n;
+                const float env = std::sin (juce::MathConstants<float>::pi * std::pow (x, 0.7f));  // swells then stops
+                const int idx = a + i;
+                if (idx >= 0 && idx < (int) out.size()) out[(size_t) idx] += level * 0.25f * env * lp;
+            }
+        }
+    }
+
     void stats (const std::vector<double>& errs, double& meanAbs, double& maxAbs)
     {
         meanAbs = 0.0; maxAbs = 0.0;
@@ -242,6 +272,75 @@ namespace
         const double ratio = (double) zcA / juce::jmax (1, zcG);
         std::cout << "         pitch ratio aligned/guide: " << ratio << std::endl;
         check (std::abs (ratio - 1.0) < 0.06, "pitch is not changed by the alignment");
+
+        // ESTIRADO SUAVE (spectral, like Complex Pro): a little less sharp on consonants.
+        {
+            AlignEngine::Settings soft;
+            soft.smoothStretch = true;
+            const auto start = juce::Time::getMillisecondCounterHiRes();
+            const auto y = AlignEngine::align (guide.data(), t.length, dub.data(), t.length, sr, soft);
+            const auto msSoft = juce::Time::getMillisecondCounterHiRes() - start;
+            double m1, x1;
+            stats (onsetErrors (y, t.guide, sr), m1, x1);
+            // Pitch by autocorrelation in the middle of every guide vowel (a spectral stretch
+            // changes the waveform's shape, so counting zero crossings would mislead).
+            auto period = [sr] (const std::vector<float>& x, int at)
+            {
+                const int w = (int) (0.03 * sr), lo = (int) (sr / 400.0), hi = (int) (sr / 120.0);
+                int best = lo; double bestV = -1.0e9;
+                for (int lag = lo; lag <= hi; ++lag)
+                {
+                    double s = 0.0, e = 1.0e-12;
+                    for (int i = 0; i < w; ++i) { s += (double) x[(size_t) (at + i)] * x[(size_t) (at + i + lag)]; e += (double) x[(size_t) (at + i + lag)] * x[(size_t) (at + i + lag)]; }
+                    if (s / std::sqrt (e) > bestV) { bestV = s / std::sqrt (e); best = lag; }
+                }
+                return best;
+            };
+            std::vector<double> ratios;
+            for (auto& g : t.guide)
+                if (g.length > 0.2)
+                {
+                    const int at = (int) ((g.start + g.length * 0.5) * sr);
+                    ratios.push_back ((double) period (guide, at) / (double) period (y, at));
+                }
+            std::sort (ratios.begin(), ratios.end());
+            const double pitchRatio = ratios.empty() ? 1.0 : ratios[ratios.size() / 2];
+            std::cout << "         SUAVE: syllable start " << m1 << " ms avg / " << x1 << " ms max, pitch ratio "
+                      << pitchRatio << " (" << (int) msSoft << " ms)" << std::endl;
+            check (m1 < 12.0 && x1 < 40.0, "SUAVE keeps the syllables in time");
+            check (std::abs (pitchRatio - 1.0) < 0.03, "SUAVE does not change the pitch");
+        }
+    }
+
+    /** The guide breathes before its phrases and the double doesn't (or elsewhere): breaths
+        must not be taken for singing, or the double lands early. */
+    void testBreaths (double sr)
+    {
+        std::cout << "Engine: breaths in the guide (" << sr << " Hz)" << std::endl;
+        for (uint64_t seed : { 31u, 32u, 33u })
+        {
+            const auto t = makeTakes (sr, seed);
+            auto guide = sing (t.guide, sr, t.length, 11, 1.0f);
+            auto dub = sing (t.dub, sr, t.length, 12, 0.6f);
+            addBreaths (guide, t.guide, sr, seed + 100, 0.4f, 0.15);   // loud breaths (about -15 dB), as in a compressed lead vocal
+            addBreaths (dub, t.dub, sr, seed + 200, 0.04f, 0.4);       // the double breathes less, elsewhere
+            AlignEngine::Settings s;
+            const auto aligned = AlignEngine::align (guide.data(), t.length, dub.data(), t.length, sr, s);
+            // Only the first syllable after a breath (the start of each phrase).
+            std::vector<Syllable> firsts;
+            for (size_t k = 1; k < t.guide.size(); ++k)
+                if (t.guide[k].start - (t.guide[k - 1].start + t.guide[k - 1].length + 0.07) - 0.03 >= 0.15) firsts.push_back (t.guide[k]);
+            double mean, mx, allMean, allMax;
+            stats (onsetErrors (aligned, firsts, sr), mean, mx);
+            stats (onsetErrors (aligned, t.guide, sr), allMean, allMax);
+            double signedMean = 0.0;
+            for (auto e : onsetErrors (aligned, firsts, sr)) signedMean += e;
+            signedMean /= juce::jmax ((size_t) 1, firsts.size());
+            std::cout << "         " << firsts.size() << " phrase starts after a breath: " << mean << " ms avg (" << signedMean
+                      << " signed) / " << mx << " ms max; all syllables " << allMean << " ms avg / " << allMax << " max" << std::endl;
+            check (mean < 6.0 && mx < 25.0, "phrase starts after a guide breath land on the guide, not on the breath");
+            check (allMean < 6.0, "every syllable is still in time");
+        }
     }
 
     /** Runs the plugin like a host: the dub on the main input, the guide on the sidechain. */
@@ -843,6 +942,8 @@ int main (int argc, char** argv)
     if (lach::helpShotRequested<VoxSyncProcessor>()) return 0; // LACH_HELP_SHOT=picture.png: just the help panel
     testEngine (44100.0);
     testEngine (48000.0);
+    testBreaths (48000.0);
+    if (juce::SystemStats::getEnvironmentVariable ("ONLY_ENGINE", {}).isNotEmpty()) return failures == 0 ? 0 : 1;
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
     testLinkedGuide (argc > 1 ? juce::String (argv[1]) : juce::String());
     testDroppedFiles (argc > 1 ? juce::String (argv[1]) : juce::String());

@@ -58,6 +58,7 @@ VoxSyncProcessor::VoxSyncProcessor()
     outputParam   = apvts.getRawParameterValue ("output");
     listenParam   = apvts.getRawParameterValue ("listen");
     roleParam     = apvts.getRawParameterValue ("role");
+    modeParam     = apvts.getRawParameterValue ("stretchMode");
     {
         auto& all = CopyRegistry::get();
         const std::lock_guard<std::mutex> l (all.lock);
@@ -259,6 +260,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxSyncProcessor::createLayo
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "listen", 1 }, "Escuchar alineada", true));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "role", 1 }, "Rol",
                                                         StringArray { "DOBLE", String::fromUTF8 ("GUÍA") }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "stretchMode", 1 }, "Estirado",
+                                                        StringArray { "VOZ", "SUAVE" }, 0));
     return layout;
 }
 
@@ -654,7 +657,8 @@ void VoxSyncProcessor::timerCallback()
     // FUERZA / FLEXIBILIDAD moved: render again with the same analysis (fast).
     if (st == Stage::ready && path.isValid()
         && (! juce::approximatelyEqual (strengthParam->load(), lastStrength)
-            || ! juce::approximatelyEqual (flexParam->load(), lastFlex)))
+            || ! juce::approximatelyEqual (flexParam->load(), lastFlex)
+            || ! juce::approximatelyEqual (modeParam->load(), lastMode)))
         launchJob (false);
 }
 
@@ -667,6 +671,8 @@ void VoxSyncProcessor::launchJob (bool analyse)
     s.maxShiftSeconds = maxShiftSeconds;
     lastStrength = strengthParam->load();
     lastFlex = flexParam->load();
+    lastMode = modeParam->load();
+    s.smoothStretch = lastMode > 0.5f;
     const auto length = (int) captureLength.load();
     const double sr = captureRate;
     const bool saveInputs = analyse;
@@ -699,7 +705,7 @@ void VoxSyncProcessor::launchJob (bool analyse)
 
         progress = 0.7;
         const auto map = AlignEngine::buildTimeMap (path, s);
-        auto audio = AlignEngine::render (dubCap.data(), length, map, path.hop, length, sr, &cancelFlag);
+        auto audio = AlignEngine::render (dubCap.data(), length, map, path.hop, length, sr, &cancelFlag, s.smoothStretch);
         if (cancelFlag.load() || audio.empty()) { busy = false; return; }
 
         auto r = std::make_unique<Rendered>();

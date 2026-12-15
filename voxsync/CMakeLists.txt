@@ -49,6 +49,9 @@ set(VOXSYNC_SOURCES
     Source/NeonLookAndFeel.cpp)
 
 target_sources(VoxSync PRIVATE ${VOXSYNC_SOURCES})
+# Signalsmith Stretch + Linear (MIT): the natural-sounding time-stretch.
+set(VOXSYNC_THIRDPARTY ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/signalsmith-stretch ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/signalsmith-linear/include)
+target_include_directories(VoxSync PRIVATE ${VOXSYNC_THIRDPARTY})
 
 juce_add_binary_data(VoxSyncAssets SOURCES Resources/lach_logo.png)
 
@@ -77,6 +80,7 @@ option(VOXSYNC_BUILD_TESTS "Build the test program" ON)
 if(VOXSYNC_BUILD_TESTS)
     juce_add_console_app(VoxSyncTests PRODUCT_NAME "VoxSyncTests")
     target_sources(VoxSyncTests PRIVATE Tests/Tests.cpp ${VOXSYNC_SOURCES})
+    target_include_directories(VoxSyncTests PRIVATE ${VOXSYNC_THIRDPARTY})
     target_compile_definitions(VoxSyncTests PRIVATE ${VOXSYNC_DEFS}
         JucePlugin_Name="LACH Background" JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(VoxSyncTests PRIVATE

@@ -1,6 +1,8 @@
 #include "AlignEngine.h"
 
 #include <juce_dsp/juce_dsp.h>
+#include "signalsmith-stretch.h"
+
 #include <cmath>
 #include <limits>
 #include <algorithm>
@@ -69,8 +71,56 @@ namespace
             }
         }
 
-        // Everything 55 dB below the loudest moment counts as silence (breaths and noise floor).
+        // Everything 55 dB below the loudest moment counts as silence (noise floor).
         const float floorDb = maxDb - 55.0f;
+
+        // Breaths count as silence too. A breath is air: almost nothing below 900 Hz (a sung
+        // vowel always has its pitch and first formant down there), clearly quieter than the
+        // singing, and lasting a while (a "s" or "t" is loud and short). Without this, a loud
+        // breath before a phrase in the guide looked like the start of the words and pulled
+        // the doubles early.
+        {
+            int lowBands = 0;
+            for (int b = 0; b < numBands; ++b)
+                if ((double) edges[(size_t) b + 1] * sr / fftSize <= 900.0) lowBands = b + 1;
+            std::vector<float> total ((size_t) numFrames), lowShare ((size_t) numFrames);
+            std::vector<float> loudFrames;
+            for (int t = 0; t < numFrames; ++t)
+            {
+                const float* row = f.data() + (size_t) t * featureDims;
+                double all = 0.0, low = 0.0;
+                for (int b = 0; b < numBands; ++b)
+                {
+                    const double e = std::pow (10.0, row[b] / 10.0);
+                    all += e;
+                    if (b < lowBands) low += e;
+                }
+                total[(size_t) t] = 10.0f * (float) std::log10 (all + 1.0e-12);
+                lowShare[(size_t) t] = (float) (low / (all + 1.0e-12));
+                if (total[(size_t) t] > maxDb - 40.0f + 10.0f * std::log10 ((float) numBands)) loudFrames.push_back (total[(size_t) t]);
+            }
+            float singing = maxDb;
+            if (! loudFrames.empty())
+            {
+                auto q = loudFrames.begin() + (std::ptrdiff_t) (loudFrames.size() * 9 / 10);
+                std::nth_element (loudFrames.begin(), q, loudFrames.end());
+                singing = *q;
+            }
+            const int minRun = juce::jmax (1, (int) std::lround (0.06 * sr / hop));
+            int t = 0;
+            while (t < numFrames)
+            {
+                auto airy = [&] (int k) { return lowShare[(size_t) k] < 0.25f && total[(size_t) k] < singing - 8.0f; };
+                if (! airy (t)) { ++t; continue; }
+                int e = t;
+                while (e < numFrames && airy (e)) ++e;
+                if (e - t >= minRun)
+                    for (int k = t; k < e; ++k)
+                        for (int b = 0; b < numBands; ++b)
+                            f[(size_t) k * featureDims + (size_t) b] = floorDb;
+                t = e;
+            }
+        }
         loudness.assign ((size_t) numFrames, 0.0f);
         for (int t = 0; t < numFrames; ++t)
         {
@@ -239,6 +289,7 @@ Path findPath (const float* guide, int guideLength, const float* dub, int dubLen
 
     path.hop = hop;
     path.sampleRate = sampleRate;
+    path.dubLoudness = ld;
     path.dubStepForGuideStep.resize ((size_t) n);
     for (int k = 0; k < n; ++k)
         path.dubStepForGuideStep[(size_t) k] = count[(size_t) k] > 0 ? (float) (sum[(size_t) k] / count[(size_t) k]) : (float) k;
@@ -288,13 +339,73 @@ std::vector<double> buildTimeMap (const Path& path, const Settings& s)
         std::swap (a, b);
     }
 
-    // FUERZA, then keep time moving forward (never backwards, never more than 4x faster).
+    // FUERZA, then keep time moving forward (never backwards). While the double sings, it may
+    // play at most 4x slower or faster (beyond that a voice sounds broken). In a silence it
+    // may wait or jump as much as needed: before, it could not wait long enough in a gap, so
+    // the next phrase of the double started early (before the guide).
     const double strength = juce::jlimit (0.0f, 1.0f, s.strength);
+    const auto& loud = path.dubLoudness;
+    auto singingAt = [&loud] (double step)
+    {
+        if (loud.empty()) return true;
+        const int k = juce::jlimit (0, (int) loud.size() - 1, (int) std::lround (step));
+        // 5 ms either side: the very start of a word already counts as singing.
+        for (int d = -1; d <= 1; ++d)
+        {
+            const int kk = k + d;
+            if (kk >= 0 && kk < (int) loud.size() && loud[(size_t) kk] > 0.15f) return true;
+        }
+        return false;
+    };
     for (int i = 0; i < n; ++i)
     {
         double v = i + strength * a[(size_t) i];
-        if (i > 0) v = juce::jlimit (map[(size_t) i - 1] + 0.25, map[(size_t) i - 1] + 4.0, v);
+        if (i > 0)
+        {
+            const double prev = map[(size_t) i - 1];
+            const bool singing = singingAt (prev);
+            v = juce::jlimit (prev + (singing ? 0.25 : 0.0), prev + (singing ? 4.0 : 16.0), v);
+        }
         map[(size_t) i] = v;
+    }
+
+    // Like warp markers in Ableton: the double is pinned at the start and end of every
+    // syllable, and in between it plays at one even speed. Before, the speed changed in
+    // sudden jumps inside the notes, which is what sounded "digital".
+    if (! loud.empty())
+    {
+        const int m = (int) loud.size();
+        std::vector<uint8_t> event ((size_t) m, 0);
+        auto rise = [&loud, m] (int t) { return t >= 3 && t < m ? loud[(size_t) t] - loud[(size_t) t - 3] : 0.0f; };
+        for (int t = 1; t < m; ++t)
+        {
+            const bool crossing = (loud[(size_t) t - 1] <= 0.15f) != (loud[(size_t) t] <= 0.15f);
+            bool peak = rise (t) > 0.08f;
+            for (int d = -6; d <= 6 && peak; ++d)
+                if (d != 0 && (rise (t + d) > rise (t) || (d < 0 && rise (t + d) == rise (t)))) peak = false;
+            // ...and where a note fades out (its level falls through -30 dB).
+            bool fade = loud[(size_t) t - 1] > 0.5f && loud[(size_t) t] <= 0.5f;
+            for (int d = 1; d <= 8 && fade; ++d)   // and stays down for 40 ms: a real note end, not a dip
+                if (t + d < m && loud[(size_t) (t + d)] > 0.5f) fade = false;
+            if (crossing || peak || fade) event[(size_t) t] = 1;
+        }
+        std::vector<uint8_t> anchor ((size_t) n, 0);
+        anchor[0] = 1; anchor[(size_t) n - 1] = 1;
+        for (int i = 1; i < n; ++i)
+        {
+            if (! singingAt (map[(size_t) i])) { anchor[(size_t) i] = 1; continue; }
+            const int from = juce::jlimit (0, m - 1, (int) std::ceil (map[(size_t) i - 1])), to = juce::jlimit (0, m - 1, (int) std::ceil (map[(size_t) i]));
+            for (int t = from; t <= to && ! anchor[(size_t) i]; ++t)
+                if (event[(size_t) t]) anchor[(size_t) i] = 1;
+        }
+        int a = 0;
+        for (int b = 1; b < n; ++b)
+        {
+            if (! anchor[(size_t) b]) continue;
+            for (int i = a + 1; i < b; ++i)
+                map[(size_t) i] = map[(size_t) a] + (map[(size_t) b] - map[(size_t) a]) * (double) (i - a) / (double) (b - a);
+            a = b;
+        }
     }
 
     for (auto& v : map) v *= path.hop; // steps -> samples
@@ -313,7 +424,122 @@ double mapAt (const std::vector<double>& map, int hop, double t) noexcept
     return map[(size_t) i] + mu * (map[(size_t) i + 1] - map[(size_t) i]);
 }
 
-std::vector<float> render (const float* dub, int dubLength, const std::vector<double>& map,
+std::vector<float> renderSpectral (const float* dub, int dubLength, const std::vector<double>& map,
+                           int hop, int outputLength, double sr, const CancelFlag* cancel)
+{
+    std::vector<float> out ((size_t) juce::jmax (0, outputLength), 0.0f);
+    if (outputLength <= 0 || dubLength <= 0) return out;
+
+    auto at = [dub, dubLength] (long long k) { return (k >= 0 && k < dubLength) ? dub[k] : 0.0f; };
+
+    // Two versions of the moved voice, mixed moment by moment:
+    //  - "copy": where the voice only moves in time (same speed), the original audio is
+    //    simply played earlier or later. Nothing is processed, so it sounds exactly like the take.
+    //  - "stretch": where it has to get longer or shorter, a high quality phase-vocoder
+    //    time-stretch (Signalsmith Stretch, the same family of method as Ableton's
+    //    Complex / Complex Pro warp modes) instead of the old grain method, which sounded digital.
+    const int n = outputLength;
+    std::vector<float> keep ((size_t) n, 0.0f);   // 1 = copy, 0 = stretch
+    {
+        const int span = juce::jmax (8, (int) std::lround (sr * 0.015));
+        bool anyStretch = false;
+        for (int o = 0; o < n; o += 16)
+        {
+            const double a = mapAt (map, hop, (double) (o - span)), b = mapAt (map, hop, (double) (o + span));
+            const double slope = (b - a) / (2.0 * span);
+            const float v = std::abs (slope - 1.0) < 0.005 ? 1.0f : 0.0f;
+            for (int k = o; k < juce::jmin (n, o + 16); ++k) keep[(size_t) k] = v;
+            anyStretch = anyStretch || v < 0.5f;
+        }
+        if (! anyStretch)
+        {
+            for (int o = 0; o < n; ++o)
+            {
+                const double pos = mapAt (map, hop, (double) o);
+                const auto i = (long long) std::floor (pos);
+                const float mu = (float) (pos - (double) i);
+                out[(size_t) o] = at (i) + mu * (at (i + 1) - at (i));
+            }
+            return out;
+        }
+        // Use "copy" only where it stays copy for 12 ms on both sides, then fade over 12 ms,
+        // so a fade never reaches into a part that really is stretched.
+        const int fade = juce::jmax (8, (int) std::lround (sr * 0.012));
+        std::vector<float> eroded ((size_t) n);
+        {
+            int lastStretch = -1000000000;
+            std::vector<int> nextStretch ((size_t) n);
+            int nxt = 1000000000;
+            for (int o = n - 1; o >= 0; --o) { if (keep[(size_t) o] < 0.5f) nxt = o; nextStretch[(size_t) o] = nxt; }
+            for (int o = 0; o < n; ++o)
+            {
+                if (keep[(size_t) o] < 0.5f) lastStretch = o;
+                eroded[(size_t) o] = (o - lastStretch > fade && nextStretch[(size_t) o] - o > fade) ? 1.0f : 0.0f;
+            }
+        }
+        double acc = 0.0;
+        for (int o = 0; o < n + fade / 2; ++o)
+        {
+            if (o < n) acc += eroded[(size_t) o];
+            if (o - fade >= 0) acc -= eroded[(size_t) (o - fade)];
+            const int centre = o - fade / 2;
+            if (centre >= 0 && centre < n) keep[(size_t) centre] = (float) (acc / fade);
+        }
+    }
+
+    signalsmith::stretch::SignalsmithStretch<float> stretch (12345);
+    // 60 ms blocks (half the library's default): consonants smear less.
+    stretch.configure (1, (int) std::lround (sr * 0.06), (int) std::lround (sr * 0.015));
+    // Input is fed this far ahead of where the stretcher should be centred. (Measured: feeding
+    // only inputLatency() ahead came out one inputLatency() late.)
+    const int inLat = 2 * stretch.inputLatency(), outLat = stretch.outputLatency();
+    const int block = 256;
+
+    // Processing time of stretcher output sample k is k - outLat (output comes out late);
+    // at processing time t the stretcher must be centred on the dub at map(t), so it is
+    // fed input up to map(t) + inLat.
+    std::vector<float> inBuf, outBuf ((size_t) block);
+    long long fed = (long long) std::llround (mapAt (map, hop, (double) -outLat)) + inLat;
+    {
+        const int len = stretch.seekLength();
+        inBuf.resize ((size_t) len);
+        for (int k = 0; k < len; ++k) inBuf[(size_t) k] = at (fed - len + k);
+        float* ins[] = { inBuf.data() };
+        stretch.seek (ins, len, 1.0);
+    }
+
+    for (long long k0 = 0; k0 < (long long) n + outLat; k0 += block)
+    {
+        if (((k0 / block) & 255) == 0 && cancelled (cancel)) return {};
+        const long long want = (long long) std::llround (mapAt (map, hop, (double) (k0 - outLat + block))) + inLat;
+        const int len = (int) juce::jmax (0LL, want - fed);
+        inBuf.resize ((size_t) juce::jmax (1, len));
+        for (int k = 0; k < len; ++k) inBuf[(size_t) k] = at (fed + k);
+        fed += len;
+        float* ins[] = { inBuf.data() };
+        float* outs[] = { outBuf.data() };
+        stretch.process (ins, len, outs, block);
+        for (int k = 0; k < block; ++k)
+        {
+            const long long o = k0 + k - outLat;
+            if (o >= 0 && o < n) out[(size_t) o] = outBuf[(size_t) k];
+        }
+    }
+
+    for (int o = 0; o < n; ++o)
+    {
+        const float w = keep[(size_t) o];
+        if (w <= 0.0f) continue;
+        const double pos = mapAt (map, hop, (double) o);
+        const auto i = (long long) std::floor (pos);
+        const float mu = (float) (pos - (double) i);
+        const float copy = at (i) + mu * (at (i + 1) - at (i));
+        out[(size_t) o] = w * copy + (1.0f - w) * out[(size_t) o];
+    }
+    return out;
+}
+
+std::vector<float> renderWsola (const float* dub, int dubLength, const std::vector<double>& map,
                            int hop, int outputLength, double sr, const CancelFlag* cancel)
 {
     std::vector<float> out ((size_t) juce::jmax (0, outputLength), 0.0f);
@@ -400,12 +626,20 @@ std::vector<float> render (const float* dub, int dubLength, const std::vector<do
     return out;
 }
 
+std::vector<float> render (const float* dub, int dubLength, const std::vector<double>& map,
+                           int hop, int outputLength, double sr, const CancelFlag* cancel, bool smooth)
+{
+    if (smooth)
+        return renderSpectral (dub, dubLength, map, hop, outputLength, sr, cancel);
+    return renderWsola (dub, dubLength, map, hop, outputLength, sr, cancel);
+}
+
 std::vector<float> align (const float* guide, int guideLength, const float* dub, int dubLength,
                           double sampleRate, const Settings& s)
 {
     const auto path = findPath (guide, guideLength, dub, dubLength, sampleRate, s.maxShiftSeconds);
     if (! path.isValid()) return {};
     const auto map = buildTimeMap (path, s);
-    return render (dub, dubLength, map, path.hop, guideLength, sampleRate);
+    return render (dub, dubLength, map, path.hop, guideLength, sampleRate, nullptr, s.smoothStretch);
 }
 }

@@ -200,7 +200,7 @@ private:
     std::atomic<bool> busy { false }, wantAnalyse { false }, exportReady { false };
     std::atomic<int> renderGeneration { 0 };
     AlignEngine::Path path;          // only touched by the worker (or when idle)
-    float lastStrength = -1.0f, lastFlex = -1.0f;
+    float lastStrength = -1.0f, lastFlex = -1.0f, lastMode = -1.0f;
     juce::String captureId;
 
     std::atomic<float>* strengthParam = nullptr;
@@ -208,6 +208,7 @@ private:
     std::atomic<float>* outputParam = nullptr;
     std::atomic<float>* listenParam = nullptr;
     std::atomic<float>* roleParam = nullptr;
+    std::atomic<float>* modeParam = nullptr;
     std::atomic<bool> guideBuffersReady { false }, registeredAsGuide { false }, usedSidechain { false };
     std::atomic<juce::int64> guideRecorded { 0 };
     std::atomic<int> failReason { 0 };
