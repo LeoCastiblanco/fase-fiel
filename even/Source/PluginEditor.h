@@ -56,6 +56,7 @@ private:
     bool draggingBreath = false, voicePending = false, altPending = false, altIsCut = false;
     int grabPiece = -1;
     float altStartX = 0.0f, altCurX = 0.0f;
+    bool flatDraw = false; // Cmd + Option + drag: a totally flat line
     bool cmdPending = false, drawingHand = false;
     int lastDrawFrame = 0;
     float lastDrawDb = 0.0f, drawCursorDb = 0.0f, drawCursorX = 0.0f;
