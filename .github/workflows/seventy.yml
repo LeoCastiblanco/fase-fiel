@@ -1,0 +1,107 @@
+name: Build LACH Seventy
+
+on:
+  push:
+    branches: [ main, 'claude/**' ]
+    paths: [ 'seventy/**', '.github/workflows/seventy.yml' ]
+  pull_request:
+    paths: [ 'seventy/**', '.github/workflows/seventy.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # lets the build publish the download
+
+defaults:
+  run:
+    working-directory: seventy
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-15-intel   # arm64 runners had no capacity (2026-11-30); universal build either way
+            cmake_extra: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          - name: Windows
+            os: windows-latest
+            cmake_extra: ""
+          - name: Linux
+            os: ubuntu-24.04
+            cmake_extra: ""
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_extra }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Run tests
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a ./build/LACHSeventyTests_artefacts/Release/LACHSeventyTests interfaz.png
+          elif [ -f build/LACHSeventyTests_artefacts/Release/LACHSeventyTests.exe ]; then
+            build/LACHSeventyTests_artefacts/Release/LACHSeventyTests.exe
+          else
+            build/LACHSeventyTests_artefacts/Release/LACHSeventyTests
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p LACHSeventy
+          cp -R "build/LACHSeventy_artefacts/Release/VST3/LACH Seventy.vst3" LACHSeventy/
+          if [ -d "build/LACHSeventy_artefacts/Release/AU/LACH Seventy.component" ]; then
+            cp -R "build/LACHSeventy_artefacts/Release/AU/LACH Seventy.component" LACHSeventy/
+          fi
+          cp README.md LACHSeventy/LEEME.md
+          case "${{ runner.os }}" in
+            macOS)
+              # Sign (ad-hoc) after everything is inside the bundle, so macOS and Ableton accept it.
+              for b in LACHSeventy/*.vst3 LACHSeventy/*.component; do
+                [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
+              done
+              ditto -c -k --keepParent LACHSeventy "LACHSeventy-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path LACHSeventy -DestinationPath LACHSeventy-Windows.zip" ;;
+            *)       zip -qr "LACHSeventy-Linux.zip" LACHSeventy ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LACHSeventy-${{ matrix.name }}
+          path: seventy/LACHSeventy-${{ matrix.name }}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: interfaz
+          path: seventy/interfaz*.png
+
+      # Every push refreshes one Release, so the newest build is always at
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/seventy-descarga/LACHSeventy-macOS.zip
+      - name: Publish release download
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: seventy-descarga
+          target_commitish: ${{ github.sha }}
+          name: LACH Seventy (ultima version)
+          body: |
+            Descarga el zip de tu sistema (Mac: LACHSeventy-macOS.zip), abrelo y sigue LEEME.md.
+          make_latest: false
+          files: seventy/LACHSeventy-${{ matrix.name }}.zip

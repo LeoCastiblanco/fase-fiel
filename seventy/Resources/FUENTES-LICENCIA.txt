@@ -1,0 +1,9 @@
+Fonts used in the LACH Seventy interface:
+
+- Bebas Neue (Copyright 2019 The Bebas Neue Project Authors, https://github.com/dharmatype/Bebas-Neue)
+- Inter (Copyright 2016 The Inter Project Authors, https://github.com/rsms/inter)
+- Libre Baskerville (Copyright 2012 Pablo Impallari, www.impallari.com, with Reserved Font Name Libre Baskerville)
+
+All are licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+They may be embedded in software, including commercial software, as long as the
+fonts themselves are not sold on their own and this notice is kept.
