@@ -469,12 +469,12 @@ void BalanceView::paint (juce::Graphics& g)
 SpectrumView::SpectrumView (VistaProcessor& p)
     : proc (p),
       mode (p, "specmode", { "Barras", "Curva" }),
-      chans (p, "specch", { "Mono", "L/R" })
+      chans (p, "specch", { "Mono", "L/R", "Todo" })
 {
     setTooltip (u8 ("Espectro por tercios de octava (31 bandas, de 20 Hz a 20 kHz). Barras o Curva; Mono = la suma de los dos lados, "
-                    "L/R = cada lado por separado (L azul, R dorado). La rayita arriba de cada barra es el máximo reciente."));
+                    "L/R = cada lado por separado (L azul, R dorado), Todo = la suma en barras y encima las líneas de L y R. La rayita arriba de cada barra es el máximo reciente."));
     mode.setTooltip (u8 ("Cómo se dibuja el espectro: barras o una curva."));
-    chans.setTooltip (u8 ("Mono: la suma de los dos lados. L/R: cada lado por separado."));
+    chans.setTooltip (u8 ("Mono: la suma de los dos lados. L/R: cada lado por separado. Todo: las tres a la vez."));
     addAndMakeVisible (mode);
     addAndMakeVisible (chans);
     for (int i = 0; i < size; ++i)
@@ -485,8 +485,8 @@ SpectrumView::SpectrumView (VistaProcessor& p)
 
 void SpectrumView::resized()
 {
-    chans.setBounds (getWidth() - 14 - 110, 10, 110, 26);
-    mode.setBounds (getWidth() - 14 - 110 - 10 - 130, 10, 130, 26);
+    chans.setBounds (getWidth() - 14 - 160, 10, 160, 26);
+    mode.setBounds (getWidth() - 14 - 160 - 10 - 130, 10, 130, 26);
 }
 
 static const char* bandLabel (int k)
@@ -538,21 +538,18 @@ void SpectrumView::update()
     }
     const auto end = proc.getWritePosition();
     const int n = proc.copySamples (end - size, size, l.data(), r.data());
-    std::array<std::array<float, numBands>, 2> now;
-    const bool lr = chans.getSelected() == 1;
+    // Always works out the three: 0 = L, 1 = R, 2 = mono (both sides added).
+    std::array<std::array<float, numBands>, 3> now;
     if (n == size)
     {
-        if (lr) { analyse (l.data(), now[0]); analyse (r.data(), now[1]); }
-        else
-        {
-            for (int i = 0; i < size; ++i) m[(size_t) i] = 0.5f * (l[(size_t) i] + r[(size_t) i]);
-            analyse (m.data(), now[0]);
-            now[1] = now[0];
-        }
+        analyse (l.data(), now[0]);
+        analyse (r.data(), now[1]);
+        for (int i = 0; i < size; ++i) m[(size_t) i] = 0.5f * (l[(size_t) i] + r[(size_t) i]);
+        analyse (m.data(), now[2]);
     }
     else for (auto& a : now) a.fill (-120.0f);
     if (proc.isPaused()) now = shown;
-    for (int c = 0; c < 2; ++c)
+    for (int c = 0; c < 3; ++c)
         for (int k = 0; k < numBands; ++k)
         {
             auto& s = shown[(size_t) c][(size_t) k];
@@ -579,58 +576,74 @@ void SpectrumView::paint (juce::Graphics& g)
         g.drawText (num (db, 0), juce::Rectangle<float> (L + W + 6, yOf (db) - 6, 36, 12), juce::Justification::centredLeft, false);
     }
     const float bw = W / (float) numBands;
-    const bool bars = mode.getSelected() == 0, lr = chans.getSelected() == 1;
-    const C colL (0xff6fb0e8), colR = accent;
+    const bool bars = mode.getSelected() == 0;
+    const int sel = chans.getSelected();            // 0 mono, 1 L/R, 2 todo
+    const C colL (0xff6fb0e8), colR = accent, colM (0xff6f8fb8);
     for (int k = 0; k < numBands; ++k)
         if (k % 3 == 0 || k == numBands - 1)
         {
             g.setColour (textFaint);
             g.drawText (bandLabel (k), juce::Rectangle<float> (L + bw * (float) k - 6, T + H + 6, bw + 12, 12), juce::Justification::centred, false);
         }
-    for (int c = 0; c < (lr ? 2 : 1); ++c)
+    auto curve = [&] (int c, bool fill, juce::Colour col, float thick)
     {
-        const auto col = lr ? (c == 0 ? colL : colR) : colL;
-        if (bars)
+        juce::Path p, area;
+        for (int k = 0; k < numBands; ++k)
         {
-            for (int k = 0; k < numBands; ++k)
+            const float x = L + bw * ((float) k + 0.5f), y = yOf (shown[(size_t) c][(size_t) k]);
+            if (k == 0) { p.startNewSubPath (x, y); area.startNewSubPath (x, T + H); area.lineTo (x, y); }
+            else
             {
-                float x = L + bw * (float) k + 1.5f, w = bw - 3.0f;
-                if (lr) { w = (bw - 3.0f) * 0.5f; x += (float) c * w; }
-                const float y = yOf (shown[(size_t) c][(size_t) k]);
-                auto r = juce::Rectangle<float> (x, y, w, T + H - y);
-                g.setGradientFill (juce::ColourGradient (col.brighter (0.6f), 0, T, col.darker (0.5f), 0, T + H, false));
-                g.fillRect (r);
-                g.setColour (col.brighter (0.8f));
-                g.fillRect (x, yOf (caps[(size_t) c][(size_t) k]) - 2.0f, w, 2.0f);
+                const float px = L + bw * ((float) k - 0.5f), py = yOf (shown[(size_t) c][(size_t) k - 1]);
+                p.cubicTo (px + bw * 0.5f, py, x - bw * 0.5f, y, x, y);
+                area.cubicTo (px + bw * 0.5f, py, x - bw * 0.5f, y, x, y);
             }
         }
-        else
+        if (fill)
         {
-            juce::Path p, area;
-            for (int k = 0; k < numBands; ++k)
-            {
-                const float x = L + bw * ((float) k + 0.5f), y = yOf (shown[(size_t) c][(size_t) k]);
-                if (k == 0) { p.startNewSubPath (x, y); area.startNewSubPath (x, T + H); area.lineTo (x, y); }
-                else
-                {
-                    const float px = L + bw * ((float) k - 0.5f), py = yOf (shown[(size_t) c][(size_t) k - 1]);
-                    p.cubicTo (px + bw * 0.5f, py, x - bw * 0.5f, y, x, y);
-                    area.cubicTo (px + bw * 0.5f, py, x - bw * 0.5f, y, x, y);
-                }
-            }
             area.lineTo (L + bw * ((float) numBands - 0.5f), T + H);
             area.closeSubPath();
             g.setGradientFill (juce::ColourGradient (col.withAlpha (0.35f), 0, T, col.withAlpha (0.02f), 0, T + H, false));
             g.fillPath (area);
-            g.setColour (col);
-            g.strokePath (p, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
         }
-    }
-    if (lr)
+        g.setColour (col);
+        g.strokePath (p, juce::PathStrokeType (thick, juce::PathStrokeType::curved));
+    };
+    auto barsOf = [&] (int c, juce::Colour col, int slot, int slots)
     {
-        g.setFont (plain (10.0f));
-        g.setColour (colL); g.drawText ("L", juce::Rectangle<float> (L, T - 14, 20, 12), juce::Justification::centredLeft, false);
-        g.setColour (colR); g.drawText ("R", juce::Rectangle<float> (L + 16, T - 14, 20, 12), juce::Justification::centredLeft, false);
+        for (int k = 0; k < numBands; ++k)
+        {
+            const float w = (bw - 3.0f) / (float) slots, x = L + bw * (float) k + 1.5f + (float) slot * w;
+            const float y = yOf (shown[(size_t) c][(size_t) k]);
+            g.setGradientFill (juce::ColourGradient (col.brighter (0.6f), 0, T, col.darker (0.5f), 0, T + H, false));
+            g.fillRect (juce::Rectangle<float> (x, y, w, T + H - y));
+            g.setColour (col.brighter (0.8f));
+            g.fillRect (x, yOf (caps[(size_t) c][(size_t) k]) - 2.0f, w, 2.0f);
+        }
+    };
+    if (sel == 0)
+    {
+        if (bars) barsOf (2, colL, 0, 1); else curve (2, true, colL, 2.0f);
+    }
+    else if (sel == 1)
+    {
+        if (bars) { barsOf (0, colL, 0, 2); barsOf (1, colR, 1, 2); }
+        else { curve (0, true, colL, 2.0f); curve (1, true, colR, 2.0f); }
+    }
+    else
+    {
+        // Todo: the sum underneath (bars or filled curve), L and R as lines on top.
+        if (bars) barsOf (2, colM, 0, 1); else curve (2, true, colM, 2.0f);
+        curve (0, false, colL.brighter (0.3f), 1.6f);
+        curve (1, false, colR, 1.6f);
+    }
+    if (sel > 0)
+    {
+        g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+        float x = L;
+        if (sel == 2) { g.setColour (colM.brighter (0.4f)); g.drawText ("MONO", juce::Rectangle<float> (x, T - 14, 40, 12), juce::Justification::centredLeft, false); x += 42; }
+        g.setColour (colL.brighter (0.3f)); g.drawText ("L", juce::Rectangle<float> (x, T - 14, 14, 12), juce::Justification::centredLeft, false);
+        g.setColour (colR); g.drawText ("R", juce::Rectangle<float> (x + 16, T - 14, 14, 12), juce::Justification::centredLeft, false);
     }
 }
 

@@ -21,7 +21,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout VistaProcessor::createLayout
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "target", 1 }, "Objetivo", names, 0));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "range", 1 }, "Tiempo Historia", StringArray { "1 min", "5 min", String::fromUTF8 ("Canción") }, 0));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "specmode", 1 }, "Espectro", StringArray { "Barras", "Curva" }, 0));
-    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "specch", 1 }, "Espectro Canales", StringArray { "Mono", "L/R" }, 0));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "specch", 1 }, "Espectro Canales", StringArray { "Mono", "L/R", "Todo" }, 0));
     return l;
 }
 

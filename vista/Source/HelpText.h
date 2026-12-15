@@ -46,7 +46,8 @@ inline lach::HelpContent vistaHelp()
             { u8 ("Espectro"), {
                 { u8 ("Barras"), u8 ("31 bandas de tercio de octava, de 20 Hz a 20 kHz. La rayita encima de cada barra es el máximo reciente. 0 dB arriba.") },
                 { u8 ("Barras / Curva"), u8 ("Escoge si lo ves como barras o como una curva.") },
-                { u8 ("Mono / L/R"), u8 ("Mono: la suma de los dos lados. L/R: cada lado por separado (L azul, R dorado), para ver si un lado tiene más graves o más brillo.") },
+                { u8 ("Mono / L/R / Todo"), u8 ("Mono: la suma de los dos lados. L/R: cada lado por separado (L azul, R dorado), para ver si un lado tiene más graves o más brillo. "
+                                           "Todo: las tres a la vez, la suma en barras (o curva) y encima las líneas de L y R.") },
             } },
             { u8 ("Imagen estéreo"), {
                 { u8 ("La nube"), u8 ("Tu mezcla dibujada en estéreo. Arriba (MONO) es el centro. Hacia la L o la R: cargado a ese lado.") },

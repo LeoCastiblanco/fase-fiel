@@ -110,8 +110,8 @@ private:
     juce::dsp::FFT fft { order };
     std::vector<float> window = std::vector<float> (size), work = std::vector<float> (size * 2),
                        l = std::vector<float> (size), r = std::vector<float> (size), m = std::vector<float> (size);
-    std::array<std::array<float, numBands>, 2> shown {}, caps {};
-    std::array<std::array<int, numBands>, 2> capTicks {};
+    std::array<std::array<float, numBands>, 3> shown {}, caps {};
+    std::array<std::array<int, numBands>, 3> capTicks {};
     std::array<std::pair<int, int>, numBands> bins {};
     std::array<float, numBands> binScale {};
     double lastRate = 0;

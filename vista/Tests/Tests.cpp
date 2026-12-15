@@ -219,6 +219,7 @@ int main (int argc, char** argv)
     {
         const double sr = 48000.0;
         auto p = fresh (sr);
+        if (auto* prm = p->apvts.getParameter ("specch")) prm->setValueNotifyingHost (prm->convertTo0to1 (2.0f));   // Todo
         std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
         auto* editor = dynamic_cast<VistaEditor*> (ed.get());
         juce::Random rnd (11);
