@@ -23,6 +23,7 @@ struct LabelledKnob : public juce::Component
     LabelledKnob (PhaseProcessor&, const juce::String& paramId, const juce::String& title, const juce::String& tooltip);
     void resized() override;
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
 
     juce::Slider slider;
     juce::String title;
@@ -77,6 +78,38 @@ private:
     float lo = 0, hi = 0;
     std::array<float, 300> history {};
     int histPos = 0, histCount = 0;
+};
+
+//==============================================================================
+/** Big running graph (modern look): the correlation of each band over the last 15 seconds,
+    a line with a soft fill, and red spikes hanging from the top when a band gets into trouble. */
+class TimeGraph : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    TimeGraph();
+    void push (const lph::BandStats st[3]);
+    void setSolo (int band) { solo = band; repaint(); }
+    void paint (juce::Graphics&) override;
+
+    static constexpr int size = 450;
+private:
+    std::array<std::array<float, size>, 3> hist {};
+    std::array<std::array<bool, size>, 3> on {};
+    int pos = 0, count = 0, solo = -1;
+};
+
+//==============================================================================
+/** Pill switch: TODAS / GRAVES / MEDIOS / AGUDOS (what the image and the graph show). */
+class PillSelector : public juce::Component
+{
+public:
+    PillSelector();
+    void setSelected (int band) { if (band != selected) { selected = band; repaint(); } }
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    std::function<void (int)> onChange;
+private:
+    int selected = -1;
 };
 
 //==============================================================================
@@ -148,6 +181,8 @@ private:
     StereoScope scope;
     TotalMeter total;
     std::array<std::unique_ptr<BandStrip>, 3> strips;
+    TimeGraph graph;
+    PillSelector pills;
     AdvicePanel advice;
     LabelledKnob lowKnob, highKnob, respKnob;
     int solo = -1, ticks = 0;

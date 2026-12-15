@@ -190,12 +190,12 @@ int main (int argc, char** argv)
                bpGR (juce::IIRCoefficients::makeBandPass (sr, 2000.0, 1.0));
         Filter hpL (juce::IIRCoefficients::makeHighPass (sr, 6000.0)), hpR (juce::IIRCoefficients::makeHighPass (sr, 6000.0)),
                hpC (juce::IIRCoefficients::makeHighPass (sr, 6000.0));
-        run (*p, 4.0, [&] (int i, float& l, float& r)
+        run (*p, 12.0, [&] (int i, float& l, float& r)
         {
             const double t = i / sr;
-            const float kick = (float) (std::sin (2.0 * juce::MathConstants<double>::pi * 55.0 * t) * 0.35);
-            const float bassL = (float) std::sin (2.0 * juce::MathConstants<double>::pi * 82.0 * t) * 0.3f;
-            const float bassR = (float) std::sin (2.0 * juce::MathConstants<double>::pi * 82.0 * t + 2.3) * 0.3f; // widened bass
+            const float kick = (float) (std::sin (2.0 * juce::MathConstants<double>::pi * 55.0 * t) * 0.2);
+            const float bassL = (float) std::sin (2.0 * juce::MathConstants<double>::pi * 82.0 * t) * 0.45f;
+            const float bassR = (float) std::sin (2.0 * juce::MathConstants<double>::pi * 82.0 * t + 2.6 * std::pow (0.5 + 0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * 0.35 * t), 3.0)) * 0.45f; // widened bass, now and then
             const float wideLow = lpA (rnd.nextFloat() - 0.5f) * 0.4f;
             const float voc = bpV (rnd.nextFloat() - 0.5f) * 0.5f;
             const float gL = bpGL (rnd.nextFloat() - 0.5f) * 0.35f, gR = bpGR (rnd.nextFloat() - 0.5f) * 0.35f;

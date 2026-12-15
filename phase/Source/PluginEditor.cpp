@@ -21,11 +21,11 @@ Theme makeTheme (int i)
                  C (0xff221d19), C (0xff16130f), C (0xffd9c9a3), C (0xff8a7752), C (0xff0f1d12), C (0xff040805), C (0xffa8f0b0),
                  C (0xff3a332d), C (0xff0d0b09), C (0xff2a241f), C (0xff0a0807), C (0xfff1e6cc), C (0xfff4ecd9), C (0xffd2c4a2), C (0xff3a2f24),
                  { C (0xffffb347), C (0xffc4f08a), C (0xff7fe0d0) }, true, false, true, false };
-    if (i == 2) // Modern: flat black, violet, no screws
-        return { C (0xff111217), C (0xff0b0c10), C (0xff23252d), C (0xfff2f2f5), C (0xff7b7f8c), C (0xfff2f2f5), C (0xff7b7f8c), C (0xffa978ff),
-                 C (0xff17181e), C (0xff141519), C (0xff17181e), C (0xff17181e), C (0xff0b0b10), C (0xff050508), C (0xffb9a2ff),
-                 C (0xff2b2d36), C (0xff1b1c22), C (0xff1e2027), C (0xff16171c), C (0xfff2f2f5), C (0xff23252d), C (0xff1b1c22), C (0xfff2f2f5),
-                 { C (0xffff7a59), C (0xff4be3a0), C (0xff59a8ff) }, false, false, false, true };
+    if (i == 2) // Modern: flat charcoal, light-blue line, white arcs (LEO's reference picture)
+        return { C (0xff18191b), C (0xff141517), C (0xff2a2b2f), C (0xffe9eaec), C (0xff7d7f86), C (0xffe9eaec), C (0xff7d7f86), C (0xff7cc4f0),
+                 C (0xff1c1d20), C (0xff1a1b1e), C (0xff1c1d20), C (0xff1c1d20), C (0xff101114), C (0xff0b0b0d), C (0xffaeb7c8),
+                 C (0xff2b2c2f), C (0xff1b1c1e), C (0xff2b2c2f), C (0xff1b1c1e), C (0xffe9eaec), C (0xff26272a), C (0xff1f2023), C (0xffe9eaec),
+                 { C (0xff6fc3f5), C (0xff8be0b5), C (0xffd0a6ff) }, false, false, false, true };
     // Studio hardware (first design): dark brushed metal, teal
     return { C (0xff262a30), C (0xff15171b), C (0xff3a3f47), C (0xffece7dc), C (0xff8f949c), C (0xffece7dc), C (0xff8f949c), C (0xff3fd0c0),
              C (0xff1c1f24), C (0xff131518), C (0xff4b5058), C (0xff1b1e22), C (0xff0c1714), C (0xff030505), C (0xff9fe8d8),
@@ -211,6 +211,22 @@ void PhaseLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h,
     const float rad = juce::jmin (area.getWidth(), area.getHeight()) * 0.5f;
     const auto c = area.getCentre();
     const float angle = a0 + pos * (a1 - a0);
+    if (T.flat)
+    {
+        // Modern: a soft dark disc and a thin white arc around it.
+        for (int i = 6; i >= 1; --i)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.06f));
+            g.fillEllipse (c.x - rad - (float) i, c.y - rad - (float) i + 3.0f, (rad + (float) i) * 2.0f, (rad + (float) i) * 2.0f);
+        }
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2f3034), c.x, c.y - rad, juce::Colour (0xff222326), c.x, c.y + rad, false));
+        g.fillEllipse (c.x - rad, c.y - rad, rad * 2.0f, rad * 2.0f);
+        juce::Path arc;
+        arc.addCentredArc (c.x, c.y, rad - 5.0f, rad - 5.0f, 0.0f, a0, angle, true);
+        g.setColour (juce::Colours::white.withAlpha (0.92f));
+        g.strokePath (arc, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        return;
+    }
 
     // Value arc in a dark groove.
     juce::Path groove, arc;
@@ -291,14 +307,31 @@ LabelledKnob::LabelledKnob (PhaseProcessor& p, const juce::String& id, const juc
 
 void LabelledKnob::resized()
 {
-    slider.setBounds (getLocalBounds().withTrimmedTop (16).withTrimmedBottom (16));
+    slider.setBounds (getLocalBounds().withTrimmedTop (T.flat ? 0 : 16).withTrimmedBottom (16));
+}
+
+void LabelledKnob::paintOverChildren (juce::Graphics& g)
+{
+    if (! T.flat) return;
+    auto r = slider.getBounds().toFloat();
+    g.setFont (juce::Font (juce::FontOptions (13.5f)));
+    g.setColour (T.faceText);
+    juce::StringArray words;
+    words.addTokens (title, " ", "");
+    const float lh = 15.0f, y0 = r.getCentreY() - lh * (float) words.size() * 0.5f;
+    for (int i = 0; i < words.size(); ++i)
+        g.drawText (words[i].substring (0, 1) + words[i].substring (1).toLowerCase(),
+                    juce::Rectangle<float> (r.getX(), y0 + lh * (float) i, r.getWidth(), lh), juce::Justification::centred, false);
 }
 
 void LabelledKnob::paint (juce::Graphics& g)
 {
+    if (! T.flat)
+    {
     g.setFont (wide (10.5f, 0.14f));
     g.setColour (T.faceDim);
     g.drawText (title, getLocalBounds().removeFromTop (16), juce::Justification::centred, false);
+    }
     g.setFont (wide (12.0f, 0.04f));
     g.setColour (T.faceText);
     auto v = slider.getTextFromValue (slider.getValue()).replaceCharacter ('.', ',').replace (",0 kHz", " kHz");
@@ -535,6 +568,52 @@ void BandStrip::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
     const auto col = bandColour (band);
+    if (T.flat)
+    {
+        // Modern card: name, big number, a thin meter and two numbers.
+        g.setColour (selected ? T.panelTop.brighter (0.12f) : T.panelTop);
+        g.fillRoundedRectangle (r, 10.0f);
+        if (selected) { g.setColour (col.withAlpha (0.7f)); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.2f); }
+        r.reduce (14.0f, 10.0f);
+        auto top = r.removeFromTop (18.0f);
+        const auto zc = st.active ? zoneColour (lph::zoneOf (band, st.corr)) : textDim.withAlpha (0.4f);
+        g.setColour (zc);
+        g.fillEllipse (top.getX(), top.getCentreY() - 4.0f, 8.0f, 8.0f);
+        g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
+        g.setColour (col);
+        g.drawText (bandTitle (band).substring (0, 1) + bandTitle (band).substring (1).toLowerCase(), top.withTrimmedLeft (14.0f), juce::Justification::centredLeft, false);
+        g.setFont (juce::Font (juce::FontOptions (11.0f)));
+        g.setColour (textDim);
+        juce::String range = band == lph::lows ? u8 ("< ") + hzText (lo) : band == lph::highs ? u8 ("> ") + hzText (hi) : hzText (lo) + u8 ("–") + hzText (hi);
+        g.drawText (range, top, juce::Justification::centredRight, false);
+        g.setFont (juce::Font (juce::FontOptions (30.0f)));
+        g.setColour (zc);
+        g.drawText (st.active ? signedText (st.corr, 2) : u8 ("—"), r.removeFromTop (38.0f), juce::Justification::centredLeft, false);
+        auto bar = r.removeFromTop (5.0f);
+        g.setColour (juce::Colour (0xff0e0f11));
+        g.fillRoundedRectangle (bar, 2.5f);
+        if (st.active)
+        {
+            const float x0 = bar.getCentreX(), x1 = bar.getX() + bar.getWidth() * (st.corr + 1.0f) * 0.5f;
+            g.setColour (zc);
+            g.fillRoundedRectangle (juce::Rectangle<float> (juce::jmin (x0, x1), bar.getY(), std::abs (x1 - x0) + 1.0f, bar.getHeight()), 2.5f);
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.25f));
+        g.fillRect (bar.getCentreX() - 0.5f, bar.getY() - 2.0f, 1.0f, bar.getHeight() + 4.0f);
+        r.removeFromTop (8.0f);
+        g.setFont (juce::Font (juce::FontOptions (11.5f)));
+        auto row = [&] (const juce::String& k, const juce::String& v)
+        {
+            auto rr = r.removeFromTop (16.0f);
+            g.setColour (textDim);
+            g.drawText (k, rr, juce::Justification::centredLeft, false);
+            g.setColour (text);
+            g.drawText (v, rr, juce::Justification::centredRight, false);
+        };
+        row ("En mono", st.active ? signedText (st.monoLossDb, 1) + " dB" : u8 ("—"));
+        row ("Ancho", st.active ? juce::String (juce::roundToInt (st.width * 100.0f)) + " %" : u8 ("—"));
+        return;
+    }
     // Panel inset.
     g.setGradientFill (juce::ColourGradient (T.panelTop, 0, r.getY(), T.panelBottom, 0, r.getBottom(), false));
     g.fillRoundedRectangle (r, 8.0f);
@@ -591,6 +670,121 @@ void BandStrip::paint (juce::Graphics& g)
     drawCorrMeter (g, r.removeFromTop (36.0f), band, st.corr, minHold, st.active);
     r.removeFromTop (6.0f);
     drawHistory (g, r, band, history.data(), (int) history.size(), histPos, histCount);
+}
+
+//==============================================================================
+TimeGraph::TimeGraph()
+{
+    setTooltip (u8 ("Correlación de fase de los últimos 15 segundos. Arriba (+1): en fase. Abajo (−1): se cancela. "
+                    "Las puntas rojas que cuelgan de arriba marcan los momentos con problemas de fase."));
+}
+
+void TimeGraph::push (const lph::BandStats st[3])
+{
+    for (int b = 0; b < 3; ++b)
+    {
+        hist[(size_t) b][(size_t) pos] = st[b].active ? st[b].corr : 1.0f;
+        on[(size_t) b][(size_t) pos] = st[b].active;
+    }
+    pos = (pos + 1) % size;
+    count = juce::jmin (count + 1, size);
+    repaint();
+}
+
+void TimeGraph::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (T.panelTop);
+    g.fillRoundedRectangle (r, 10.0f);
+    auto scale = r.removeFromRight (40.0f);
+    auto plot = r.reduced (10.0f, 12.0f);
+    auto yOf = [&] (float v) { return plot.getY() + plot.getHeight() * (1.0f - (juce::jlimit (-1.0f, 1.0f, v) + 1.0f) * 0.5f); };
+    g.setFont (juce::Font (juce::FontOptions (11.0f)));
+    for (float v : { 1.0f, 0.5f, 0.0f, -0.5f, -1.0f })
+    {
+        const float y = yOf (v);
+        g.setColour (juce::Colours::white.withAlpha (v == 0.0f ? 0.07f : 0.035f));
+        g.fillRect (plot.getX(), y, plot.getWidth(), 1.0f);
+        g.setColour (textDim);
+        juce::String t = v == 0.0f ? "0" : (v < 0 ? u8 ("\xe2\x88\x92") : juce::String ("+")) + juce::String (std::abs (v), v == 1.0f || v == -1.0f ? 0 : 1).replaceCharacter ('.', ',');
+        g.drawText (t, juce::Rectangle<float> (scale.getX(), y - 7.0f, scale.getWidth() - 6.0f, 14.0f), juce::Justification::centredRight, false);
+    }
+    if (count < 2) return;
+    const float dx = plot.getWidth() / (float) (size - 1);
+    auto xAt = [&] (int i) { return plot.getRight() - dx * (float) (count - 1 - i); };
+    auto at = [&] (int b, int i) { return hist[(size_t) b][(size_t) ((pos - count + i + size * 2) % size)]; };
+    auto active = [&] (int b, int i) { return on[(size_t) b][(size_t) ((pos - count + i + size * 2) % size)]; };
+
+    // Red spikes from the top: how deep into trouble the shown bands are at each moment.
+    {
+        juce::Path spikes;
+        spikes.startNewSubPath (xAt (0), plot.getY());
+        for (int i = 0; i < count; ++i)
+        {
+            float worst = 0.0f;
+            for (int b = 0; b < 3; ++b)
+                if ((solo < 0 || solo == b) && active (b, i))
+                    worst = juce::jmax (worst, (lph::yellowBelow (b) - at (b, i)) / (lph::yellowBelow (b) + 1.0f));
+            spikes.lineTo (xAt (i), plot.getY() + plot.getHeight() * 0.42f * juce::jlimit (0.0f, 1.0f, worst));
+        }
+        spikes.lineTo (xAt (count - 1), plot.getY());
+        spikes.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (red.withAlpha (0.25f), 0, plot.getY(), red.withAlpha (0.9f), 0, plot.getY() + plot.getHeight() * 0.42f, false));
+        g.fillPath (spikes);
+    }
+
+    for (int b = 2; b >= 0; --b)
+    {
+        if (solo >= 0 && solo != b) continue;
+        juce::Path line, area;
+        for (int i = 0; i < count; ++i)
+        {
+            const float x = xAt (i), y = yOf (at (b, i));
+            if (i == 0) { line.startNewSubPath (x, y); area.startNewSubPath (x, plot.getBottom()); }
+            else line.lineTo (x, y);
+            area.lineTo (x, y);
+        }
+        area.lineTo (xAt (count - 1), plot.getBottom());
+        area.closeSubPath();
+        const auto col = bandColour (b);
+        const float fillA = solo >= 0 ? 0.32f : 0.13f;
+        g.setGradientFill (juce::ColourGradient (col.withAlpha (fillA), 0, plot.getY(), col.withAlpha (0.0f), 0, plot.getBottom(), false));
+        g.fillPath (area);
+        g.setColour (col);
+        g.strokePath (line, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+}
+
+//==============================================================================
+PillSelector::PillSelector() { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+
+void PillSelector::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0xff0f1012));
+    g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+    const float w = r.getWidth() / 4.0f;
+    const char* names[] = { "Todas", "Graves", "Medios", "Agudos" };
+    for (int i = 0; i < 4; ++i)
+    {
+        auto seg = juce::Rectangle<float> (r.getX() + w * (float) i, r.getY(), w, r.getHeight()).reduced (3.0f);
+        const bool sel = (i - 1) == selected;
+        if (sel)
+        {
+            g.setColour (juce::Colour (0xff2a2b2f));
+            g.fillRoundedRectangle (seg, seg.getHeight() * 0.5f);
+        }
+        g.setFont (juce::Font (juce::FontOptions (13.0f)));
+        g.setColour (sel ? (i == 0 ? juce::Colour (0xfff5e663) : bandColour (i - 1)) : textDim);
+        g.drawText (names[i], seg, juce::Justification::centred, false);
+    }
+}
+
+void PillSelector::mouseUp (const juce::MouseEvent& e)
+{
+    if (! e.mouseWasClicked()) return;
+    const int i = juce::jlimit (0, 3, (int) (e.position.x / ((float) getWidth() / 4.0f)));
+    if (onChange) onChange (i - 1);
 }
 
 //==============================================================================
@@ -794,6 +988,13 @@ PhasePanel::PhasePanel (PhaseProcessor& p)
         addAndMakeVisible (*strips[(size_t) b]);
     }
     addAndMakeVisible (advice);
+    if (T.flat)
+    {
+        graph.setSolo (-1);
+        pills.onChange = [this] (int band) { setSolo (band); };
+        addAndMakeVisible (graph);
+        addAndMakeVisible (pills);
+    }
     addAndMakeVisible (lowKnob);
     addAndMakeVisible (highKnob);
     addAndMakeVisible (respKnob);
@@ -808,6 +1009,8 @@ void PhasePanel::setSolo (int band)
 {
     solo = band;
     scope.setSolo (band);
+    graph.setSolo (band);
+    pills.setSelected (band);
     for (int b = 0; b < lph::numBands; ++b) strips[(size_t) b]->setSelected (b == band);
 }
 
@@ -821,9 +1024,24 @@ void PhasePanel::resized()
     lowKnob.setBounds (40, 578, 120, 104);
     highKnob.setBounds (180, 578, 120, 104);
     respKnob.setBounds (320, 578, 120, 104);
-    for (int b = 0; b < lph::numBands; ++b)
-        strips[(size_t) b]->setBounds (474, 86 + b * 120, 596, 112);
-    advice.setBounds (474, 446, 596, 230);
+    if (T.flat)
+    {
+        // Modern: the big running graph on top, the band switch, three cards, then the advice.
+        graph.setBounds (460, 86, 610, 236);
+        pills.setBounds (585, 332, 360, 32);
+        for (int b = 0; b < lph::numBands; ++b)
+            strips[(size_t) b]->setBounds (460 + b * 207, 376, 196, 134);
+        advice.setBounds (460, 520, 610, 158);
+        lowKnob.setBounds (30, 572, 130, 112);
+        highKnob.setBounds (165, 572, 130, 112);
+        respKnob.setBounds (300, 572, 130, 112);
+    }
+    else
+    {
+        for (int b = 0; b < lph::numBands; ++b)
+            strips[(size_t) b]->setBounds (474, 86 + b * 120, 596, 112);
+        advice.setBounds (474, 446, 596, 230);
+    }
     {
         float x = 30.0f;
         if (brandLogo.isValid())
@@ -917,6 +1135,7 @@ void PhasePanel::refreshNow (bool withAdvice)
         strips[(size_t) b]->setRange (lo, hi);
     }
     total.setStats (st[lph::full]);
+    if (T.flat) graph.push (st);
     scope.update();
     if (meter.update()) meter.repaint();
     undoButton.setEnabled (proc.undoManager.canUndo());
