@@ -1,0 +1,143 @@
+Plomo Tres Osciladores: -15.2 dB rms, pico 0.62 | brillo 848 Hz, ataque 0 ms, a 1s 0.77, ancho 0.01, cola -9.71245 dB, pico en 0 ms
+Sync Gritón: -15.8 dB rms, pico 0.48 | brillo 1228 Hz, ataque 0 ms, a 1s 0.72, ancho 0.01, cola -8.13375 dB, pico en 0 ms
+Cuadrado Ochentero: -15.6 dB rms, pico 0.48 | brillo 680 Hz, ataque 853 ms, a 1s 0.90, ancho 0.03, cola -6.83329 dB, pico en 896 ms
+Metal Dorado: -14.9 dB rms, pico 0.59 | brillo 736 Hz, ataque 160 ms, a 1s 0.55, ancho 0.05, cola -7.68737 dB, pico en 1482 ms
+Silbido Sinusoidal: -16.0 dB rms, pico 0.34 | brillo 277 Hz, ataque 373 ms, a 1s 0.87, ancho 0.01, cola -7.48937 dB, pico en 0 ms
+Mosquito Agresivo: -15.7 dB rms, pico 0.45 | brillo 1286 Hz, ataque 0 ms, a 1s 0.75, ancho 0.01, cola -7.09327 dB, pico en 0 ms
+Flauta Digital: -16.0 dB rms, pico 0.27 | brillo 353 Hz, ataque 64 ms, a 1s 0.89, ancho 0.03, cola -9.03166 dB, pico en 469 ms
+Campana de Cristal: -16.0 dB rms, pico 0.63 | brillo 1241 Hz, ataque 0 ms, a 1s 0.41, ancho 0.07, cola -12.0928 dB, pico en 0 ms
+Supersierra Moderna: -15.4 dB rms, pico 0.92 | brillo 1163 Hz, ataque 0 ms, a 1s 0.66, ancho 0.13, cola -10.5186 dB, pico en 0 ms
+Láser de Pista: -16.0 dB rms, pico 0.70 | brillo 992 Hz, ataque 0 ms, a 1s 0.73, ancho 0.11, cola -9.69149 dB, pico en 0 ms
+Sierra con Portamento: -16.4 dB rms, pico 0.56 | brillo 840 Hz, ataque 512 ms, a 1s 0.60, ancho 0.03, cola -9.32161 dB, pico en 0 ms
+Voz Nasal: -15.5 dB rms, pico 0.53 | brillo 960 Hz, ataque 0 ms, a 1s 0.96, ancho 0.01, cola -11.303 dB, pico en 128 ms
+Lead 8 Bits: -16.1 dB rms, pico 0.34 | brillo 1021 Hz, ataque 0 ms, a 1s 0.74, ancho 0.02, cola -16.7556 dB, pico en 0 ms
+Seda Solista: -17.2 dB rms, pico 0.30 | brillo 301 Hz, ataque 437 ms, a 1s 0.82, ancho 0.01, cola -5.92708 dB, pico en 0 ms
+Lead Afro: -16.6 dB rms, pico 0.38 | brillo 754 Hz, ataque 0 ms, a 1s 0.62, ancho 0.02, cola -9.29309 dB, pico en 0 ms
+Órgano Solista: -15.5 dB rms, pico 0.54 | brillo 473 Hz, ataque 10 ms, a 1s 0.71, ancho 0.00, cola -10.6029 dB, pico en 0 ms
+Sierra Vintage Cálida: -15.4 dB rms, pico 0.51 | brillo 834 Hz, ataque 85 ms, a 1s 0.71, ancho 0.02, cola -10.7741 dB, pico en 96 ms
+Lead Perreo: -16.5 dB rms, pico 0.55 | brillo 766 Hz, ataque 0 ms, a 1s 0.44, ancho 0.04, cola -12.4652 dB, pico en 0 ms
+Bajo Escalera Clásico: -15.0 dB rms, pico 0.63 | brillo 135 Hz, ataque 42 ms, a 1s 0.48, ancho 0.00, cola -14.9644 dB, pico en 42 ms
+Bajo Redondo: -19.0 dB rms, pico 0.30 | brillo 82 Hz, ataque 21 ms, a 1s 0.44, ancho 0.00, cola -14.5648 dB, pico en 21 ms
+Ácido Chillón: -19.3 dB rms, pico 0.40 | brillo 193 Hz, ataque 10 ms, a 1s 0.43, ancho 0.01, cola -12.1551 dB, pico en 10 ms
+Bajo Ciento Uno: -9.2 dB rms, pico 0.84 | brillo 94 Hz, ataque 10 ms, a 1s 0.63, ancho 0.00, cola -15.512 dB, pico en 10 ms
+Sub 808: -16.0 dB rms, pico 0.40 | brillo 49 Hz, ataque 21 ms, a 1s 0.40, ancho 0.01, cola -12.8619 dB, pico en 21 ms
+Reese Oscuro: -18.4 dB rms, pico 0.38 | brillo 120 Hz, ataque 1248 ms, a 1s 0.28, ancho 0.03, cola -8.38423 dB, pico en 1376 ms
+Bajo Funk: -14.5 dB rms, pico 0.62 | brillo 121 Hz, ataque 10 ms, a 1s 0.61, ancho 0.01, cola -15.3766 dB, pico en 10 ms
+Pedal Gigante: -19.0 dB rms, pico 0.38 | brillo 113 Hz, ataque 10 ms, a 1s 0.63, ancho 0.01, cola -13.5841 dB, pico en 0 ms
+Bajo Pluck Urbano: -20.0 dB rms, pico 0.66 | brillo 112 Hz, ataque 21 ms, a 1s 0.15, ancho 0.01, cola -20.0509 dB, pico en 21 ms
+Bajo de Goma: -22.8 dB rms, pico 0.16 | brillo 147 Hz, ataque 298 ms, a 1s 1.00, ancho 0.01, cola -15.6824 dB, pico en 0 ms
+Bajo FM Digital: -16.0 dB rms, pico 0.34 | brillo 66 Hz, ataque 10 ms, a 1s 0.75, ancho 0.01, cola -15.3208 dB, pico en 0 ms
+Bajo Distorsionado: -13.1 dB rms, pico 0.50 | brillo 152 Hz, ataque 10 ms, a 1s 0.57, ancho 0.00, cola -14.1924 dB, pico en 0 ms
+Bajo Profundo: -13.0 dB rms, pico 0.44 | brillo 52 Hz, ataque 10 ms, a 1s 0.76, ancho 0.01, cola -11.3829 dB, pico en 21 ms
+Bajo Sincronizado: -20.3 dB rms, pico 0.33 | brillo 238 Hz, ataque 0 ms, a 1s 0.65, ancho 0.01, cola -13.4829 dB, pico en 10 ms
+Metales de Película: -15.3 dB rms, pico 0.54 | brillo 749 Hz, ataque 213 ms, a 1s 0.68, ancho 0.14, cola -6.6552 dB, pico en 245 ms
+Vector Viajero: -16.5 dB rms, pico 0.54 | brillo 558 Hz, ataque 522 ms, a 1s 0.72, ancho 0.07, cola -0.504093 dB, pico en 554 ms
+Tabla de Ondas: -16.2 dB rms, pico 0.65 | brillo 2075 Hz, ataque 330 ms, a 1s 0.92, ancho 0.06, cola -0.810239 dB, pico en 597 ms
+Ola Secuenciada: -16.1 dB rms, pico 0.47 | brillo 485 Hz, ataque 469 ms, a 1s 0.89, ancho 0.05, cola -0.788921 dB, pico en 480 ms
+Ataque y Colchón: -15.9 dB rms, pico 0.60 | brillo 869 Hz, ataque 106 ms, a 1s 0.31, ancho 0.08, cola -4.44279 dB, pico en 128 ms
+Cuerdas Setenteras: -16.6 dB rms, pico 0.54 | brillo 572 Hz, ataque 650 ms, a 1s 0.55, ancho 0.13, cola -3.45848 dB, pico en 672 ms
+Nube Granular: -15.8 dB rms, pico 0.78 | brillo 417 Hz, ataque 1461 ms, a 1s 0.73, ancho 0.22, cola 3.97376 dB, pico en 1674 ms
+Paisaje de Colores: -15.9 dB rms, pico 0.65 | brillo 617 Hz, ataque 704 ms, a 1s 0.49, ancho 0.14, cola -0.588794 dB, pico en 725 ms
+Coro Etéreo: -19.1 dB rms, pico 0.39 | brillo 303 Hz, ataque 1194 ms, a 1s 0.46, ancho 0.11, cola 4.02143 dB, pico en 1632 ms
+Hielo: -16.0 dB rms, pico 0.42 | brillo 837 Hz, ataque 394 ms, a 1s 0.83, ancho 0.15, cola -1.72368 dB, pico en 490 ms
+Atardecer Analógico: -15.8 dB rms, pico 0.53 | brillo 663 Hz, ataque 864 ms, a 1s 0.49, ancho 0.05, cola -2.26433 dB, pico en 1312 ms
+Drone Profundo: -18.4 dB rms, pico 0.49 | brillo 326 Hz, ataque 864 ms, a 1s 0.92, ancho 0.10, cola 0.233915 dB, pico en 586 ms
+Vidrio Respirando: -17.8 dB rms, pico 0.52 | brillo 1060 Hz, ataque 896 ms, a 1s 0.72, ancho 0.11, cola -0.0792877 dB, pico en 1290 ms
+Pad Supersierra: -15.2 dB rms, pico 0.91 | brillo 844 Hz, ataque 896 ms, a 1s 0.30, ancho 0.22, cola -3.22357 dB, pico en 437 ms
+Polvo Cósmico: -16.0 dB rms, pico 0.63 | brillo 1118 Hz, ataque 672 ms, a 1s 0.62, ancho 0.15, cola 0.428365 dB, pico en 1578 ms
+Niebla Lo-Fi: -15.4 dB rms, pico 0.48 | brillo 342 Hz, ataque 576 ms, a 1s 0.67, ancho 0.03, cola -0.854667 dB, pico en 618 ms
+Pluck Tropical: -20.0 dB rms, pico 0.94 | brillo 859 Hz, ataque 0 ms, a 1s 0.01, ancho 0.04, cola -53.9233 dB, pico en 0 ms
+Gota de Agua: -20.0 dB rms, pico 0.85 | brillo 1744 Hz, ataque 0 ms, a 1s 0.02, ancho 0.08, cola -34.984 dB, pico en 0 ms
+Kalimba Sintética: -19.9 dB rms, pico 0.53 | brillo 1281 Hz, ataque 0 ms, a 1s 0.09, ancho 0.06, cola -32.386 dB, pico en 0 ms
+Arpa de Neón: -20.1 dB rms, pico 0.39 | brillo 400 Hz, ataque 0 ms, a 1s 0.21, ancho 0.03, cola -21.632 dB, pico en 0 ms
+Pluck Afro: -19.1 dB rms, pico 0.97 | brillo 1026 Hz, ataque 0 ms, a 1s 0.01, ancho 0.04, cola -38.7342 dB, pico en 0 ms
+Marimba Digital: -20.0 dB rms, pico 0.81 | brillo 769 Hz, ataque 0 ms, a 1s 0.01, ancho 0.01, cola -60.5908 dB, pico en 0 ms
+Pizzicato: -26.8 dB rms, pico 0.87 | brillo 1136 Hz, ataque 0 ms, a 1s 0.00, ancho 0.18, cola -49.0588 dB, pico en 0 ms
+Arpegio Ochentero: -15.1 dB rms, pico 0.65 | brillo 1510 Hz, ataque 661 ms, a 1s 0.88, ancho 0.04, cola -12.5583 dB, pico en 1397 ms
+Secuencia Berlinesa: -14.7 dB rms, pico 0.95 | brillo 1443 Hz, ataque 373 ms, a 1s 0.81, ancho 0.04, cola -10.2781 dB, pico en 384 ms
+Cascada: -16.3 dB rms, pico 0.59 | brillo 823 Hz, ataque 256 ms, a 1s 0.66, ancho 0.06, cola -6.13137 dB, pico en 768 ms
+Arpa Mágica: -16.0 dB rms, pico 0.62 | brillo 1492 Hz, ataque 618 ms, a 1s 0.64, ancho 0.13, cola -6.5655 dB, pico en 757 ms
+Azar Cristalino: -16.3 dB rms, pico 0.58 | brillo 3315 Hz, ataque 394 ms, a 1s 0.86, ancho 0.09, cola -8.17119 dB, pico en 746 ms
+Ritmo de Acordes: -16.3 dB rms, pico 0.95 | brillo 1211 Hz, ataque 288 ms, a 1s 0.94, ancho 0.04, cola -13.4011 dB, pico en 501 ms
+Puertas de Trance: -16.1 dB rms, pico 1.00 | brillo 1388 Hz, ataque 0 ms, a 1s 0.86, ancho 0.16, cola -14.0717 dB, pico en 10 ms
+Piano Eléctrico Soul: -14.5 dB rms, pico 0.49 | brillo 376 Hz, ataque 10 ms, a 1s 0.46, ancho 0.01, cola -13.7657 dB, pico en 85 ms
+Pad Neo Soul: -16.1 dB rms, pico 0.51 | brillo 526 Hz, ataque 1248 ms, a 1s 0.51, ancho 0.20, cola -2.67535 dB, pico en 768 ms
+Lead Soul Suave: -15.9 dB rms, pico 0.38 | brillo 354 Hz, ataque 469 ms, a 1s 0.89, ancho 0.06, cola -5.95379 dB, pico en 1429 ms
+Bajo Neo Soul: -16.0 dB rms, pico 0.45 | brillo 165 Hz, ataque 10 ms, a 1s 0.63, ancho 0.01, cola -12.7267 dB, pico en 10 ms
+Campanita R&B: -18.0 dB rms, pico 0.69 | brillo 871 Hz, ataque 0 ms, a 1s 0.07, ancho 0.08, cola -31.7909 dB, pico en 0 ms
+Cuerdas Sedosas: -17.5 dB rms, pico 0.56 | brillo 530 Hz, ataque 1322 ms, a 1s 0.40, ancho 0.34, cola -1.83596 dB, pico en 1344 ms
+Órgano Soul: -15.7 dB rms, pico 0.39 | brillo 429 Hz, ataque 64 ms, a 1s 0.76, ancho 0.01, cola -10.1291 dB, pico en 938 ms
+Pluck de Seda: -17.9 dB rms, pico 0.51 | brillo 440 Hz, ataque 0 ms, a 1s 0.19, ancho 0.06, cola -30.0841 dB, pico en 0 ms
+Sinte R&B Noventero: -16.5 dB rms, pico 0.40 | brillo 689 Hz, ataque 0 ms, a 1s 0.45, ancho 0.02, cola -6.83284 dB, pico en 85 ms
+Coro Cálido: -14.1 dB rms, pico 0.64 | brillo 736 Hz, ataque 501 ms, a 1s 0.56, ancho 0.11, cola -2.95583 dB, pico en 917 ms
+Pad Soul Lo-Fi: -17.1 dB rms, pico 0.34 | brillo 332 Hz, ataque 192 ms, a 1s 0.45, ancho 0.04, cola -4.33246 dB, pico en 362 ms
+Silbido Neo Soul: -16.2 dB rms, pico 0.27 | brillo 277 Hz, ataque 384 ms, a 1s 0.81, ancho 0.04, cola -5.31464 dB, pico en 736 ms
+Granos de Luz: -15.5 dB rms, pico 0.67 | brillo 831 Hz, ataque 565 ms, a 1s 0.87, ancho 0.26, cola -6.98554 dB, pico en 565 ms
+Polvo de Cinta: -16.3 dB rms, pico 0.48 | brillo 616 Hz, ataque 842 ms, a 1s 0.59, ancho 0.26, cola -2.50642 dB, pico en 842 ms
+Nube Rota: -15.9 dB rms, pico 0.68 | brillo 855 Hz, ataque 672 ms, a 1s 0.64, ancho 0.24, cola -5.7295 dB, pico en 437 ms
+Lluvia Granular: -16.4 dB rms, pico 0.72 | brillo 3508 Hz, ataque 746 ms, a 1s 0.79, ancho 0.27, cola -5.27118 dB, pico en 746 ms
+Textura Arenosa: -16.2 dB rms, pico 0.60 | brillo 891 Hz, ataque 1056 ms, a 1s 0.60, ancho 0.29, cola -1.84179 dB, pico en 458 ms
+Brillo Fragmentado: -16.4 dB rms, pico 0.88 | brillo 2741 Hz, ataque 746 ms, a 1s 0.66, ancho 0.17, cola -6.99672 dB, pico en 874 ms
+Neblina Granulada: -15.0 dB rms, pico 0.71 | brillo 607 Hz, ataque 1088 ms, a 1s 0.64, ancho 0.30, cola 0.445593 dB, pico en 330 ms
+Vidrio Molido: -15.8 dB rms, pico 0.63 | brillo 882 Hz, ataque 949 ms, a 1s 0.77, ancho 0.31, cola -3.149 dB, pico en 330 ms
+Respiración Granular: -16.2 dB rms, pico 0.66 | brillo 2488 Hz, ataque 864 ms, a 1s 0.84, ancho 0.13, cola -0.662462 dB, pico en 874 ms
+Enjambre: -16.2 dB rms, pico 0.56 | brillo 531 Hz, ataque 672 ms, a 1s 0.80, ancho 0.28, cola 0.0700622 dB, pico en 1258 ms
+Piano de Cola Brillante: -16.2 dB rms, pico 0.40 | brillo 429 Hz, ataque 0 ms, a 1s 0.52, ancho 0.02, cola -11.1141 dB, pico en 74 ms
+Piano de Cola Cálido: -16.0 dB rms, pico 0.41 | brillo 317 Hz, ataque 0 ms, a 1s 0.51, ancho 0.01, cola -12.2638 dB, pico en 0 ms
+Piano Vertical: -16.0 dB rms, pico 0.51 | brillo 348 Hz, ataque 0 ms, a 1s 0.30, ancho 0.00, cola -16.8158 dB, pico en 0 ms
+Piano de Cantina: -16.0 dB rms, pico 0.63 | brillo 387 Hz, ataque 0 ms, a 1s 0.17, ancho 0.03, cola -16.3069 dB, pico en 0 ms
+Piano de Balada: -15.8 dB rms, pico 0.39 | brillo 370 Hz, ataque 0 ms, a 1s 0.67, ancho 0.07, cola -6.83685 dB, pico en 74 ms
+Piano Lo-Fi: -16.2 dB rms, pico 0.36 | brillo 337 Hz, ataque 53 ms, a 1s 0.64, ancho 0.01, cola -12.9881 dB, pico en 64 ms
+Piano Pop Brillante: -15.3 dB rms, pico 0.50 | brillo 373 Hz, ataque 0 ms, a 1s 0.41, ancho 0.01, cola -17.2895 dB, pico en 0 ms
+Piano de Película Oscuro: -16.2 dB rms, pico 0.42 | brillo 343 Hz, ataque 277 ms, a 1s 0.60, ancho 0.15, cola -5.09075 dB, pico en 426 ms
+Piano con Fieltro: -16.8 dB rms, pico 0.39 | brillo 295 Hz, ataque 0 ms, a 1s 0.51, ancho 0.03, cola -12.0854 dB, pico en 0 ms
+Piano de Salón: -15.5 dB rms, pico 0.54 | brillo 365 Hz, ataque 0 ms, a 1s 0.57, ancho 0.05, cola -11.3602 dB, pico en 64 ms
+Rhodes Clásico: -15.3 dB rms, pico 0.36 | brillo 354 Hz, ataque 0 ms, a 1s 0.52, ancho 0.01, cola -15.0307 dB, pico en 298 ms
+Rhodes Maleta Estéreo: -16.1 dB rms, pico 0.48 | brillo 350 Hz, ataque 0 ms, a 1s 0.51, ancho 0.01, cola -8.28456 dB, pico en 0 ms
+Rhodes Brillante: -15.4 dB rms, pico 0.40 | brillo 487 Hz, ataque 0 ms, a 1s 0.48, ancho 0.01, cola -14.7052 dB, pico en 0 ms
+Rhodes Oscuro: -15.4 dB rms, pico 0.36 | brillo 287 Hz, ataque 10 ms, a 1s 0.55, ancho 0.01, cola -15.3747 dB, pico en 0 ms
+Rhodes Lo-Fi: -14.8 dB rms, pico 0.36 | brillo 311 Hz, ataque 234 ms, a 1s 0.48, ancho 0.01, cola -14.2386 dB, pico en 309 ms
+Rhodes con Fase: -16.5 dB rms, pico 0.45 | brillo 399 Hz, ataque 0 ms, a 1s 0.49, ancho 0.01, cola -10.9195 dB, pico en 0 ms
+Rhodes Neo Soul: -15.2 dB rms, pico 0.43 | brillo 370 Hz, ataque 213 ms, a 1s 0.53, ancho 0.02, cola -8.92611 dB, pico en 256 ms
+Rhodes Campana: -15.8 dB rms, pico 0.53 | brillo 1124 Hz, ataque 0 ms, a 1s 0.48, ancho 0.08, cola -15.1407 dB, pico en 0 ms
+Rhodes Gospel: -15.2 dB rms, pico 0.47 | brillo 428 Hz, ataque 224 ms, a 1s 0.43, ancho 0.06, cola -10.9662 dB, pico en 266 ms
+Rhodes de Ensueño: -16.0 dB rms, pico 0.46 | brillo 375 Hz, ataque 202 ms, a 1s 0.49, ancho 0.12, cola -2.97141 dB, pico en 224 ms
+Desert Dawn Lead: -15.9 dB rms, pico 0.60 | brillo 1057 Hz, ataque 469 ms, a 1s 0.54, ancho 0.11, cola -6.98775 dB, pico en 1130 ms
+Midnight Juno Chords: -15.9 dB rms, pico 0.69 | brillo 677 Hz, ataque 0 ms, a 1s 0.26, ancho 0.09, cola -3.82706 dB, pico en 0 ms
+Sunset Supersaw: -16.0 dB rms, pico 0.91 | brillo 1078 Hz, ataque 10 ms, a 1s 0.25, ancho 0.19, cola -6.72223 dB, pico en 10 ms
+Analog Stab Hall: -20.9 dB rms, pico 0.97 | brillo 1373 Hz, ataque 0 ms, a 1s 0.04, ancho 0.18, cola -27.7723 dB, pico en 0 ms
+Breathing Arp Pluck: -20.9 dB rms, pico 0.93 | brillo 1061 Hz, ataque 0 ms, a 1s 0.02, ancho 0.07, cola -30.4317 dB, pico en 0 ms
+Ocean Drift Synth: -16.7 dB rms, pico 0.56 | brillo 444 Hz, ataque 917 ms, a 1s 0.80, ancho 0.10, cola 2.76282 dB, pico en 938 ms
+Dark Pulse Bass: -17.5 dB rms, pico 0.66 | brillo 353 Hz, ataque 10 ms, a 1s 0.45, ancho 0.00, cola -15.9171 dB, pico en 0 ms
+Glass Brass: -16.5 dB rms, pico 0.49 | brillo 641 Hz, ataque 138 ms, a 1s 0.64, ancho 0.02, cola -12.4855 dB, pico en 0 ms
+Night Drive Saw: -16.5 dB rms, pico 0.47 | brillo 1480 Hz, ataque 384 ms, a 1s 0.83, ancho 0.02, cola -6.82348 dB, pico en 512 ms
+Shimmer Keys: -16.1 dB rms, pico 0.60 | brillo 885 Hz, ataque 202 ms, a 1s 0.31, ancho 0.09, cola -11.0635 dB, pico en 0 ms
+Wide Rhythm Stab: -24.4 dB rms, pico 0.87 | brillo 1580 Hz, ataque 0 ms, a 1s 0.13, ancho 0.20, cola -14.1169 dB, pico en 0 ms
+Crystal Top Lead: -16.1 dB rms, pico 0.31 | brillo 673 Hz, ataque 138 ms, a 1s 0.72, ancho 0.02, cola -6.22086 dB, pico en 149 ms
+Wide Saw Wall: -16.3 dB rms, pico 0.54 | brillo 749 Hz, ataque 458 ms, a 1s 0.61, ancho 0.15, cola -3.29519 dB, pico en 480 ms
+High Arp Pluck: -22.4 dB rms, pico 0.73 | brillo 1672 Hz, ataque 0 ms, a 1s 0.00, ancho 0.03, cola -59.0759 dB, pico en 0 ms
+Warm Ping Pluck: -24.7 dB rms, pico 0.68 | brillo 820 Hz, ataque 0 ms, a 1s 0.00, ancho 0.03, cola -35.0451 dB, pico en 0 ms
+Festival Piano: -16.1 dB rms, pico 0.45 | brillo 665 Hz, ataque 405 ms, a 1s 0.62, ancho 0.06, cola -7.598 dB, pico en 917 ms
+Summer Anthem Keys: -15.9 dB rms, pico 0.58 | brillo 1048 Hz, ataque 53 ms, a 1s 0.43, ancho 0.02, cola -10.2311 dB, pico en 170 ms
+Saw Piano Chords: -16.0 dB rms, pico 0.45 | brillo 703 Hz, ataque 0 ms, a 1s 0.45, ancho 0.04, cola -8.07113 dB, pico en 0 ms
+Tropical Piano Pluck: -22.0 dB rms, pico 0.96 | brillo 1685 Hz, ataque 0 ms, a 1s 0.00, ancho 0.05, cola -54.9984 dB, pico en 0 ms
+Big Room Stack: -16.0 dB rms, pico 0.66 | brillo 584 Hz, ataque 117 ms, a 1s 0.31, ancho 0.07, cola -6.69677 dB, pico en 170 ms
+Pop Drop Piano: -16.1 dB rms, pico 0.48 | brillo 357 Hz, ataque 0 ms, a 1s 0.50, ancho 0.00, cola -11.9897 dB, pico en 0 ms
+Euphoric Piano Lead: -16.0 dB rms, pico 0.47 | brillo 722 Hz, ataque 405 ms, a 1s 0.55, ancho 0.05, cola -5.7751 dB, pico en 448 ms
+Sunrise Piano Pad: -15.6 dB rms, pico 0.43 | brillo 410 Hz, ataque 1013 ms, a 1s 0.90, ancho 0.15, cola -4.70931 dB, pico en 1034 ms
+Dusty Sine Keys: -15.6 dB rms, pico 0.44 | brillo 313 Hz, ataque 0 ms, a 1s 0.58, ancho 0.01, cola -8.86366 dB, pico en 10 ms
+Velvet Poly: -16.4 dB rms, pico 0.72 | brillo 648 Hz, ataque 21 ms, a 1s 0.52, ancho 0.10, cola -4.59475 dB, pico en 0 ms
+Midnight Sine Pad: -16.7 dB rms, pico 0.52 | brillo 331 Hz, ataque 874 ms, a 1s 0.59, ancho 0.07, cola 1.72233 dB, pico en 906 ms
+Tape Warble Keys: -15.6 dB rms, pico 0.46 | brillo 461 Hz, ataque 0 ms, a 1s 0.54, ancho 0.01, cola -8.61888 dB, pico en 0 ms
+Soft Pulse Poly: -15.1 dB rms, pico 0.49 | brillo 451 Hz, ataque 10 ms, a 1s 0.55, ancho 0.04, cola -7.4879 dB, pico en 10 ms
+Low Brass Glow: -13.5 dB rms, pico 0.60 | brillo 415 Hz, ataque 352 ms, a 1s 0.62, ancho 0.02, cola -8.37167 dB, pico en 394 ms
+Sine Bell Keys: -16.0 dB rms, pico 0.63 | brillo 891 Hz, ataque 0 ms, a 1s 0.43, ancho 0.03, cola -12.2519 dB, pico en 0 ms
+Deep Chord Stab: -22.0 dB rms, pico 0.76 | brillo 1025 Hz, ataque 0 ms, a 1s 0.12, ancho 0.05, cola -10.9646 dB, pico en 0 ms
+Psych Phaser Poly: -16.7 dB rms, pico 0.58 | brillo 592 Hz, ataque 10 ms, a 1s 0.48, ancho 0.06, cola -6.12013 dB, pico en 0 ms
+Warble Glide Lead: -14.0 dB rms, pico 0.81 | brillo 1057 Hz, ataque 10 ms, a 1s 0.58, ancho 0.06, cola -5.60564 dB, pico en 21 ms
+Fuzz Synth Bass: -17.5 dB rms, pico 0.28 | brillo 436 Hz, ataque 0 ms, a 1s 0.76, ancho 0.01, cola -12.4621 dB, pico en 234 ms
+Dream Flange Chords: -15.9 dB rms, pico 0.55 | brillo 366 Hz, ataque 682 ms, a 1s 0.42, ancho 0.10, cola -3.96064 dB, pico en 704 ms
+Garage Organ Stab: -21.6 dB rms, pico 0.97 | brillo 737 Hz, ataque 0 ms, a 1s 0.00, ancho 0.02, cola -61.7798 dB, pico en 0 ms
+House Chord Stab: -18.2 dB rms, pico 1.00 | brillo 1114 Hz, ataque 0 ms, a 1s 0.07, ancho 0.07, cola -18.5412 dB, pico en 0 ms
+Deep House Bass: -17.2 dB rms, pico 0.34 | brillo 150 Hz, ataque 0 ms, a 1s 0.57, ancho 0.01, cola -14.7915 dB, pico en 0 ms
+Silky Square Lead: -16.1 dB rms, pico 0.34 | brillo 610 Hz, ataque 373 ms, a 1s 0.85, ancho 0.04, cola -8.84216 dB, pico en 960 ms

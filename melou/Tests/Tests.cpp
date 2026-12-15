@@ -125,7 +125,10 @@ static void presetTests()
         const bool bass = fac[(size_t) i].category == "Bajos";
         const int note = bass ? 40 : 60;
         juce::AudioBuffer<float> buf (2, 512);
+        for (int b = 0; b < 20; ++b) { juce::MidiBuffer e; render (p, buf, e); }   // let knob smoothing settle after the preset change
         double sum = 0.0; float peak = 0.0f; long count = 0; bool finite = true;
+        double dsum = 0.0, side = 0.0, mid = 0.0, tail = 0.0; float prevL = 0.0f;
+        std::vector<float> envBlocks; int peakBlock = 0;
         for (int b = 0; b < 190; ++b)                       // ~2 s
         {
             juce::MidiBuffer m;
@@ -140,9 +143,36 @@ static void presetTests()
                     peak = juce::jmax (peak, std::abs (v));
                     if (b >= 4 && b < 140) { sum += v * v; ++count; }
                 }
+            float be = 0.0f;
+            for (int k = 0; k < 512; ++k)
+            {
+                const float l = buf.getSample (0, k), r = buf.getSample (1, k);
+                be = juce::jmax (be, std::abs (l));
+                if (b < 140) { dsum += (l - prevL) * (l - prevL); mid += (l + r) * (l + r); side += (l - r) * (l - r); }
+                else tail += l * l;
+                prevL = l;
+            }
+            envBlocks.push_back (be);
+            if (be >= peak && be > 0.0f) peakBlock = b;
         }
         const float rmsDb = juce::Decibels::gainToDecibels ((float) std::sqrt (sum / juce::jmax (1L, count)));
-        report << fac[(size_t) i].name << ": " << juce::String (rmsDb, 1) << " dB rms, pico " << juce::String (peak, 2) << "\n";
+        report << fac[(size_t) i].name << ": " << juce::String (rmsDb, 1) << " dB rms, pico " << juce::String (peak, 2);
+        {
+            // Character, to keep presets varied: brightness (Hz), attack (ms), level at 1 s, stereo width, tail after release.
+            double e2 = 0.0; for (int b = 0; b < 140; ++b) e2 += 0.0;
+            const double bright = std::sqrt (dsum / juce::jmax (1e-12, sum * 0.5 + 1e-12)) * 48000.0 / juce::MathConstants<double>::twoPi;
+            float mx = 0.0f; int mxAt = 0; for (int b = 0; b < 140; ++b) if (envBlocks[(size_t) b] > mx) { mx = envBlocks[(size_t) b]; mxAt = b; }
+            int att = 0; while (att < 140 && envBlocks[(size_t) att] < 0.9f * mx) ++att;
+            const float at1s = envBlocks[94] / juce::jmax (1e-6f, mx);
+            const double w = side / juce::jmax (1e-12, mid + side);
+            const double tl = 10.0 * std::log10 (juce::jmax (1e-12, tail / 50.0 / 512.0)) - rmsDb;
+            report << " | brillo " << juce::String ((int) bright) << " Hz, ataque " << juce::String ((int) (att * 512 / 48.0)) << " ms, a 1s "
+                   << juce::String (at1s, 2) << ", ancho " << juce::String (w, 2) << ", cola " << juce::String (tl, 0) << " dB, pico en " << juce::String (peakBlock * 512 / 48) << " ms";
+            juce::ignoreUnused (e2, mxAt);
+        }
+        if (std::getenv ("LACH_ENV_DUMP") != nullptr && fac[(size_t) i].name.contains (std::getenv ("LACH_ENV_DUMP")))
+            for (int b = 0; b < 40; ++b) std::cout << juce::String (envBlocks[(size_t) b], 2) << " ";
+        report << "\n";
         if (! finite || peak > 1.0f) { allClean = false; std::cout << "  problema en " << fac[(size_t) i].name << "\n"; }
         if (rmsDb < -40.0f) { allAudible = false; std::cout << "  muy bajo: " << fac[(size_t) i].name << "\n"; }
     }
