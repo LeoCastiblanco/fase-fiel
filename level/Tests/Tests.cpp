@@ -517,6 +517,71 @@ namespace
     }
 }
 
+namespace
+{
+    void testQuickWord()
+    {
+        std::cout << "A quick word after a breath (\"por\" in \"porque\") is not breath" << std::endl;
+        const double sr = 48000.0;
+        juce::Random rng (23);
+        std::vector<float> x;
+        auto vowel = [&] (double len, double f0)
+        {
+            const int n = (int) (len * sr);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = i / sr;
+                double v = 0;
+                for (int h = 1; h <= 12; ++h) v += std::sin (juce::MathConstants<double>::twoPi * f0 * h * t) / h;
+                const double env = juce::jmin (1.0, juce::jmin (i / (0.015 * sr), (n - i) / (0.015 * sr)));
+                x.push_back ((float) (0.15 * v * env));
+            }
+        };
+        auto noise = [&] (double len, float gain, double lowpass, double ramp)
+        {
+            const int n = (int) (len * sr);
+            float lp = 0;
+            const float k = (float) std::exp (-juce::MathConstants<double>::twoPi * lowpass / sr);
+            for (int i = 0; i < n; ++i)
+            {
+                lp = k * lp + (1 - k) * (rng.nextFloat() * 2 - 1);
+                const double env = juce::jmin (1.0, juce::jmin (i / (ramp * sr), (n - i) / (ramp * sr)));
+                x.push_back ((float) (gain * lp * env));
+            }
+        };
+        auto closure = [&] (double len) { for (int i = 0; i < (int) (len * sr); ++i) x.push_back (0.0004f * (rng.nextFloat() * 2 - 1)); };
+        std::vector<std::pair<double, double>> words;
+        for (int phrase = 0; phrase < 6; ++phrase)
+        {
+            vowel (0.5, 220.0);
+            // breath glued to the note, then the lips close and a quick word with no clear pitch
+            noise (0.35, 0.25f, 3000.0, 0.06);
+            closure (0.04);
+            words.push_back ({ x.size() / sr + 0.01, 0.0 });
+            noise (0.20, 0.9f, 900.0, 0.003);
+            words.back().second = x.size() / sr - 0.01;
+            closure (0.04);
+            vowel (0.5, 240.0);
+            closure (0.3);
+        }
+        const auto a = LevelEngine::analyse (x.data(), (juce::int64) x.size(), sr);
+        const auto mask = a.breathMask();
+        int wordAsBreath = 0;
+        for (auto& w : words)
+        {
+            int hits = 0;
+            for (int f = (int) (w.first / LevelEngine::hopSeconds); f < (int) (w.second / LevelEngine::hopSeconds); ++f)
+                hits += (f < (int) mask.size() && mask[(size_t) f]) ? 1 : 0;
+            wordAsBreath += hits > 0 ? 1 : 0;
+        }
+        int breaths = 0;
+        for (auto& sg : a.segments) breaths += sg.breath ? 1 : 0;
+        std::cout << "         words taken as breath " << wordAsBreath << "/" << words.size() << ", breaths found " << breaths << " (6 real)" << std::endl;
+        check (wordAsBreath == 0, "a quick word between a breath and the next note is never marked as breath");
+        check (breaths >= 6, "the breaths before those words are still found");
+    }
+}
+
 #ifndef PML_ENGINE_ONLY
 void testPlugin (const juce::String& screenshot);
 #endif
@@ -530,6 +595,7 @@ int main (int argc, char** argv)
     testRealTake();
     testRealTake (true);
     testPlosive();
+    testQuickWord();
     testSpeedAndEss();
 #ifndef PML_ENGINE_ONLY
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());

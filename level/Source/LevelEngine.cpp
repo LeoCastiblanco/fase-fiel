@@ -487,26 +487,75 @@ Analysis analyse (const float* x, juce::int64 length, double sr, CancelFlag* can
             // A "p", "t" or "k" is a short closed silence and then a sudden puff of air, right
             // before the vowel: it looks like a short breath. A breath swells slowly; the puff
             // jumps up 15 dB or more in a few ms. The puff and what follows go with the word.
+            // A quick sung word right after a breath ("por" in "porque", or the last "s" of the
+            // word before) has no pitch the finder can lock on, so it sticks to the breath. Air
+            // never jumps 15 dB in 10 ms; a lip opening or an "s" after a closure does. From
+            // each such jump until the next closed silence it is the word, not the breath.
+            if (seg.breath)
+            {
+                auto raw = [&ek] (int j) { return toDb (ek[(size_t) j]); };
+                const float closedDb = a.referenceDb - 30.0f;
+                const bool gluedLeft0 = f > 0 && a.kind[(size_t) f - 1] == voiced;
+                bool firstPart = true;
+                int partStart = f;
+                for (int j = f + 8; j < e;) // the first 40 ms are the breath's own onset
+                {
+                    const float lo = juce::jmin (raw (j - 1), raw (j - 2));
+                    if (raw (j) - lo >= 15.0f && raw (j) > closedDb)
+                    {
+                        int w = j + 1;
+                        while (w < e && ! (raw (w) < closedDb && (w + 1 >= e || raw (w + 1) < closedDb))) ++w;
+                        if (w - j >= 6) // shorter is a lip click inside the breath
+                        {
+                            Segment part = seg;
+                            part.start = partStart;
+                            part.end = j - 1;
+                            if (part.end > part.start)
+                            {
+                                const int len = part.end - part.start;
+                                if ((firstPart && gluedLeft0 && len < 30) || len < 16) part.breath = false;
+                                pushPieces (a, part);
+                            }
+                            Segment word = seg;
+                            word.start = j - 1;
+                            word.end = w;
+                            word.breath = false;
+                            a.segments.push_back (word);
+                            partStart = w;
+                            firstPart = false;
+                            j = w + 2;
+                            continue;
+                        }
+                    }
+                    ++j;
+                }
+                if (! firstPart)
+                {
+                    seg.start = juce::jmin (partStart, e);
+                    if (seg.end - seg.start < 16) seg.breath = false;
+                }
+            }
+            if (seg.start >= seg.end) { f = e; continue; }
             const bool gluedRight = e < n && (a.kind[(size_t) e] == voiced
                                               || (e + 1 < n && a.kind[(size_t) e + 1] == voiced));
             if (seg.breath && gluedRight)
             {
                 auto raw = [&ek] (int j) { return toDb (ek[(size_t) j]); };
                 int burst = -1;
-                for (int j = juce::jmax (f + 2, e - 30); j < e && burst < 0; ++j)
+                for (int j = juce::jmax (seg.start + 2, e - 30); j < e && burst < 0; ++j)
                 {
                     float lo = 1.0e9f;
-                    for (int k = juce::jmax (f, j - 6); k < j; ++k) lo = juce::jmin (lo, raw (k));
+                    for (int k = juce::jmax (seg.start, j - 6); k < j; ++k) lo = juce::jmin (lo, raw (k));
                     if (raw (j) - lo >= 15.0f && raw (j) > a.referenceDb - 30.0f) burst = j;
                 }
                 if (burst >= 0)
                 {
-                    const int cut = juce::jmax (f, burst - 1);
-                    const bool gluedLeft = f > 0 && a.kind[(size_t) f - 1] == voiced;
+                    const int cut = juce::jmax (seg.start, burst - 1);
+                    const bool gluedLeft = seg.start > 0 && a.kind[(size_t) seg.start - 1] == voiced;
                     Segment plosive = seg;
                     plosive.start = cut;
                     plosive.breath = false;
-                    if ((gluedLeft && cut - f < 30) || cut - f < 16)
+                    if ((gluedLeft && cut - seg.start < 30) || cut - seg.start < 16)
                     {
                         seg.breath = false; // only the closed silence and the puff: no breath at all
                     }
