@@ -219,36 +219,99 @@ Buf snareSound (const Kit& k, const Shape& sh, double sr, Noise& rng)
     return out;
 }
 
-Buf rimSound (const Shape& sh, double sr, Noise& rng)
+Buf rimSound (const Kit& k, const Shape& sh, double sr, Noise& rng)
 {
-    Buf out = makeBuf (sr, 0.4);
-    const float p = sh.pitch * (sh.colour ? 1.4f : 1.0f);
-    const float f[4] = { 480 * p, 1250 * p, 1900 * p, 3100 * p }, a[4] = { 1, 0.6f, 0.5f, 0.3f };
-    float d[4] = { 0.03f, 0.02f, 0.015f, 0.01f };
-    for (auto& x : d) x *= sh.decay * (1.0f - 0.5f * sh.towel);
+    // A cross-stick is wood on metal on a drum: a dry knock with no clear pitch.
+    // Pitched modes that ring make it a cowbell, so everything here dies in a few ms.
+    Buf out = makeBuf (sr, 0.35);
+    const float p = sh.pitch;
+    const float dk = juce::jmax (0.3f, sh.decay * (1.0f - 0.5f * sh.towel));
+    const float ring = sh.colour ? 1.7f : 1.0f;
+
+    // 1) the stick hitting the rim: a short burst of noise through wooden resonances
+    Buf clack = makeBuf (sr, 0.08);
+    for (size_t i = 0; i < clack.size(); ++i)
+        clack[i] = rng.next() * std::exp (-(float) (i / sr) / 0.0032f);
+    Buf c1 = clack, c2 = clack, c3 = clack;
+    filter (c1, bpf (sr, 1750.0 * p, 1.3));      // the "clack"
+    filter (c2, bpf (sr, 3900.0 * p, 1.0));      // stick edge
+    filter (c3, bpf (sr, 640.0 * p, 2.2));       // hollow knock of the shell
+    mix (out, c1, 1.0f);
+    mix (out, c2, sh.colour ? 0.8f : 0.45f);
+    mix (out, c3, 1.1f);
+
+    // 2) the shell: heavily damped modes, so it knocks instead of ringing
+    const float f[4] = { 430 * p, 615 * p, 990 * p, 1380 * p }, a[4] = { 0.30f, 0.26f, 0.16f, 0.10f };
+    float d[4] = { 0.011f, 0.008f, 0.0055f, 0.004f };
+    for (auto& x : d) x *= dk * ring;
     addModes (out, sr, f, a, d, 4, 0.0f, 1.0f, rng);
-    auto c = strike (sr, 0.03, 0.0f, 0.0006f, rng);
-    filter (c, bpf (sr, 3000.0, 0.7));
-    mix (out, c, 1.5f);
+
+    // 3) the head under the stick and a whisper of the wires
+    const float hf[2] = { k.snareF * p * membrane[0], k.snareF * p * membrane[1] }, ha[2] = { 0.10f, 0.06f };
+    const float hd[2] = { 0.035f * dk, 0.025f * dk };
+    addModes (out, sr, hf, ha, hd, 2, 0.02f, 0.006f, rng);
+    Buf w = makeBuf (sr, 0.35);
+    const float wd = 0.045f * dk;
+    for (size_t i = 0; i < w.size(); ++i) w[i] = rng.next() * std::exp (-(float) (i / sr) / wd);
+    filter (w, hpf (sr, 3000.0));
+    filter (w, lpf (sr, 9000.0));
+    mix (out, w, 0.05f * k.wires);
+
+    filter (out, hpf (sr, 180.0));
+    saturate (out, 1.25f);
     return out;
 }
 
 Buf hatSound (const Kit& k, const Shape& sh, double sr, bool open, Noise& rng)
 {
-    float dec = (open ? 0.25f : 0.028f) * k.hatDec * sh.decay * (sh.colour ? (open ? 1.5f : 2.2f) : 1.0f);
+    // A hi-hat is two cymbals touching: mostly a dense, noisy "tss", not ringing tones.
+    // Noise through a few broad metallic bands does the body, a thin layer of many
+    // partials gives the metal, the stick tip gives the "t".
+    float dec = (open ? 0.32f : 0.045f) * k.hatDec * sh.decay * (sh.colour ? (open ? 1.4f : 1.8f) : 1.0f);
     dec *= (1.0f - 0.5f * sh.towel);
-    Buf out = makeBuf (sr, open ? 2.0 : 0.5);
-    addPartials (out, sr, 80, 3500.0f * sh.pitch, 15000.0f * juce::jmin (1.2f, sh.pitch), dec, 3);
-    float rms = 0.0f; for (size_t i = 0; i < 2000 && i < out.size(); ++i) rms += out[i] * out[i];
-    rms = std::sqrt (rms / 2000.0f) + 1e-6f;
-    auto tick = strike (sr, 0.02, 0.0f, 0.0005f, rng);
-    filter (tick, bpf (sr, 7000.0, 0.8));
-    Buf sz = makeBuf (sr, open ? 2.0 : 0.5);
-    for (size_t i = 0; i < sz.size(); ++i) sz[i] = rng.next() * std::exp (-(float) (i / sr) / (dec * 0.7f));
-    filter (sz, hpf (sr, 7000.0));
-    mix (out, tick, rms * 4.0f);
-    mix (out, sz, rms * (sh.colour ? 2.0f : 1.2f));
-    filter (out, hpf (sr, 3000.0));
+    const double len = open ? 2.2 : 0.5;
+    const float p = juce::jmin (1.25f, sh.pitch);
+
+    // envelope: the first few ms are loud (the plates bounce), then a shorter tail when closed
+    auto env = [&] (double t)
+    {
+        const float fast = std::exp (-(float) t / (open ? 0.012f : 0.006f));
+        const float tail = std::exp (-(float) t / dec);
+        return 0.55f * fast + 0.45f * tail;
+    };
+
+    // 1) the "tss": noise with a slow wobble (the cymbals rubbing against each other)
+    Buf body = makeBuf (sr, len);
+    double wob = rng.uniform() * twoPi;
+    for (size_t i = 0; i < body.size(); ++i)
+    {
+        const double t = i / sr;
+        wob += twoPi * (open ? 7.0 : 23.0) / sr;
+        const float am = 1.0f + (open ? 0.18f : 0.08f) * (float) std::sin (wob);
+        body[i] = rng.next() * env (t) * am;
+    }
+    Buf b1 = body, b2 = body, b3 = body;
+    filter (b1, bpf (sr, juce::jmin (sr * 0.42, 7800.0 * p), 1.1));
+    filter (b2, bpf (sr, juce::jmin (sr * 0.42, 11000.0 * p), 1.3));
+    filter (b3, bpf (sr, 4600.0 * p, 1.8));
+    Buf out = makeBuf (sr, len);
+    mix (out, b1, 1.0f);
+    mix (out, b2, 0.8f);
+    mix (out, b3, sh.colour ? 0.65f : 0.4f);
+    const float bodyRms = [&] { float r = 0; const size_t m = juce::jmin ((size_t) 2000, out.size()); for (size_t i = 0; i < m; ++i) r += out[i] * out[i]; return std::sqrt (r / (float) m) + 1e-6f; }();
+
+    // 2) the metal: many quiet partials (dense, so no single pitch sticks out)
+    Buf metal = makeBuf (sr, len);
+    addPartials (metal, sr, 160, 3200.0f * p, 14500.0f * p, dec * 0.8f, 3);
+    const float metalRms = [&] { float r = 0; const size_t m = juce::jmin ((size_t) 2000, metal.size()); for (size_t i = 0; i < m; ++i) r += metal[i] * metal[i]; return std::sqrt (r / (float) m) + 1e-6f; }();
+    mix (out, metal, 0.35f * bodyRms / metalRms);
+
+    // 3) the stick tip on the top cymbal
+    auto tick = strike (sr, 0.02, 0.0f, 0.0004f, rng);
+    filter (tick, bpf (sr, 5200.0, 0.9));
+    mix (out, tick, bodyRms * (sh.colour ? 5.0f : 3.2f));
+
+    filter (out, hpf (sr, open ? 2200.0 : 2800.0));
     filter (out, lpf (sr, juce::jmin (sr * 0.45, (double) k.hatTop * (1.0 - 0.45 * sh.towel))));
     return out;
 }
@@ -382,7 +445,7 @@ std::vector<float> renderSynth (int track, int voice, const SoundSettings& set, 
     {
         case kick:    out = kickSound (k, sh, sr, rng); break;
         case snare:   out = snareSound (k, sh, sr, rng); break;
-        case rim:     out = rimSound (sh, sr, rng); break;
+        case rim:     out = rimSound (k, sh, sr, rng); break;
         case hat:     out = hatSound (k, sh, sr, false, rng); break;
         case openHat: out = hatSound (k, sh, sr, true, rng); break;
         case toms:    out = tomSound (k, sh, voice, sr, rng); break;

@@ -79,9 +79,12 @@ public:
     float getOutputLevel (int ch) const noexcept { return outLevel[ch].load(); }
     bool hasClipped() const noexcept { return clipped.load(); }
     void resetClip() noexcept { clipped = false; }
-    float getTapeVu() const { return vuTape.load(); }
-    float getCompGr() const { return grComp.load(); }
-    float getDelayVu() const { return vuDelay.load(); }
+    /** strip = 0..7 one sound, masterStrip = the whole mix. */
+    static constexpr int masterStrip = seventy::numTracks;
+    static juce::String fxPrefix (int strip) { return strip >= masterStrip ? juce::String() : pid (strip, ""); }
+    float getTapeVu (int strip) const { return vuTape[(size_t) juce::jlimit (0, masterStrip, strip)].load(); }
+    float getCompGr (int strip) const { return grComp[(size_t) juce::jlimit (0, masterStrip, strip)].load(); }
+    float getDelayVu (int strip) const { return vuDelay[(size_t) juce::jlimit (0, masterStrip, strip)].load(); }
     bool isRunning() const { return running.load(); }
     bool isInternalPlaying() const { return internalPlay.load(); }
     void setInternalPlaying (bool b) { internalPlay = b; }
@@ -161,17 +164,24 @@ private:
     uint32_t seed = 12345;
 
     // per-track processing
-    juce::AudioBuffer<float> trackBuf, sendDelay, sendRoom, wet;
-    struct TrackFx { float compEnv = 0.0f, holdVal = 0.0f, holdPhase = 0.0f; juce::SmoothedValue<float> gl, gr, sat, cmp, dmg, ds, rs; };
+    juce::AudioBuffer<float> trackBuf, stripBuf, roomIn, keyBuf;
+    struct TrackFx { float holdVal = 0.0f, holdPhase = 0.0f; juce::SmoothedValue<float> gl, gr, dmg; };
     std::array<TrackFx, seventy::numTracks> tfx;
-    seventy::TapeStage tape;
-    seventy::Comp70 comp;
-    seventy::TapeDelay delay;
-    seventy::Room room;
+    /** A full effects chain: tape delay, room, compressor 70s, tape. One per sound + the master. */
+    struct Strip
+    {
+        seventy::TapeStage tape;
+        seventy::Comp70 comp;
+        seventy::TapeDelay delay;
+        seventy::Room room;
+        bool idle = true;      // nothing in and nothing left ringing: skipped (saves CPU)
+    };
+    std::array<Strip, seventy::numTracks + 1> strips;
+    void processStrip (int strip, float* l, float* r, const float* monoIn, int n);
 
     std::atomic<float> outLevel[2] { { 0.0f }, { 0.0f } };
     std::atomic<bool> clipped { false };
-    std::atomic<float> vuTape { -90.0f }, grComp { 0.0f }, vuDelay { -90.0f };
+    std::array<std::atomic<float>, seventy::numTracks + 1> vuTape, grComp, vuDelay;
     double sr = 48000.0;
     int blockSize = 512;
 

@@ -190,7 +190,7 @@ void VuMeter::paint (juce::Graphics& g)
 //==============================================================================
 bool RoomView::refresh()
 {
-    const float v = paramValue (proc, "room_size");
+    const float v = paramValue (proc, prefix + "room_size");
     if (std::abs (v - shown) < 0.002f) return false;
     shown = v; repaint(); return true;
 }
@@ -516,8 +516,8 @@ void SeqGrid::stepMenu (int t, int si)
 //==============================================================================
 namespace
 {
-const char* knobIds[] = { "tone", "attack", "decay", "towel", "sat", "comp", "damage", "vol", "pan", "dsend", "rsend" };
-const char* knobNames[] = { "TONO", "ATAQUE", "DECAY", "TOALLA", "SATURAR", "COMP", "DAÑAR", "VOLUMEN", "PAN", "DELAY", "CUARTO" };
+const char* knobIds[] = { "tone", "attack", "decay", "towel", "damage", "vol", "pan" };
+const char* knobNames[] = { "TONO", "ATAQUE", "DECAY", "TOALLA", "DAÑAR", "VOLUMEN", "PAN" };
 }
 
 SoundPanel::SoundPanel (SeventyProcessor& p, SeqGrid& g) : proc (p), grid (g)
@@ -551,7 +551,7 @@ SoundPanel::SoundPanel (SeventyProcessor& p, SeqGrid& g) : proc (p), grid (g)
     reverse.onClick   = [this] { const auto id = SeventyProcessor::pid (grid.selectedTrack, "srev"); setParam (proc, id, paramValue (proc, id) > 0.5f ? 0.0f : 1.0f); };
     remove.onClick    = [this] { proc.clearSample (grid.selectedTrack); trackChanged(); };
 
-    for (int i = 0; i < 11; ++i)
+    for (int i = 0; i < (int) std::size (knobIds); ++i)
     {
         auto* k = knobs.add (new Knob (proc.apvts, SeventyProcessor::pid (1, knobIds[i]), u8 (knobNames[i])));
         k->darkPanel = true;
@@ -596,7 +596,7 @@ void SoundPanel::resized()
         srcSynth.setBounds (14, y, 48, 20); srcSample.setBounds (62, y, 56, 20); srcBoth.setBounds (118, y, 58, 20);
         reverse.setBounds (186, y, 78, 20); remove.setBounds (270, y, 72, 20);
     }
-    const int cols = 6;
+    const int cols = smp ? 7 : 4;
     const float ks = smp ? 34.0f : 46.0f;
     const int top = smp ? 156 : 50, rowStep = smp ? 54 : 74;
     const int cw = (w - 20) / cols;
@@ -1064,7 +1064,7 @@ const FxDef fxDefs[] = {
     { "room_size", "TAMAÑO" }, { "room_mix", "MEZCLA" }, { "room_lc", "LOW CUT" }, { "room_hc", "HIGH CUT" },
 };
 // FX modules on screen
-const juce::Rectangle<int> modCinta (461, 412, 184, 312), modComp (658, 412, 184, 312), modDelay (855, 412, 184, 312), modRoom (1051, 412, 168, 312);
+const juce::Rectangle<int> modCinta (461, 440, 184, 284), modComp (658, 440, 184, 284), modDelay (855, 440, 184, 284), modRoom (1051, 440, 168, 284);
 }
 
 MainPanel::MainPanel (SeventyProcessor& p)
@@ -1174,15 +1174,43 @@ MainPanel::MainPanel (SeventyProcessor& p)
     styleButton (crush, "crush", 11.0f);
     crush.setClickingTogglesState (true);
     crush.setTooltip (u8 ("APLASTAR: el compresor se vuelve brutal (relación 20:1, ataque instantáneo): todos los golpes quedan al frente."));
-    crushAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "comp_crush", crush);
     addAndMakeVisible (crush);
     for (auto* v : std::initializer_list<juce::Component*> { &vuTape, &vuComp, &vuDelay, &roomView }) addAndMakeVisible (v);
+
+    // which chain the effect knobs show: the chosen sound, or MASTER (the whole kit)
+    for (auto* b : { &fxTrack, &fxMasterButton })
+    {
+        styleButton (*b, "var", 11.0f);
+        b->setClickingTogglesState (false);
+        addAndMakeVisible (b);
+    }
+    fxTrack.setTooltip (u8 ("Efectos solo de este sonido (el que está elegido en el secuenciador)."));
+    fxMasterButton.setTooltip (u8 ("Efectos de toda la batería junta, al final de todo."));
+    fxTrack.onClick = [this] { setFxTarget (false); };
+    fxMasterButton.onClick = [this] { setFxTarget (true); };
+    setFxTarget (false);
 
     setSize (W, H);
     startTimerHz (30);
 }
 
 MainPanel::~MainPanel() { stopTimer(); }
+
+void MainPanel::setFxTarget (bool master)
+{
+    fxMaster = master;
+    fxShownTrack = grid.selectedTrack;
+    const auto pre = SeventyProcessor::fxPrefix (fxStrip());
+    int i = 0;
+    for (auto& d : fxDefs) fxKnobs[i++]->attach (pre + d.id);
+    crushAtt.reset();
+    crushAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, pre + "comp_crush", crush);
+    roomView.setPrefix (pre);
+    fxTrack.setButtonText (SeventyProcessor::trackName (grid.selectedTrack));
+    fxTrack.setToggleState (! master, juce::dontSendNotification);
+    fxMasterButton.setToggleState (master, juce::dontSendNotification);
+    repaint();
+}
 
 void MainPanel::resized()
 {
@@ -1208,18 +1236,20 @@ void MainPanel::resized()
     auto placeKnob = [this] (int idx, juce::Rectangle<int> mod, int col, int row)
     {
         const int cw = mod.getWidth() / 2;
-        fxKnobs[idx]->setBounds (mod.getX() + col * cw, mod.getY() + 40 + row * 70, cw, 62);
+        fxKnobs[idx]->setBounds (mod.getX() + col * cw, mod.getY() + 38 + row * 66, cw, 62);
     };
     placeKnob (0, modCinta, 0, 0); placeKnob (1, modCinta, 1, 0); placeKnob (2, modCinta, 0, 1); placeKnob (3, modCinta, 1, 1);
     placeKnob (4, modComp, 0, 0); placeKnob (5, modComp, 1, 0); placeKnob (6, modComp, 0, 1);
-    crush.setBounds (modComp.getX() + 102, modComp.getY() + 125, 72, 24);
+    crush.setBounds (modComp.getX() + 102, modComp.getY() + 117, 72, 24);
+    fxTrack.setBounds (566, 412, 150, 24);
+    fxMasterButton.setBounds (722, 412, 120, 24);
     placeKnob (7, modDelay, 0, 0); placeKnob (8, modDelay, 1, 0); placeKnob (9, modDelay, 0, 1); placeKnob (10, modDelay, 1, 1);
     placeKnob (11, modRoom, 0, 0); placeKnob (12, modRoom, 1, 0); placeKnob (13, modRoom, 0, 1); placeKnob (14, modRoom, 1, 1);
-    auto vuArea = [] (juce::Rectangle<int> m) { return juce::Rectangle<int> (m.getX() + 8, m.getBottom() - 116, m.getWidth() - 16, 106); };
+    auto vuArea = [] (juce::Rectangle<int> m) { return juce::Rectangle<int> (m.getX() + 8, m.getBottom() - 108, m.getWidth() - 16, 98); };
     vuTape.setBounds (vuArea (modCinta));
     vuComp.setBounds (vuArea (modComp));
     vuDelay.setBounds (vuArea (modDelay));
-    roomView.setBounds (modRoom.getX() + 10, modRoom.getBottom() - 104, modRoom.getWidth() - 20, 94);
+    roomView.setBounds (modRoom.getX() + 10, modRoom.getBottom() - 100, modRoom.getWidth() - 20, 90);
 }
 
 void MainPanel::paint (juce::Graphics& g)
@@ -1264,6 +1294,11 @@ void MainPanel::paint (juce::Graphics& g)
     g.setFont (look::spaced (look::heavy (10.0f), 0.15f));
     g.drawText ("PATRONES", 60, 92, 76, 20, juce::Justification::centredLeft, false);
     g.drawText (u8 ("PÁG"), 1036, 76, 60, 12, juce::Justification::centredLeft, false);
+    g.drawText ("EFECTOS DE", 463, 412, 100, 24, juce::Justification::centredLeft, false);
+    g.setFont (look::bold (10.5f));
+    g.drawText (fxMaster ? u8 ("Cinta, compresor, eco y cuarto de toda la batería junta")
+                         : u8 ("Cinta, compresor, eco y cuarto solo de ") + SeventyProcessor::trackName (grid.selectedTrack).toLowerCase(),
+                852, 412, 368, 24, juce::Justification::centredRight, false);
 
     // FX modules
     const struct { juce::Rectangle<int> r; const char* title; } mods[] = {
@@ -1335,9 +1370,10 @@ void MainPanel::timerCallback()
     tempo.refresh();
     swing.refresh();
     roomView.refresh();
-    vuTape.setDb (proc.getTapeVu());
-    vuComp.setDb (proc.getCompGr());
-    vuDelay.setDb (proc.getDelayVu());
+    if (grid.selectedTrack != fxShownTrack) setFxTarget (false);   // choosing a sound shows its own effects
+    vuTape.setDb (proc.getTapeVu (fxStrip()));
+    vuComp.setDb (proc.getCompGr (fxStrip()));
+    vuDelay.setDb (proc.getDelayVu (fxStrip()));
     const int pct = juce::roundToInt (getTransform().mat00 * 100.0f);
     if (sizeBox.getSelectedId() != pct) sizeBox.setSelectedId (pct, juce::dontSendNotification);
     if (sizeBox.getSelectedId() == 0) sizeBox.setText (juce::String (pct) + " %", juce::dontSendNotification);

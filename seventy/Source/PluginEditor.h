@@ -40,8 +40,10 @@ public:
     explicit RoomView (SeventyProcessor& p) : proc (p) {}
     void paint (juce::Graphics&) override;
     bool refresh();
+    void setPrefix (const juce::String& p) { prefix = p; shown = -1.0f; refresh(); }
 private:
     SeventyProcessor& proc;
+    juce::String prefix;
     float shown = -1.0f;
 };
 
@@ -181,6 +183,9 @@ private:
     void timerCallback() override;
     void patternMenu (int p);
     void fillMenu();
+    /** Points the effect knobs and meters at one sound or at MASTER. */
+    void setFxTarget (bool master);
+    int fxStrip() const { return fxMaster ? SeventyProcessor::masterStrip : grid.selectedTrack; }
     SeventyProcessor& proc;
     juce::Image logo, woodL, woodR, grain;
     ArrowButton undoButton { false }, redoButton { true };
@@ -196,6 +201,9 @@ private:
     SoundPanel sound;
     juce::OwnedArray<Knob> fxKnobs;
     juce::TextButton crush { "APLASTAR" };
+    juce::TextButton fxTrack, fxMasterButton { "MASTER (TODO)" };
+    bool fxMaster = false;
+    int fxShownTrack = -1;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> crushAtt;
     VuMeter vuTape { "VU", "NIVEL DE CINTA", false }, vuComp { "GR", juce::String::fromUTF8 ("REDUCCIÓN DE GANANCIA"), true }, vuDelay { "VU", "SALIDA DEL ECO", false };
     RoomView roomView;

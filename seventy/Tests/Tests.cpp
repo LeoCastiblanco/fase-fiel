@@ -305,6 +305,74 @@ static bool renderDemo()
     return true;
 }
 
+static void setP (SeventyProcessor& p, const juce::String& id, float v)
+{
+    auto* prm = p.apvts.getParameter (id);
+    prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+}
+
+/** Plays one snare (audition, transport stopped) and returns 1.2 s of audio. */
+static juce::AudioBuffer<float> oneSnare (std::function<void (SeventyProcessor&)> setup)
+{
+    SeventyProcessor p;
+    p.setRateAndBufferSizeDetails (48000.0, 480);
+    p.prepareToPlay (48000.0, 480);
+    setup (p);
+    p.renderAllNow();
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> out (2, 57600), b (2, 480);
+    // let the knobs settle, then hit
+    for (int i = 0; i < 20; ++i) { b.clear(); p.processBlock (b, midi); }
+    p.audition (snare, 0, 0.9f);
+    for (int pos = 0; pos < out.getNumSamples(); pos += 480)
+    {
+        p.processBlock (b, midi);
+        for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, b, c, 0, 480);
+    }
+    return out;
+}
+
+static void testFx()
+{
+    std::cout << "Effects per sound" << std::endl;
+    // TAPE DELAY: MEZCLA up on the snare alone gives an echo 1/4 later (0.6 s at 100 bpm)
+    auto dry = oneSnare ([] (SeventyProcessor&) {});
+    auto echo = oneSnare ([] (SeventyProcessor& p) { setP (p, "t1_dly_mix", 0.6f); setP (p, "t1_dly_time", 0.5f); });
+    const float e0 = dry.getRMSLevel (0, 27500, 6000), e1 = echo.getRMSLevel (0, 27500, 6000);
+    check (e1 > 0.01f && e1 > e0 * 4.0f, "TAPE DELAY of the snare: echo at 1/4 (" + juce::String (e0, 4) + " -> " + juce::String (e1, 4) + ")");
+
+    // extreme effects on the KICK do not touch a snare hit
+    auto kickFx = oneSnare ([] (SeventyProcessor& p)
+    {
+        setP (p, "t0_tape_drive", 1.0f); setP (p, "t0_comp_amount", 1.0f); setP (p, "t0_comp_crush", 1.0f);
+        setP (p, "t0_dly_mix", 1.0f); setP (p, "t0_room_mix", 1.0f); setP (p, "t0_tape_bright", 0.0f);
+    });
+    float diff = 0.0f;
+    for (int i = 0; i < dry.getNumSamples(); ++i) diff = juce::jmax (diff, std::abs (dry.getSample (0, i) - kickFx.getSample (0, i)));
+    check (diff < 1.0e-5f, "kick effects leave the snare alone (max difference " + juce::String (diff, 7) + ")");
+
+    // the snare's own tape does change it
+    auto snFx = oneSnare ([] (SeventyProcessor& p) { setP (p, "t1_tape_drive", 1.0f); setP (p, "t1_tape_bright", 0.0f); });
+    diff = 0.0f;
+    for (int i = 0; i < dry.getNumSamples(); ++i) diff = juce::jmax (diff, std::abs (dry.getSample (0, i) - snFx.getSample (0, i)));
+    check (diff > 0.01f, "the snare's own CINTA changes the snare (" + juce::String (diff, 4) + ")");
+
+    // a knob moved while on the kick, then pointed at the snare: the snare keeps its value
+    SeventyProcessor p;
+    {
+        Knob k (p.apvts, "t0_tape_drive", "SATURACION");
+        k.slider.setValue (0.9, juce::sendNotificationSync);
+        k.attach ("t1_tape_drive");
+        const float kv = p.apvts.getRawParameterValue ("t0_tape_drive")->load();
+        const float sv = p.apvts.getRawParameterValue ("t1_tape_drive")->load();
+        check (std::abs (kv - 0.9f) < 0.01f && std::abs (sv - 0.15f) < 0.01f,
+               "knob on BOMBO moves only BOMBO (bombo " + juce::String (kv, 2) + ", redoblante " + juce::String (sv, 2) + ")");
+        k.slider.setValue (0.4, juce::sendNotificationSync);
+        check (std::abs (p.apvts.getRawParameterValue ("t0_tape_drive")->load() - 0.9f) < 0.01f
+               && std::abs (p.apvts.getRawParameterValue ("t1_tape_drive")->load() - 0.4f) < 0.01f, "after switching, the knob moves only REDOBLANTE");
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -313,6 +381,7 @@ int main (int argc, char** argv)
     testSounds();
     testSpread();
     testSequencer();
+    testFx();
     testState();
     testAccents();
     if (argc > 1) testPictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));

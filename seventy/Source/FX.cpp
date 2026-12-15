@@ -191,6 +191,12 @@ int TapeDelay::divisionFromKnob (float v) { return juce::jlimit (0, 6, (int) std
 void TapeDelay::process (const float* in, float* l, float* r, int n, double bpm, float time, float repeats, float wear, float mix)
 {
     sRep.setTargetValue (repeats); sMix.setTargetValue (mix);
+    if (mix < 0.0005f && ! sMix.isSmoothing())
+    {
+        if (! asleep) { std::fill (buf.begin(), buf.end(), 0.0f); asleep = true; vu = {}; vu.prepare (sr); }
+        return;   // MEZCLA at zero: no echoes, no CPU
+    }
+    asleep = false;
     if (std::abs (wear - lastWear) > 0.002f)
     {
         lastWear = wear;
@@ -254,8 +260,14 @@ void Room::process (float* inL, float* inR, float* l, float* r, int n, float siz
         const double fh = 1500.0 * std::pow (13.0, (double) highCut);       // 1.5 kHz .. 19.5 kHz
         for (int c = 0; c < 2; ++c) { lc[c].highPass (sr, fl); hc[c].lowPass (sr, juce::jmin (sr * 0.45, fh)); }
     }
+    sMix.setTargetValue (mix * mix);   // squared: fine control at the low end, where a drum room lives
+    if (mix < 0.0005f && ! sMix.isSmoothing())
+    {
+        if (! asleep) { verb.reset(); asleep = true; }
+        return;   // nothing to hear: no CPU
+    }
+    asleep = false;
     verb.processStereo (inL, inR, n);
-    sMix.setTargetValue (mix);
     for (int i = 0; i < n; ++i)
     {
         const float m = sMix.getNextValue() * 1.6f;

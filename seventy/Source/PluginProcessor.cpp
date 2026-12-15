@@ -78,15 +78,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout SeventyProcessor::makeLayout
         f01 (pid (t, "attack"), n + "Ataque", 0.5f);
         f01 (pid (t, "decay"), n + "Decay", 0.5f);
         f01 (pid (t, "towel"), n + "Toalla", defTowel[t]);
-        f01 (pid (t, "sat"), n + "Saturar", 0.15f);
-        f01 (pid (t, "comp"), n + "Comp", defComp[t]);
         f01 (pid (t, "damage"), n + u ("Dañar"), 0.0f);
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { pid (t, "vol"), 1 }, n + "Volumen",
                                                            NormalisableRange<float> (-48.0f, 6.0f, 0.1f, 2.0f), 0.0f));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { pid (t, "pan"), 1 }, n + "Pan",
                                                            NormalisableRange<float> (-1.0f, 1.0f), defPan[t]));
-        f01 (pid (t, "dsend"), n + "Delay", t == snare ? 0.0f : 0.0f);
-        f01 (pid (t, "rsend"), n + "Cuarto", defRoom[t]);
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { pid (t, "colour"), 1 }, n + "Color", false));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { pid (t, "mute"), 1 }, n + "Mute", false));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { pid (t, "solo"), 1 }, n + "Solo", false));
@@ -96,22 +92,31 @@ juce::AudioProcessorValueTreeState::ParameterLayout SeventyProcessor::makeLayout
         f01 (pid (t, "send"), n + "Fin", 1.0f);
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { pid (t, "srev"), 1 }, n + "Invertir", false));
     }
-    f01 ("tape_drive", u ("Cinta Saturación"), 0.3f);
-    f01 ("tape_bright", "Cinta Brillo", 0.62f);
-    f01 ("tape_wow", "Cinta Wow", 0.12f);
-    f01 ("tape_noise", "Cinta Ruido", 0.05f);
-    f01 ("comp_amount", "Compresor Cantidad", 0.35f);
-    f01 ("comp_pump", "Compresor Bombeo", 0.0f);
-    f01 ("comp_mix", "Compresor Mezcla", 1.0f);
-    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "comp_crush", 1 }, "Compresor Aplastar", false));
-    f01 ("dly_time", "Delay Tiempo", 0.25f);
-    f01 ("dly_rep", "Delay Repeticiones", 0.4f);
-    f01 ("dly_wear", "Delay Desgaste", 0.5f);
-    f01 ("dly_mix", "Delay Mezcla", 0.35f);
-    f01 ("room_size", u ("Cuarto Tamaño"), 0.25f);
-    f01 ("room_mix", "Cuarto Mezcla", 0.3f);
-    f01 ("room_lc", "Cuarto Low Cut", 0.25f);
-    f01 ("room_hc", "Cuarto High Cut", 0.6f);
+    // effects: one full chain for every sound (prefix "t<n>_") and one for the whole mix (MASTER, no prefix)
+    struct FxDefaults { float drive, bright, wow, noise, amount, pump, mix, time, rep, wear, dmix, size, rmix, lc, hc; };
+    auto addFx = [&] (const String& pre, const String& n, const FxDefaults& d)
+    {
+        f01 (pre + "tape_drive", n + u ("Cinta Saturación"), d.drive);
+        f01 (pre + "tape_bright", n + "Cinta Brillo", d.bright);
+        f01 (pre + "tape_wow", n + "Cinta Wow", d.wow);
+        f01 (pre + "tape_noise", n + "Cinta Ruido", d.noise);
+        f01 (pre + "comp_amount", n + "Compresor Cantidad", d.amount);
+        f01 (pre + "comp_pump", n + "Compresor Bombeo", d.pump);
+        f01 (pre + "comp_mix", n + "Compresor Mezcla", d.mix);
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { pre + "comp_crush", 1 }, n + "Compresor Aplastar", false));
+        f01 (pre + "dly_time", n + "Delay Tiempo", d.time);
+        f01 (pre + "dly_rep", n + "Delay Repeticiones", d.rep);
+        f01 (pre + "dly_wear", n + "Delay Desgaste", d.wear);
+        f01 (pre + "dly_mix", n + "Delay Mezcla", d.dmix);
+        f01 (pre + "room_size", n + u ("Cuarto Tamaño"), d.size);
+        f01 (pre + "room_mix", n + "Cuarto Mezcla", d.rmix);
+        f01 (pre + "room_lc", n + "Cuarto Low Cut", d.lc);
+        f01 (pre + "room_hc", n + "Cuarto High Cut", d.hc);
+    };
+    for (int t = 0; t < numTracks; ++t)
+        addFx (pid (t, ""), trackName (t) + " ", { 0.15f, 1.0f, 0.0f, 0.0f, defComp[t], 0.0f, 1.0f,
+                                                   0.25f, 0.4f, 0.5f, 0.0f, 0.25f, std::sqrt (defRoom[t] * 0.3f), 0.25f, 0.6f });
+    addFx ("", "Master ", { 0.3f, 0.62f, 0.12f, 0.05f, 0.35f, 0.0f, 1.0f, 0.25f, 0.4f, 0.5f, 0.0f, 0.25f, 0.0f, 0.25f, 0.6f });
     return layout;
 }
 
@@ -120,6 +125,7 @@ SeventyProcessor::SeventyProcessor()
       juce::Thread ("LACH Seventy sonidos"),
       apvts (*this, &undoManager, "SEVENTY", makeLayout())
 {
+    for (int i = 0; i <= masterStrip; ++i) { vuTape[(size_t) i] = -90.0f; grComp[(size_t) i] = 0.0f; vuDelay[(size_t) i] = -90.0f; }
     bank.loadFactory();
     for (int t = 0; t < numTracks; ++t) { trackStep[(size_t) t] = -1; trackFlash[(size_t) t] = 0.0f; hitCount[(size_t) t] = 0; }
 }
@@ -207,19 +213,22 @@ void SeventyProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     for (auto& v : voices) v.buf = nullptr;
     if (rateChanged) renderDirty (true);   // all sounds at the new rate before playing
     trackBuf.setSize (numTracks, blockSize);
-    sendDelay.setSize (1, blockSize);
-    sendRoom.setSize (2, blockSize);
-    wet.setSize (2, blockSize);
+    stripBuf.setSize (2, blockSize);
+    roomIn.setSize (2, blockSize);
+    keyBuf.setSize (1, blockSize);
     for (int t = 0; t < numTracks; ++t)
     {
         auto& f = tfx[(size_t) t];
-        for (auto* s : { &f.gl, &f.gr, &f.sat, &f.cmp, &f.dmg, &f.ds, &f.rs }) s->reset (sr, 0.02);
-        f.compEnv = 0.0f;
+        for (auto* s : { &f.gl, &f.gr, &f.dmg }) s->reset (sr, 0.02);
     }
-    tape.prepare (sr, blockSize);
-    comp.prepare (sr);
-    delay.prepare (sr);
-    room.prepare (sr, blockSize);
+    for (auto& st : strips)
+    {
+        st.tape.prepare (sr, blockSize);
+        st.comp.prepare (sr);
+        st.delay.prepare (sr);
+        st.room.prepare (sr, blockSize);
+        st.idle = true;
+    }
     seqStarted = false;
     lastP1 = -1.0;
     startThread (juce::Thread::Priority::low);
@@ -573,9 +582,10 @@ void SeventyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     {
         // the host gave a bigger block than promised: grow (rare)
         trackBuf.setSize (numTracks, n, false, false, true);
-        sendDelay.setSize (1, n, false, false, true);
-        sendRoom.setSize (2, n, false, false, true);
-        wet.setSize (2, n, false, false, true);
+        stripBuf.setSize (2, n, false, false, true);
+        roomIn.setSize (2, n, false, false, true);
+        keyBuf.setSize (1, n, false, false, true);
+        for (auto& st : strips) st.tape.prepare (sr, n);
     }
 
     // ---- transport ----
@@ -662,13 +672,18 @@ void SeventyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         v.delay = juce::jmax (0, v.delay - n);
     }
 
-    // ---- per-track chain: saturar, comp, dañar, volume, pan, sends ----
+    // ---- every sound: dañar, then its own chain (tape delay, room, compressor 70s, tape), then volume and pan ----
     auto* L = buffer.getWritePointer (0);
     auto* R = buffer.getWritePointer (1);
-    sendDelay.clear (0, n); sendRoom.clear (0, n);
-    auto* dS = sendDelay.getWritePointer (0);
-    auto* rL = sendRoom.getWritePointer (0);
-    auto* rR = sendRoom.getWritePointer (1);
+    // the key for BOMBEO: the kick as it comes out of the drum, at its volume
+    {
+        auto* key = keyBuf.getWritePointer (0);
+        const float kv = juce::Decibels::decibelsToGain (tp (kick, "vol"), -47.9f);
+        const auto* kx = trackBuf.getReadPointer (kick);
+        for (int i = 0; i < n; ++i) key[i] = kx[i] * kv;
+    }
+    auto* sl = stripBuf.getWritePointer (0);
+    auto* sr2 = stripBuf.getWritePointer (1);
     for (int t = 0; t < numTracks; ++t)
     {
         auto& f = tfx[(size_t) t];
@@ -677,32 +692,10 @@ void SeventyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const float pan = tp (t, "pan");
         f.gl.setTargetValue (vol * std::cos ((pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f) * 1.414f);
         f.gr.setTargetValue (vol * std::sin ((pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f) * 1.414f);
-        f.sat.setTargetValue (tp (t, "sat"));
-        f.cmp.setTargetValue (tp (t, "comp"));
         f.dmg.setTargetValue (tp (t, "damage"));
-        f.ds.setTargetValue (tp (t, "dsend"));
-        f.rs.setTargetValue (tp (t, "rsend"));
-        const float compAtt = 1.0f - std::exp (-1.0f / (0.002f * (float) sr));
-        const float compRel = 1.0f - std::exp (-1.0f / (0.09f * (float) sr));
         for (int i = 0; i < n; ++i)
         {
             float y = x[i];
-            const float sat = f.sat.getNextValue();
-            if (sat > 0.002f)
-            {
-                const float d = 1.0f + sat * 9.0f;
-                y = std::tanh (y * d) / std::pow (d, 0.6f);
-            }
-            const float cm = f.cmp.getNextValue();
-            if (cm > 0.002f)
-            {
-                const float a = std::abs (y);
-                f.compEnv += (a - f.compEnv) * (a > f.compEnv ? compAtt : compRel);
-                const float thr = juce::Decibels::decibelsToGain (-4.0f - 22.0f * cm);
-                float g = 1.0f;
-                if (f.compEnv > thr) g = std::pow (thr / f.compEnv, 1.0f - 1.0f / (2.0f + 8.0f * cm));
-                y *= g * juce::Decibels::decibelsToGain (10.0f * cm);
-            }
             const float dm = f.dmg.getNextValue();
             if (dm > 0.002f)
             {
@@ -713,20 +706,24 @@ void SeventyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 y = std::round (f.holdVal * q) / q;
                 y = std::tanh (y * (1.0f + dm * 3.0f)) / (1.0f + dm);
             }
-            const float l = y * f.gl.getNextValue(), r = y * f.gr.getNextValue();
-            L[i] += l; R[i] += r;
-            const float ds = f.ds.getNextValue(), rs = f.rs.getNextValue();
-            dS[i] += (l + r) * 0.5f * ds;
-            rL[i] += l * rs; rR[i] += r * rs;
-            x[i] = y * vol;   // keep for the compressor key (kick)
+            x[i] = y;
+        }
+        juce::FloatVectorOperations::copy (sl, x, n);
+        juce::FloatVectorOperations::copy (sr2, x, n);
+        processStrip (t, sl, sr2, x, n);
+        for (int i = 0; i < n; ++i)
+        {
+            L[i] += sl[i] * f.gl.getNextValue();
+            R[i] += sr2[i] * f.gr.getNextValue();
         }
     }
 
-    // ---- master: room + tape delay returns, compressor 70s, tape ----
-    room.process (rL, rR, L, R, n, p ("room_size"), p ("room_mix"), p ("room_lc"), p ("room_hc"));
-    delay.process (dS, L, R, n, bpm.load(), p ("dly_time"), p ("dly_rep"), p ("dly_wear"), p ("dly_mix"));
-    comp.process (L, R, trackBuf.getReadPointer (kick), n, p ("comp_amount"), p ("comp_pump"), p ("comp_mix"), p ("comp_crush") > 0.5f);
-    tape.process (L, R, n, p ("tape_drive"), p ("tape_bright"), p ("tape_wow"), p ("tape_noise"));
+    // ---- MASTER: the same chain on the whole mix ----
+    {
+        auto* mono = trackBuf.getWritePointer (0);   // free now: reuse it for the mono sum
+        for (int i = 0; i < n; ++i) mono[i] = 0.5f * (L[i] + R[i]);
+        processStrip (masterStrip, L, R, mono, n);
+    }
 
     // ---- meters ----
     for (int c = 0; c < 2; ++c)
@@ -736,10 +733,48 @@ void SeventyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const float old = outLevel[c].load();
         outLevel[c] = pk > old ? pk : old * 0.92f;
     }
-    vuTape = tape.vuDb();
-    grComp = comp.grDb();
-    vuDelay = delay.vuDb();
+    for (int i = 0; i <= masterStrip; ++i)
+    {
+        auto& st = strips[(size_t) i];
+        vuTape[(size_t) i] = st.idle ? -90.0f : st.tape.vuDb();
+        grComp[(size_t) i] = st.idle ? 0.0f : st.comp.grDb();
+        vuDelay[(size_t) i] = st.idle ? -90.0f : st.delay.vuDb();
+    }
     for (auto& fl : trackFlash) fl = fl.load() * 0.85f;
+}
+
+//==============================================================================
+void SeventyProcessor::processStrip (int strip, float* l, float* r, const float* monoIn, int n)
+{
+    auto& st = strips[(size_t) strip];
+    const juce::String pre = fxPrefix (strip);
+    auto q = [&] (const char* what) { return p (pre + what); };
+
+    // a sound that is silent and has nothing left ringing costs nothing
+    const float inPeak = juce::FloatVectorOperations::findMaximum (monoIn, n) - juce::FloatVectorOperations::findMinimum (monoIn, n);
+    const bool silentIn = inPeak < 1.0e-6f;
+    if (silentIn && st.idle && q ("tape_noise") < 0.0005f)
+    {
+        juce::FloatVectorOperations::clear (l, n);
+        juce::FloatVectorOperations::clear (r, n);
+        return;
+    }
+
+    // tape delay: the echoes of this sound
+    st.delay.process (monoIn, l, r, n, bpm.load(), q ("dly_time"), q ("dly_rep"), q ("dly_wear"), q ("dly_mix"));
+    // room: what comes out so far goes into the room
+    auto* il = roomIn.getWritePointer (0);
+    auto* ir = roomIn.getWritePointer (1);
+    juce::FloatVectorOperations::copy (il, l, n);
+    juce::FloatVectorOperations::copy (ir, r, n);
+    st.room.process (il, ir, l, r, n, q ("room_size"), q ("room_mix"), q ("room_lc"), q ("room_hc"));
+    // compressor 70s (BOMBEO listens to the kick), then the tape
+    st.comp.process (l, r, keyBuf.getReadPointer (0), n, q ("comp_amount"), q ("comp_pump"), q ("comp_mix"), q ("comp_crush") > 0.5f);
+    st.tape.process (l, r, n, q ("tape_drive"), q ("tape_bright"), q ("tape_wow"), q ("tape_noise"));
+
+    const float outPeak = juce::jmax (juce::FloatVectorOperations::findMaximum (l, n), -juce::FloatVectorOperations::findMinimum (l, n),
+                                      juce::FloatVectorOperations::findMaximum (r, n), -juce::FloatVectorOperations::findMinimum (r, n));
+    st.idle = silentIn && outPeak < 2.0e-6f;
 }
 
 //==============================================================================

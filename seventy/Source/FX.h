@@ -1,4 +1,4 @@
-// FX — the master effects of LACH Seventy: Cinta (tape), Compresor 70s,
+// FX — the effects of LACH Seventy (one chain per sound + one on the whole mix): Cinta (tape), Compresor 70s,
 // Tape Delay and Cuarto (room). Each knob is 0..1.
 #pragma once
 #include <juce_dsp/juce_dsp.h>
@@ -70,6 +70,7 @@ private:
     juce::Random rng { 5 };
     juce::SmoothedValue<float> sRep, sMix;
     float lastWear = -1.0f;
+    bool asleep = false;
     VuFollower vu;
 };
 
@@ -85,6 +86,7 @@ private:
     juce::Reverb verb;
     Biquad lc[2], hc[2];
     float lastLc = -1.0f, lastHc = -1.0f, lastSize = -1.0f;
+    bool asleep = false;
     juce::SmoothedValue<float> sMix;
 };
 } // namespace seventy
