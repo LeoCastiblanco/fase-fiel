@@ -1,0 +1,147 @@
+// LACH Wall: one look-ahead peak limiter stage (stereo). Used twice: the main limiter and the
+// final true-peak guard. Plain C++, no JUCE.
+//
+// How it guarantees "nothing over the ceiling" (see ARQUITECTURA.md for the drawing):
+//   1. True-peak detection (4x) per channel  -> required gain in dB:  req = min(0, ceiling - peak)
+//   2. Stereo link                            -> req_c = lerp(req_c, min(reqL, reqR), link)
+//   3. Running MINIMUM over the look-ahead window W (the deepest dip that is coming)
+//   4. Release (adaptive, with bass hold)     -> can only make the gain LOWER, never higher
+//   5. One or two moving averages (span S)    -> smooth attack curve. W = S + 2, so every value
+//      inside the average already "saw" the peak: the average can never be above the requirement.
+//   6. Audio delayed by S + detector latency, gain applied.
+#pragma once
+
+#include "DspBlocks.h"
+
+namespace lwall
+{
+struct StageSettings
+{
+    float ceilingDb = -1.0f;      // target true-peak level
+    int attackSamples = 240;      // total length of the attack smoothing (= effective look-ahead)
+    bool twoBoxcars = true;       // two averages in a row: S-shaped attack (smoother, fewer artefacts)
+    float releaseSlow = 0.15f;    // seconds: release when the limiting is steady
+    float releaseFast = 0.03f;    // seconds: release right after a short peak (transient)
+    float adaptivity = 1.0f;      // 0 = always slow release, 1 = fully program-dependent
+    float link = 1.0f;            // 0 = each side on its own, 1 = both sides get the same gain
+    float lowProtect = 0.0f;      // 0..1, how strongly bass slows down the gain changes
+    float lowFreq = 100.0f;       // Hz, the bass the protection cares about
+};
+
+class LimiterStage
+{
+public:
+    /** detectorTaps: taps per phase of the true-peak detector (16 = light, 48 = very precise). */
+    void prepare (double sampleRate, int maxAttackSamples, int detectorTaps = 16)
+    {
+        sr = sampleRate;
+        det[0].setTaps (detectorTaps);
+        det[1].setTaps (detectorTaps);
+        maxAttack = std::max (2, maxAttackSamples);
+        maxSpan = maxAttack - 1;
+        for (int c = 0; c < 2; ++c)
+        {
+            det[c].reset();
+            minW[c].prepare (maxAttack + 2);
+            box1[c].prepare (maxAttack);
+            box2[c].prepare (maxAttack);
+            audio[c].prepare (latency());
+            audio[c].setDelay (latency());
+            gainDelay[c].prepare (maxSpan + 1);
+        }
+        apply (settings);
+        reset();
+    }
+
+    void reset()
+    {
+        for (int c = 0; c < 2; ++c)
+        {
+            det[c].reset(); minW[c].reset(); box1[c].reset (0.0f); box2[c].reset (0.0f);
+            audio[c].reset(); gainDelay[c].reset();
+            rel[c] = 0.0f; sustained[c] = 0.0f; hold[c] = 0;
+        }
+        grNow = 0.0f;
+    }
+
+    /** Constant for the life of the stage: S_max + detector latency. */
+    int latency() const noexcept { return maxSpan + det[0].latency(); }
+
+    void apply (const StageSettings& s) noexcept
+    {
+        settings = s;
+        const int a = std::clamp (s.attackSamples, 2, maxAttack);
+        int a1 = a, a2 = 1;
+        if (s.twoBoxcars) { a1 = (a + 1) / 2; a2 = a - a1 + 1; }
+        span = (a1 - 1) + (a2 - 1);
+        for (int c = 0; c < 2; ++c)
+        {
+            box1[c].setLength (a1);
+            box2[c].setLength (a2);
+            minW[c].setWindow (span + 2);
+            gainDelay[c].setDelay (maxSpan - span); // keeps the total delay constant
+        }
+    }
+
+    /** Processes one stereo sample in place. `bassRatio` (0..1) = how much of the energy is bass,
+        `correlation` (-1..1) of the material, used by the phase-aware link. */
+    void process (float& l, float& r, float bassRatio, float correlation) noexcept
+    {
+        const float pk[2] = { det[0].process (l), det[1].process (r) };
+        float req[2];
+        for (int c = 0; c < 2; ++c) req[c] = std::min (0.0f, settings.ceilingDb - gainToDb (pk[c]));
+        // Phase-aware link: material that is the same on both sides (high correlation) is always
+        // linked, so the centre (voice, kick, bass) never moves; only wide, uncorrelated material
+        // may be limited side by side when Link is turned down.
+        const float linkEff = settings.link + (1.0f - settings.link) * std::max (0.0f, correlation);
+        const float both = std::min (req[0], req[1]);
+
+        // Bass protection: never let the gain move faster than a bass cycle.
+        const float bassSecs = settings.lowProtect * bassRatio * (2.5f / std::max (20.0f, settings.lowFreq));
+        const int holdSamples = (int) (settings.lowProtect * bassRatio * sr / std::max (20.0f, settings.lowFreq));
+
+        float gDb[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            const float rc = req[c] + (both - req[c]) * linkEff;
+            const float m = minW[c].process (rc);
+            if (m <= rel[c]) { rel[c] = m; hold[c] = holdSamples; } // deeper: follow at once
+            else if (hold[c] > 0) --hold[c];
+            else
+            {
+                // Program-dependent release: if we are deeper than the "sustained" reduction, this
+                // was a short peak -> come back fast; if the reduction is steady -> come back slowly.
+                const float depth = sustained[c] - rel[c];                       // dB, > 0 = transient
+                const float x = std::clamp (depth / 2.0f, 0.0f, 1.0f) * settings.adaptivity;
+                float tau = settings.releaseSlow + (settings.releaseFast - settings.releaseSlow) * x;
+                tau = std::max (tau, bassSecs);
+                const float k = 1.0f - (float) std::exp (-1.0 / (std::max (0.0005f, tau) * sr));
+                rel[c] += k * (m - rel[c]);
+            }
+            sustained[c] += susK * (rel[c] - sustained[c]);
+            gDb[c] = gainDelay[c].process (box2[c].process (box1[c].process (rel[c])));
+        }
+        l = audio[0].process (l) * dbToGain (gDb[0]);
+        r = audio[1].process (r) * dbToGain (gDb[1]);
+        grNow = std::min (gDb[0], gDb[1]);
+    }
+
+    /** Sets how fast the "sustained reduction" follows (seconds). */
+    void setSustainTime (float seconds) noexcept { susK = 1.0f - poleFor (seconds, sr); }
+
+    float gainReductionDb() const noexcept { return grNow; }
+
+private:
+    double sr = 48000.0;
+    StageSettings settings;
+    int maxAttack = 2, maxSpan = 1, span = 1;
+    TruePeakDetector det[2];
+    SlidingMin minW[2];
+    Boxcar box1[2], box2[2];
+    DelayLine audio[2], gainDelay[2];
+    float rel[2] {}, sustained[2] {};
+    int hold[2] {};
+    float susK = 0.0001f;
+    float grNow = 0.0f;
+};
+} // namespace lwall
