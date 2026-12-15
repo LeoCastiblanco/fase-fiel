@@ -40,6 +40,15 @@ void TapeStage::reset()
 void TapeStage::process (float* l, float* r, int n, float drive, float bright, float wow, float noise)
 {
     sDrive.setTargetValue (drive); sBright.setTargetValue (bright); sWow.setTargetValue (wow); sNoise.setTargetValue (noise);
+    // all at zero (brightness open) = the tape is off: the sound passes untouched
+    const bool off = drive < 0.0005f && wow < 0.0005f && noise < 0.0005f && bright > 0.9995f;
+    if (off && ! sDrive.isSmoothing() && ! sWow.isSmoothing() && ! sNoise.isSmoothing() && ! sBright.isSmoothing())
+    {
+        if (! asleep) { reset(); asleep = true; }
+        for (int i = 0; i < n; ++i) vu.push (0.5f * (l[i] + r[i]));
+        return;
+    }
+    asleep = false;
 
     // 1) wow & flutter: a short modulated delay
     const int wl = wowBuf.getNumSamples();
@@ -123,6 +132,13 @@ void Comp70::prepare (double rate)
 void Comp70::process (float* l, float* r, const float* key, int n, float amount, float pump, float mix, bool crush)
 {
     sAmount.setTargetValue (amount); sPump.setTargetValue (pump); sMix.setTargetValue (mix);
+    // CANTIDAD and BOMBEO at zero (and not APLASTAR) = the compressor is off
+    if (amount < 0.0005f && pump < 0.0005f && ! crush && ! sAmount.isSmoothing() && ! sPump.isSmoothing())
+    {
+        envDb = 0.0f; det = 0.0f;
+        shownGr *= 0.88f;
+        return;
+    }
     float maxGr = 0.0f;
     for (int i = 0; i < n; ++i)
     {

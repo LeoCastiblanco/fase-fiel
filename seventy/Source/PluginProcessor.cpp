@@ -74,9 +74,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SeventyProcessor::makeLayout
                                                         StringArray { "NO", "CADA 4", "CADA 8", "CADA 16" }, 0));
 
     const float defTowel[numTracks]  = { 0.35f, 0.3f, 0.2f, 0.15f, 0.1f, 0.35f, 0.2f, 0.1f };
-    const float defRoom[numTracks]   = { 0.15f, 0.3f, 0.25f, 0.15f, 0.2f, 0.3f, 0.3f, 0.25f };
     const float defPan[numTracks]    = { 0.0f, 0.03f, 0.05f, 0.3f, 0.3f, -0.2f, -0.4f, 0.45f };
-    const float defComp[numTracks]   = { 0.35f, 0.3f, 0.1f, 0.1f, 0.1f, 0.25f, 0.15f, 0.0f };
     for (int t = 0; t < numTracks; ++t)
     {
         const String n = trackName (t) + " ";
@@ -125,9 +123,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout SeventyProcessor::makeLayout
         f01 (pre + "room_hc", n + "Cuarto High Cut", d.hc);
     };
     for (int t = 0; t < numTracks; ++t)
-        addFx (pid (t, ""), trackName (t) + " ", { 0.15f, 1.0f, 0.0f, 0.0f, defComp[t], 0.0f, 1.0f,
-                                                   0.25f, 0.4f, 0.5f, 0.0f, 0.25f, std::sqrt (defRoom[t] * 0.3f), 0.25f, 0.6f });
-    addFx ("", "Master ", { 0.3f, 0.62f, 0.12f, 0.05f, 0.35f, 0.0f, 1.0f, 0.25f, 0.4f, 0.5f, 0.0f, 0.25f, 0.0f, 0.25f, 0.6f });
+    // everything starts OFF (LEO): the drums come out clean and you turn on what you want
+    // (CINTA: saturation / wow / noise at 0 and brightness open; compressor at 0; echo and room at 0)
+    for (int t = 0; t < numTracks; ++t)
+        addFx (pid (t, ""), trackName (t) + " ", { 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.25f, 0.4f, 0.5f, 0.0f, 0.25f, 0.0f, 0.25f, 0.6f });
+    addFx ("", "Master ", { 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.25f, 0.4f, 0.5f, 0.0f, 0.25f, 0.0f, 0.25f, 0.6f });
     return layout;
 }
 

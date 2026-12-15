@@ -357,6 +357,16 @@ static void testFx()
     for (int i = 0; i < dry.getNumSamples(); ++i) diff = juce::jmax (diff, std::abs (dry.getSample (0, i) - snFx.getSample (0, i)));
     check (diff > 0.01f, "the snare's own CINTA changes the snare (" + juce::String (diff, 4) + ")");
 
+    // everything starts off (LEO): no saturation, compression, echo or room until you turn it on
+    {
+        SeventyProcessor d;
+        bool allOff = true;
+        for (int st = 0; st <= SeventyProcessor::masterStrip; ++st)
+            for (auto* id : { "tape_drive", "tape_wow", "tape_noise", "comp_amount", "comp_pump", "dly_mix", "room_mix" })
+                allOff &= d.apvts.getRawParameterValue (SeventyProcessor::fxPrefix (st) + id)->load() < 1e-6f;
+        check (allOff, "all effects start OFF (every sound and MASTER)");
+    }
+
     // a knob moved while on the kick, then pointed at the snare: the snare keeps its value
     SeventyProcessor p;
     {
@@ -365,7 +375,7 @@ static void testFx()
         k.attach ("t1_tape_drive");
         const float kv = p.apvts.getRawParameterValue ("t0_tape_drive")->load();
         const float sv = p.apvts.getRawParameterValue ("t1_tape_drive")->load();
-        check (std::abs (kv - 0.9f) < 0.01f && std::abs (sv - 0.15f) < 0.01f,
+        check (std::abs (kv - 0.9f) < 0.01f && std::abs (sv - 0.0f) < 0.01f,
                "knob on BOMBO moves only BOMBO (bombo " + juce::String (kv, 2) + ", redoblante " + juce::String (sv, 2) + ")");
         k.slider.setValue (0.4, juce::sendNotificationSync);
         check (std::abs (p.apvts.getRawParameterValue ("t0_tape_drive")->load() - 0.9f) < 0.01f

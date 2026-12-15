@@ -33,6 +33,7 @@ private:
     juce::Random rng { 77 };
     juce::SmoothedValue<float> sDrive, sBright, sWow, sNoise;
     float lastBright = -1.0f;
+    bool asleep = false;
     VuFollower vu;
 };
 
