@@ -175,9 +175,12 @@ public:
                     foot, juce::Justification::centred, false);
     }
 
-    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
     {
-        viewport.mouseWheelMove (e.getEventRelativeTo (&viewport), w);
+        // Scroll the text ourselves. (Handing the wheel to the viewport crashed the host: at the top
+        // or bottom the viewport passes the wheel back up to us, we passed it down again... forever.)
+        const float dy = w.deltaY * 240.0f;
+        viewport.setViewPosition (0, viewport.getViewPositionY() - juce::roundToInt (dy));
     }
     void mouseUp (const juce::MouseEvent&) override { close(); }
     bool keyPressed (const juce::KeyPress& k) override
