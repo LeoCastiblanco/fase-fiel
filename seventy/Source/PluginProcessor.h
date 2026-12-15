@@ -38,7 +38,9 @@ public:
     void setStateInformation (const void*, int) override;
 
     //==============================================================================
-    static juce::String trackName (int t);           // "BOMBO", "REDOBLANTE"...
+    static juce::String trackName (int t);
+    /** The swing this track plays with (its own, or the global SWING), as a fraction of a 16th. */
+    double trackSwing (int t) const;           // "BOMBO", "REDOBLANTE"...
     static juce::String pid (int track, const char* what) { return "t" + juce::String (track) + "_" + what; }
 
     juce::UndoManager undoManager;

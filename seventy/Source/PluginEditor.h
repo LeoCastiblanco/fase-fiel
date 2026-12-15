@@ -17,6 +17,7 @@ struct Knob : public juce::Component
     juce::String title;
     float knobSize = 46.0f;
     bool darkPanel = false;
+    bool showValue = false;   // writes the value next to the name (SWING: "GLOBAL" / "58 %")
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
 };
 

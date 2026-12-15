@@ -18,7 +18,7 @@ inline lach::HelpContent seventyHelp()
                 { u8 ("KIT"), u8 ("El juego de tambores: Funk 70s (bombo apretado, redoblante brillante), Seco 70s (todo con toalla, muy muerto), Garaje 60s (más suelto y con más resonancia) y Disco 70s (bombo con mazo duro, hi-hats abiertos).") },
                 { u8 ("▶ (play)"), u8 ("Toca el patrón aunque el DAW esté parado, para probar. Cuando el DAW está en play, LACH Seventy lo sigue solo y este botón no hace falta.") },
                 { u8 ("TEMPO"), u8 ("En un DAW se toma del DAW (dice \"sigue al DAW\"). Si usas el plugin solo (fuera de un DAW), arrastra arriba / abajo para cambiarlo.") },
-                { u8 ("SWING"), u8 ("Atrasa las semicorcheas pares para que el groove tenga swing. 50 % = recto, 54-58 % = funk suave, 66 % = tresillo. Arrastra arriba / abajo; doble clic lo devuelve a 54 %.") },
+                { u8 ("SWING"), u8 ("Atrasa las semicorcheas pares para que el groove tenga swing. 50 % = recto, 54-58 % = funk suave, 66 % = tresillo. Vale para todos los sonidos que tengan su SWING en GLOBAL. Arrastra arriba / abajo; doble clic lo devuelve a 54 %.") },
                 { u8 ("TAMAÑO"), u8 ("Tamaño de la ventana (50 % a 150 %). También puedes arrastrar la esquina de abajo a la derecha.") },
                 { u8 ("Medidor de salida"), u8 ("Verde: bien. Amarillo: cerca del tope. Rojo: se pasa de 0 dB. La luz CLIP queda encendida si se pasó; haz clic para apagarla.") },
             } },
@@ -51,6 +51,7 @@ inline lach::HelpContent seventyHelp()
                 { u8 ("ATAQUE"), u8 ("El golpe inicial (la transiente). Arriba: pega más, más palo. Abajo: más suave y redondo.") },
                 { u8 ("DECAY"), u8 ("Cuánto suena después del golpe.") },
                 { u8 ("TOALLA"), u8 ("Como poner una toalla sobre el parche (el truco de los 70s): menos resonancia, menos brillo, más seco.") },
+                { u8 ("SWING (del sonido)"), u8 ("Swing propio de este sonido. Todo a la izquierda = GLOBAL: sigue el SWING de arriba. Si lo subes, este sonido usa el suyo (por ejemplo hi-hat con 60 % y bombo recto con 50 %). Doble clic lo devuelve a GLOBAL.") },
                 { u8 ("DAÑAR"), u8 ("Lo daña: menos bits y menos calidad, como un sampler viejo. En 0 no hace nada.") },
                 { u8 ("VOLUMEN / PAN"), u8 ("Volumen de la pista y su lugar a la izquierda o derecha. Doble clic en cualquier perilla la devuelve a su valor inicial.") },
                 { u8 ("Paso elegido (abajo)"), u8 ("Con un paso elegido aparecen sus opciones: FUERZA, REDOBLE (2, 3 o 4 golpes dentro del paso), CONDICIÓN (1:2 = suena la primera de cada 2 vueltas, 2:4 = la segunda de cada 4, SOLO EN FILL...), "

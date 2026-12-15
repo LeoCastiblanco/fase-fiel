@@ -38,6 +38,7 @@ Knob::Knob (juce::AudioProcessorValueTreeState& st, const juce::String& id, cons
     slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     slider.setMouseDragSensitivity (180);
     slider.setVelocityBasedMode (false);
+    slider.onValueChange = [this] { if (showValue) repaint(); };
     addAndMakeVisible (slider);
     attach (id);
 }
@@ -50,6 +51,7 @@ void Knob::attach (const juce::String& id)
         att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, id, slider);
         slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
     }
+    repaint();
 }
 
 void Knob::resized()
@@ -62,7 +64,8 @@ void Knob::paint (juce::Graphics& g)
 {
     g.setColour (darkPanel ? look::cream : look::ink);
     g.setFont (look::spaced (look::heavy (juce::jmax (8.0f, knobSize * 0.19f)), 0.06f));
-    g.drawText (title, 0, (int) knobSize + 2, getWidth(), 13, juce::Justification::centred, false);
+    const auto t = showValue ? title + " " + slider.getTextFromValue (slider.getValue()) : title;
+    g.drawFittedText (t, 0, (int) knobSize + 2, getWidth(), 13, juce::Justification::centred, 1, 0.7f);
 }
 
 //==============================================================================
@@ -516,8 +519,8 @@ void SeqGrid::stepMenu (int t, int si)
 //==============================================================================
 namespace
 {
-const char* knobIds[] = { "tone", "attack", "decay", "towel", "damage", "vol", "pan" };
-const char* knobNames[] = { "TONO", "ATAQUE", "DECAY", "TOALLA", "DAÑAR", "VOLUMEN", "PAN" };
+const char* knobIds[] = { "tone", "attack", "decay", "towel", "damage", "vol", "pan", "swing" };
+const char* knobNames[] = { "TONO", "ATAQUE", "DECAY", "TOALLA", "DAÑAR", "VOLUMEN", "PAN", "SWING" };
 }
 
 SoundPanel::SoundPanel (SeventyProcessor& p, SeqGrid& g) : proc (p), grid (g)
@@ -555,6 +558,7 @@ SoundPanel::SoundPanel (SeventyProcessor& p, SeqGrid& g) : proc (p), grid (g)
     {
         auto* k = knobs.add (new Knob (proc.apvts, SeventyProcessor::pid (1, knobIds[i]), u8 (knobNames[i])));
         k->darkPanel = true;
+        k->showValue = juce::String (knobIds[i]) == "swing";
         k->slider.setPopupDisplayEnabled (true, true, nullptr);
         addAndMakeVisible (k);
     }
@@ -596,7 +600,7 @@ void SoundPanel::resized()
         srcSynth.setBounds (14, y, 48, 20); srcSample.setBounds (62, y, 56, 20); srcBoth.setBounds (118, y, 58, 20);
         reverse.setBounds (186, y, 78, 20); remove.setBounds (270, y, 72, 20);
     }
-    const int cols = smp ? 7 : 4;
+    const int cols = smp ? 8 : 4;
     const float ks = smp ? 34.0f : 46.0f;
     const int top = smp ? 156 : 50, rowStep = smp ? 54 : 74;
     const int cw = (w - 20) / cols;

@@ -373,6 +373,43 @@ static void testFx()
     }
 }
 
+static void testSwing()
+{
+    std::cout << "Swing per sound" << std::endl;
+    SeventyProcessor p;
+    setP (p, "swing", 50.0f);
+    setP (p, "t3_swing", 66.0f);
+    check (std::abs (p.trackSwing (kick)) < 1e-6 && std::abs (p.trackSwing (hat) - 0.32) < 0.002,
+           "GLOBAL straight, HI-HAT with its own 66 % (" + juce::String (p.trackSwing (kick), 3) + " / " + juce::String (p.trackSwing (hat), 3) + ")");
+    setP (p, "swing", 58.0f);
+    check (std::abs (p.trackSwing (kick) - 0.16) < 0.002 && std::abs (p.trackSwing (hat) - 0.32) < 0.002, "moving the global SWING moves the GLOBAL sounds only");
+    setP (p, "t3_swing", 49.0f);
+    check (std::abs (p.trackSwing (hat) - 0.16) < 0.002, "back to GLOBAL follows the global SWING");
+    check (p.apvts.getParameter ("t3_swing")->getText (0.0f, 20) == "GLOBAL", "the knob says GLOBAL");
+
+    // timing: a snare on step 2 (an off 16th) lands later with its own swing
+    auto onset = [] (float own)
+    {
+        SeventyProcessor q;
+        FakeHead head;
+        q.setPlayHead (&head);
+        q.setRateAndBufferSizeDetails (48000.0, 480);
+        q.prepareToPlay (48000.0, 480);
+        setP (q, "swing", 50.0f);
+        setP (q, "t1_swing", own);
+        for (int t = 0; t < numTracks; ++t) for (int i = 0; i < 64; ++i) q.bank.set (0, 0, t, i, Step {});
+        Step st; st.vel = 120; st.ratchet = 1; st.prob = 100;
+        q.bank.set (0, 0, snare, 1, st);
+        q.renderAllNow();
+        auto out = playBars (q, head, 0.25);
+        for (int i = 0; i < out.getNumSamples(); ++i) if (std::abs (out.getSample (0, i)) > 0.01f) return i;
+        return -1;
+    };
+    const int straight = onset (49.0f), swung = onset (66.0f);
+    // at 120 bpm a 16th = 6000 samples; 66 % pushes it by 0.32 of a 16th = 1920
+    check (straight > 0 && std::abs ((swung - straight) - 1920) < 60, "own swing moves the snare " + juce::String (swung - straight) + " samples (expected ~1920)");
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -382,6 +419,7 @@ int main (int argc, char** argv)
     testSpread();
     testSequencer();
     testFx();
+    testSwing();
     testState();
     testAccents();
     if (argc > 1) testPictures (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));

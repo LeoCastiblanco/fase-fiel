@@ -48,6 +48,12 @@ private:
 };
 } // namespace
 
+double SeventyProcessor::trackSwing (int t) const
+{
+    const float own = tp (t, "swing");
+    return ((own < 49.5f ? p ("swing") : own) - 50.0f) / 50.0f;
+}
+
 juce::String SeventyProcessor::trackName (int t) { return trackNames[juce::jlimit (0, numTracks - 1, t)]; }
 
 //==============================================================================
@@ -91,6 +97,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout SeventyProcessor::makeLayout
         f01 (pid (t, "sstart"), n + "Inicio", 0.0f);
         f01 (pid (t, "send"), n + "Fin", 1.0f);
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { pid (t, "srev"), 1 }, n + "Invertir", false));
+        // own swing: all the way down = follows the global SWING
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { pid (t, "swing"), 1 }, n + "Swing",
+                                                           NormalisableRange<float> (49.0f, 75.0f, 0.1f), 49.0f,
+                                                           AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+                                                           { return v < 49.5f ? String ("GLOBAL") : String (roundToInt (v)) + " %"; })));
     }
     // effects: one full chain for every sound (prefix "t<n>_") and one for the whole mix (MASTER, no prefix)
     struct FxDefaults { float drive, bright, wow, noise, amount, pump, mix, time, rep, wear, dmix, size, rmix, lc, hc; };
@@ -428,9 +439,9 @@ juce::File SeventyProcessor::writePatternMidi() const
     juce::MidiMessageSequence seq;
     const int tpq = 960, t16 = tpq / 4;
     const int len = bank.masterLength (pt, slot);
-    const float sw = (p ("swing") - 50.0f) / 50.0f;
     for (int t = 0; t < numTracks; ++t)
     {
+        const float sw = (float) trackSwing (t);
         const int tl = bank.length (pt, slot, t);
         for (int i = 0; i < len; ++i)
         {
@@ -513,7 +524,8 @@ void SeventyProcessor::scheduleBlock (double p0, double p1, int numSamples, doub
         resync ((int64_t) std::floor (p0));
     lastP1 = p1;
 
-    const double swing = (p ("swing") - 50.0) / 50.0;           // fraction of a 16th
+    double swingOf[numTracks];                                    // fraction of a 16th, per track
+    for (int t = 0; t < numTracks; ++t) swingOf[t] = trackSwing (t);
     const double msTo16 = 1.0 / (1000.0 * 60.0 / bpm.load() / 4.0);
     bool anySolo = false;
     for (int t = 0; t < numTracks; ++t) anySolo |= tp (t, "solo") > 0.5f;
@@ -531,7 +543,7 @@ void SeventyProcessor::scheduleBlock (double p0, double p1, int numSamples, doub
             const int64_t rel = g - (c.slot == fillSlot ? c.start : c.patternStart);
             const int si = (int) (((rel % tl) + tl) % tl);
             const auto s = bank.get (c.pattern, c.slot, t, si);
-            const double base = (double) g + ((g & 1) ? swing : 0.0) + s.nudge * msTo16;
+            const double base = (double) g + ((g & 1) ? swingOf[t] : 0.0) + s.nudge * msTo16;
             if (base >= p0 - 1e-9 && base < p1) trackStep[(size_t) t] = si;
             if (! s.on()) continue;
             if (tp (t, "mute") > 0.5f || (anySolo && tp (t, "solo") < 0.5f)) continue;
