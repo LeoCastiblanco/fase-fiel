@@ -62,11 +62,12 @@ void drawRaised (juce::Graphics& g, juce::Rectangle<float> r, float rad, juce::C
     g.setGradientFill (juce::ColourGradient (top, 0, r.getY(), bottom, 0, r.getBottom(), false));
     g.fillRoundedRectangle (r, rad);
     // Bevel: bright top edge fading down, dark bottom edge.
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.16f), 0, r.getY(),
+    const float bevel = juce::jlimit (0.25f, 1.0f, depth);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.16f * bevel), 0, r.getY(),
                                              juce::Colours::white.withAlpha (0.0f), 0, r.getY() + juce::jmin (r.getHeight() * 0.5f, 28.0f), false));
     g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
     g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.0f), 0, r.getBottom() - juce::jmin (r.getHeight() * 0.5f, 24.0f),
-                                             juce::Colours::black.withAlpha (0.55f), 0, r.getBottom(), false));
+                                             juce::Colours::black.withAlpha (0.55f * bevel), 0, r.getBottom(), false));
     g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.2f);
 }
 
@@ -204,9 +205,9 @@ void ChoicePills::paint (juce::Graphics& g)
         auto c = cell (i).reduced (columns > 0 ? 2.0f : 2.0f);
         const bool sel = i == shown;
         if (sel)
-            drawRaised (g, c.reduced (1.0f, 1.5f), c.getHeight() * 0.5f, accent.brighter (0.25f), accent.darker (0.25f), 0.6f);
+            drawRaised (g, c.reduced (1.0f, 1.5f), c.getHeight() * 0.5f, accent.brighter (0.08f), accent.darker (0.1f), 0.3f);
         else if (columns > 0)
-            drawRaised (g, c.reduced (1.0f, 1.5f), c.getHeight() * 0.5f, C (0xff2c3138), C (0xff1e2126), 0.6f);
+            drawRaised (g, c.reduced (1.0f, 1.5f), c.getHeight() * 0.5f, C (0xff282c33), C (0xff22252b), 0.3f);
         g.setFont (sel ? juce::Font (juce::FontOptions (12.0f, juce::Font::bold)) : plain (12.0f));
         g.setColour (sel ? C (0xff1a1a1a) : C (0xff9aa1ab));
         g.drawText (labels[i], c, juce::Justification::centred, false);
