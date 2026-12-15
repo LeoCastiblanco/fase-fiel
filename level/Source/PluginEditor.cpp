@@ -596,7 +596,9 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
     if (e.mods.isCommandDown())
     {
         // Cmd + drag draws the white line; Cmd + click (no movement) listens from here.
+        // With Option too, the line drawn is totally flat (the height where the click started).
         cmdPending = true;
+        flatDraw = e.mods.isAltDown();
         pressFrame = frameAt (e.position.x);
         return;
     }
@@ -651,8 +653,11 @@ void LevelScreen::mouseDrag (const juce::MouseEvent& e)
     if (drawingHand)
     {
         const int f = juce::jlimit (0, juce::jmax (0, totalFrames() - 1), frameAt (e.position.x));
-        const float db = dbAtY (e.position.y);
-        proc.drawHand (lastDrawFrame, lastDrawDb, f, db);
+        const float db = flatDraw ? lastDrawDb : dbAtY (e.position.y);
+        if (flatDraw)
+            proc.drawHand (juce::jlimit (0, juce::jmax (0, totalFrames() - 1), frameAt (e.mouseDownPosition.x)), db, f, db);
+        else
+            proc.drawHand (lastDrawFrame, lastDrawDb, f, db);
         lastDrawFrame = f;
         lastDrawDb = db;
         drawCursorDb = db;

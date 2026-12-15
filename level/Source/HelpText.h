@@ -39,6 +39,7 @@ inline lach::HelpContent levelHelp()
                 { u8 ("Doble clic en un espacio vacío"), u8 ("Hace zoom, o vuelve a ver toda la voz.") },
                 { u8 ("Cmd + clic"), u8 ("Con Ableton parado: escuchas la voz desde ahí dentro del plugin, sin mover Ableton. Otro Cmd + clic la para.") },
                 { u8 ("Cmd + arrastrar"), u8 ("Dibujas la línea blanca del volumen a mano, milimétrico: donde pasas el mouse, la línea queda a esa altura (se ve cuántos dB). Va encima de todo lo demás.") },
+                { u8 ("Cmd + Option + arrastrar"), u8 ("Igual, pero la línea queda totalmente plana, sin curvas: toda a la altura donde empezaste el clic.") },
                 { u8 ("Cmd + clic derecho"), u8 ("Borra lo que dibujaste en la parte que se ve en pantalla.") },
                 { u8 ("Rueda del mouse (o Cmd + rueda)"), u8 ("Zoom donde está el cursor: rueda hacia adelante aleja, hacia atrás acerca. Un paso por cada clic de la rueda.") },
                 { u8 ("Shift + rueda / Shift + arrastrar"), u8 ("Te mueves hacia los lados.") },

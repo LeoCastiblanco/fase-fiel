@@ -792,14 +792,24 @@ std::vector<float> computeCurve (const Analysis& a, const Settings& s)
         }
     }
     // What was drawn by hand on the white line (Cmd + drag), softened over 15 ms (no clicks).
+    // The drawn line is what you get: the softening is done on the drawn result, not on
+    // the correction, so a flat line stays exactly flat even where the curve under it moves.
     if (a.handDb.size() == (size_t) n)
     {
+        const auto base = g;
         for (int f = 0; f < n; ++f)
         {
-            if (g[(size_t) f] <= -79.9f) continue;
+            if (base[(size_t) f] <= -79.9f) continue;
+            bool drawn = false;
             double sum = 0; int c = 0;
-            for (int j = juce::jmax (0, f - 1); j <= juce::jmin (n - 1, f + 1); ++j) { sum += a.handDb[(size_t) j]; ++c; }
-            g[(size_t) f] += (float) (sum / c);
+            for (int j = juce::jmax (0, f - 1); j <= juce::jmin (n - 1, f + 1); ++j)
+            {
+                drawn = drawn || a.handDb[(size_t) j] != 0.0f;
+                if (base[(size_t) j] <= -79.9f) continue;
+                sum += base[(size_t) j] + a.handDb[(size_t) j];
+                ++c;
+            }
+            if (drawn && c > 0) g[(size_t) f] = (float) (sum / c);
         }
     }
     for (auto& v : g)
