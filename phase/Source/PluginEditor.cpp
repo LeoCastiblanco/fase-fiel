@@ -343,7 +343,7 @@ void LabelledKnob::paint (juce::Graphics& g)
 StereoScope::StereoScope (PhaseProcessor& p) : proc (p)
 {
     setTooltip (u8 ("Imagen estéreo. Arriba = centro (mono). Hacia la L o la R = cargado a ese lado. "
-                    "Hacia los costados = fuera de fase. Ámbar: graves, verde: medios, azul: agudos. "
+                    "Hacia los costados = fuera de fase (zona rojiza); lo que se pinta de rojo es lo que se cancela en mono. Ámbar: graves, verde: medios, azul: agudos. "
                     "Una línea vertical delgada es lo ideal para los graves."));
     for (size_t i = 0; i < lut.size(); ++i)
         lut[i] = (juce::uint8) juce::jlimit (0, 255, (int) std::round (255.0 * (1.0 - std::exp (-(double) i / 256.0 * 1.6))));
@@ -392,9 +392,22 @@ void StereoScope::update()
             if (solo >= 0 && solo != b) continue;
             const auto col = bandColour (b);
             const float cr = col.getFloatRed() * energy, cg = col.getFloatGreen() * energy, cb = col.getFloatBlue() * energy;
+            // Out of phase in red: points in the side wedges (left and right go opposite ways)
+            // turn red, as much as this band is in trouble (nothing red while the band is green).
+            const auto st = proc.analyzer.get (b);
+            const float badness = st.active ? juce::jlimit (0.0f, 1.0f, (lph::yellowBelow (b) - st.corr)
+                                                                         / (lph::yellowBelow (b) - lph::redBelow (b))) : 0.0f;
+            const float rr = red.getFloatRed() * energy * 1.3f, rg = red.getFloatGreen() * energy * 1.3f, rb = red.getFloatBlue() * energy * 1.3f;
             for (int i = 0; i < n; ++i)
             {
                 const float l = frames[(size_t) i].l[b], r = frames[(size_t) i].r[b];
+                float pr = cr, pg = cg, pb = cb;
+                if (badness > 0.0f)
+                {
+                    const float m = std::abs (l + r), sd = std::abs (l - r);
+                    const float t = badness * juce::jlimit (0.0f, 1.0f, 2.0f * (sd - m) / (sd + m + 1.0e-9f));
+                    pr += (rr - cr) * t; pg += (rg - cg) * t; pb += (rb - cb) * t;
+                }
                 const float px = cx + (r - l) * 0.70710678f * gain;
                 const float py = cy - (l + r) * 0.70710678f * gain;
                 const int x0 = (int) std::floor (px), y0 = (int) std::floor (py);
@@ -405,7 +418,7 @@ void StereoScope::update()
                 for (int k = 0; k < 4; ++k)
                 {
                     float* d = accum.data() + idx[k] * 3;
-                    d[0] += cr * w[k]; d[1] += cg * w[k]; d[2] += cb * w[k];
+                    d[0] += pr * w[k]; d[1] += pg * w[k]; d[2] += pb * w[k];
                 }
             }
         }
@@ -472,6 +485,19 @@ void StereoScope::paint (juce::Graphics& g)
     g.drawLine (c.x, c.y - R, c.x, c.y + R, 1.0f);                  // mono
     g.drawLine (c.x - R, c.y, c.x + R, c.y, 1.0f);                  // out of phase
     const float d = R * 0.70710678f;
+    // The two "out of phase" zones (between the L and R diagonals, left and right), faintly red.
+    {
+        juce::Path zones;
+        for (float side : { -1.0f, 1.0f })
+        {
+            zones.startNewSubPath (c);
+            zones.addCentredArc (c.x, c.y, R, R, 0.0f, side * juce::MathConstants<float>::pi * 0.25f,
+                                 side * juce::MathConstants<float>::pi * 0.75f, false);
+            zones.closeSubPath();
+        }
+        g.setColour (red.withAlpha (0.09f));
+        g.fillPath (zones);
+    }
     g.setColour (grid.withAlpha (0.09f));
     g.drawLine (c.x - d, c.y - d, c.x + d, c.y + d, 1.0f);          // left only
     g.drawLine (c.x + d, c.y - d, c.x - d, c.y + d, 1.0f);          // right only

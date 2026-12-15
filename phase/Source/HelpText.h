@@ -22,6 +22,8 @@ inline lach::HelpContent phaseHelp()
                 { u8 ("Hacia la L o la R"), u8 ("Lo que está cargado a un lado se inclina hacia ese lado.") },
                 { u8 ("Hacia los costados (FUERA DE FASE)"), u8 ("Lo que se cancela al escuchar en mono se abre hacia los lados. Una mancha redonda es normal en reverbs y agudos; "
                                                              "en los subs es un problema.") },
+                { u8 ("Puntos rojos"), u8 ("Lo que está fuera de fase y se cancela en mono se pinta de rojo, en la banda que tenga problema. "
+                                           "Las dos zonas rojizas a los lados son la zona fuera de fase. Si no ves rojo, vas bien.") },
                 { u8 ("Colores"), u8 ("Azul oscuro: subs. Azul claro: medios bajos. Verde: medios. Dorado: medios altos. Lila: agudos.") },
                 { u8 ("Tamaño"), u8 ("La imagen se ajusta sola al volumen, para que siempre llene la pantalla.") },
             } },
