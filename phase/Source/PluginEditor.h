@@ -194,7 +194,8 @@ private:
     TimeGraph graph;
     PillSelector pills;
     juce::TextButton flipL { juce::String::fromUTF8 ("\xc3\x98 L") }, flipR { juce::String::fromUTF8 ("\xc3\x98 R") };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flipLAtt, flipRAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flipLAtt, flipRAtt, linearAtt;
+    juce::TextButton linearButton { "FASE LINEAL" };
     bool shownFixing = false;
     AdvicePanel advice;
     std::array<std::unique_ptr<LabelledKnob>, lph::numSplits> splitKnobs;

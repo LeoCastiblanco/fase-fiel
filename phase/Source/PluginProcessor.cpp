@@ -17,6 +17,8 @@ PhaseProcessor::PhaseProcessor()
     flipL = apvts.getRawParameterValue ("flipl");
     flipR = apvts.getRawParameterValue ("flipr");
     resp = apvts.getRawParameterValue ("resp");
+    linearParam = apvts.getRawParameterValue ("linear");
+    startTimerHz (15);
     for (auto& f : fixSplit) f.setType (juce::dsp::LinkwitzRileyFilterType::lowpass);
     for (auto& m : outMeter) m = 0.0f;
 }
@@ -49,6 +51,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhaseProcessor::createLayout
         l.add (std::make_unique<AudioParameterBool> (ParameterID { "mono" + String (k + 1), 1 }, String ("Mono ") + bandNames[k], false));
         l.add (std::make_unique<AudioParameterBool> (ParameterID { "solo" + String (k + 1), 1 }, String ("Solo ") + bandNames[k], false));
     }
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "linear", 1 }, "Fase Lineal", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "flipl", 1 }, "Invertir L", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "flipr", 1 }, "Invertir R", false));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "resp", 1 }, "Respuesta", respRange, 0.8f,
@@ -64,7 +67,7 @@ bool PhaseProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     return layouts.getMainInputChannelSet() == out;
 }
 
-void PhaseProcessor::prepareToPlay (double sampleRate, int)
+void PhaseProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     float hz[lph::numSplits];
     for (int k = 0; k < lph::numSplits; ++k) hz[k] = splitParam[(size_t) k]->load();
@@ -82,6 +85,9 @@ void PhaseProcessor::prepareToPlay (double sampleRate, int)
         gainNow[(size_t) k] = monoParam[(size_t) k]->load() > 0.5f ? 0.0f : widthParam[(size_t) k]->load();
     soloNow.fill (1.0f);
     mixNow = 0.0f;
+    linFix.prepare (sampleRate, juce::jmax (64, samplesPerBlock));
+    linearOn = false;
+    refreshLinear();
 }
 
 void PhaseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -127,7 +133,14 @@ void PhaseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const bool busy = anyBand || mixNow > 0.0f || std::abs (mixTarget - mixNow) > 0.0f;
         if (sl < 0.0f) juce::FloatVectorOperations::negate (L, L, n);
         if (sr < 0.0f) juce::FloatVectorOperations::negate (R, R, n);
-        if (busy)
+        if (linearOn.load())
+        {
+            // FASE LINEAL: everything (widths, MONO, SOLO) is inside the two linear-phase filters.
+            linFix.process (L, R, n);
+            for (int k = 0; k < lph::numBands; ++k) { gainNow[(size_t) k] = target[k]; soloNow[(size_t) k] = soloTarget[k]; }
+            mixNow = 0.0f;
+        }
+        else if (busy)
         {
             // Smooth changes over the block; switching the band processing on/off crossfades in ~30 ms.
             const float mixStep = 1.0f / (0.03f * (float) getSampleRate());
@@ -170,7 +183,7 @@ void PhaseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         {
             for (int k = 0; k < lph::numBands; ++k) { gainNow[(size_t) k] = target[k]; soloNow[(size_t) k] = soloTarget[k]; }
         }
-        fixing = anyBand || sl < 0.0f || sr < 0.0f;
+        fixing = anyBand || sl < 0.0f || sr < 0.0f || linearOn.load();
         soloing = anySolo;
     }
 
@@ -187,6 +200,32 @@ void PhaseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const float peak = buffer.getMagnitude (ch, 0, n);
         if (peak > 1.0f) clipped = true;
         outMeter[(size_t) c] = juce::jmax (peak, outMeter[(size_t) c].load() * decay);
+    }
+}
+
+void PhaseProcessor::refreshLinear()
+{
+    float hz[lph::numSplits], midGain[lph::numBands], sideGain[lph::numBands];
+    for (int k = 0; k < lph::numSplits; ++k)
+    {
+        hz[k] = splitParam[(size_t) k]->load();
+        if (k > 0) hz[k] = juce::jmax (hz[k], hz[k - 1] * 1.25f);
+    }
+    bool anySolo = false;
+    for (int k = 0; k < lph::numBands; ++k) anySolo = anySolo || soloParam[(size_t) k]->load() > 0.5f;
+    for (int k = 0; k < lph::numBands; ++k)
+    {
+        midGain[k] = (! anySolo || soloParam[(size_t) k]->load() > 0.5f) ? 1.0f : 0.0f;
+        sideGain[k] = midGain[k] * (monoParam[(size_t) k]->load() > 0.5f ? 0.0f : widthParam[(size_t) k]->load());
+    }
+    const bool want = linearParam->load() > 0.5f;
+    if (want) linFix.setTargets (hz, midGain, sideGain);
+    const bool on = want && linFix.isReady();
+    if (on != linearOn.load())
+    {
+        if (on) linFix.reset();
+        setLatencySamples (on ? linFix.getLatency() : 0);
+        linearOn = on;
     }
 }
 

@@ -178,6 +178,54 @@ int main (int argc, char** argv)
         check (p->analyzer.get (lph::highs).levelDb > p->analyzer.get (lph::subs).levelDb - 20.0f, "solo off: everything back");
     }
 
+    std::cout << "FASE LINEAL: the five bands add up to a pure delay; MONO on subs still works" << std::endl;
+    {
+        float hz[lph::numSplits] = { 80.0f, 300.0f, 2000.0f, 6000.0f };
+        auto bands = LinearFixer::designBands (sr, 8161, hz);
+        double worst = 0.0;
+        for (int n = 0; n < 8161; ++n)
+        {
+            double sum = 0.0;
+            for (auto& b : bands) sum += b[(size_t) n];
+            worst = juce::jmax (worst, std::abs (sum - (n == 4080 ? 1.0 : 0.0)));
+        }
+        check (worst < 1.0e-6, "bands sum to a delay (error " + juce::String (worst) + ")");
+
+        auto p = fresh();
+        setParam (*p, "linear", 1.0f);
+        p->refreshLinear();
+        check (p->isLinearOn() && p->getLatencySamples() == 4080, "latency reported: " + juce::String (p->getLatencySamples()) + " samples");
+        // With every fix at rest it's just a delay.
+        std::vector<float> in;
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        double err = 0.0;
+        juce::Thread::sleep (300); // the filters load in the background
+        for (int blk = 0; blk < 60; ++blk)
+        {
+            for (int i = 0; i < 512; ++i)
+            {
+                const float l = rnd.nextFloat() - 0.5f, r = rnd.nextFloat() - 0.5f;
+                buf.setSample (0, i, l); buf.setSample (1, i, r);
+                in.push_back (l); in.push_back (r);
+            }
+            p->processBlock (buf, midi);
+            for (int i = 0; i < 512; ++i)
+            {
+                const int at = blk * 512 + i - 4080;
+                if (at >= 0 && blk > 30)
+                    err = juce::jmax (err, (double) std::abs (buf.getSample (0, i) - in[(size_t) at * 2]) + std::abs (buf.getSample (1, i) - in[(size_t) at * 2 + 1]));
+            }
+        }
+        check (err < 1.0e-3, "at rest: output = input delayed (error " + juce::String (err) + ")");
+
+        Filter lpA (juce::IIRCoefficients::makeLowPass (sr, 50.0)), lpB (juce::IIRCoefficients::makeLowPass (sr, 50.0));
+        setParam (*p, "mono1", 1.0f);
+        p->refreshLinear();
+        run (*p, 5.0, [&] (int, float& l, float& r) { l = lpA (rnd.nextFloat() - 0.5f); r = lpB (rnd.nextFloat() - 0.5f); });
+        check (p->analyzer.get (lph::subs).corr > 0.95f, "MONO on subs (linear): corr " + fmt (p->analyzer.get (lph::subs).corr));
+    }
+
     std::cout << "Polarity button fixes a flipped side" << std::endl;
     {
         auto p = fresh();

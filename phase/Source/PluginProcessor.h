@@ -6,12 +6,13 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PhaseAnalyzer.h"
+#include "LinearFixer.h"
 
-class PhaseProcessor : public juce::AudioProcessor
+class PhaseProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     PhaseProcessor();
-    ~PhaseProcessor() override = default;
+    ~PhaseProcessor() override { stopTimer(); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -45,6 +46,11 @@ public:
 
     /** True when some fix is changing the sound (for the light at the top). */
     bool isFixing() const noexcept { return fixing.load(); }
+    /** FASE LINEAL: rebuilds the linear-phase filters if the knobs changed and reports the latency.
+        Runs on a timer; public for the tests. */
+    void refreshLinear();
+    bool isLinearOn() const noexcept { return linearOn.load(); }
+
     /** True when some band is in SOLO (you only hear the soloed bands). */
     bool isSoloing() const noexcept { return soloing.load(); }
 
@@ -59,6 +65,10 @@ private:
     std::atomic<float>* flipL = nullptr;
     std::atomic<float>* flipR = nullptr;
     std::atomic<float>* resp = nullptr;
+    std::atomic<float>* linearParam = nullptr;
+    LinearFixer linFix;
+    std::atomic<bool> linearOn { false };
+    void timerCallback() override { refreshLinear(); }
 
     // The fixer: mid and side split into the same five bands; each band's side is scaled by
     // its width (MONO = 0). Mid goes through the same filters, so both stay lined up.

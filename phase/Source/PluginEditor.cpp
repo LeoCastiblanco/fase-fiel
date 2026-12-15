@@ -1014,6 +1014,13 @@ PhasePanel::PhasePanel (PhaseProcessor& p)
     flipR.setTooltip (u8 ("Invierte la polaridad del lado derecho. Úsalo solo si los consejos dicen que un lado está al revés."));
     flipLAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "flipl", flipL);
     flipRAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "flipr", flipR);
+    linearButton.setClickingTogglesState (true);
+    linearButton.setColour (juce::TextButton::buttonOnColourId, accent);
+    linearButton.setTooltip (u8 ("Hace los arreglos (ANCHO, MONO, SOLO) con filtros de fase lineal: no mueven la fase en ninguna frecuencia. "
+                                 "Agrega unos 85 ms de retraso, que Ableton compensa solo. Apagado: filtros normales, sin retraso."));
+    linearButton.onClick = [this] { proc.undoManager.beginNewTransaction(); };
+    addAndMakeVisible (linearButton);
+    linearAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "linear", linearButton);
     addAndMakeVisible (scope);
     addAndMakeVisible (total);
     for (int b = 0; b < lph::numBands; ++b)
@@ -1066,7 +1073,8 @@ void PhasePanel::resized()
     respKnob.setBounds (30 + 4 * 80, 556, 80, 128);
     // Right: the running graph, the band switch, five cards, the advice.
     graph.setBounds (460, 86, 610, 170);
-    pills.setBounds (460, 264, 610, 30);
+    pills.setBounds (460, 264, 486, 30);
+    linearButton.setBounds (954, 265, 116, 28);
     for (int b = 0; b < lph::numBands; ++b)
         strips[(size_t) b]->setBounds (460 + juce::roundToInt ((float) b * 123.75f), 302, 115, 216);
     advice.setBounds (460, 528, 610, 152);

@@ -43,6 +43,7 @@ juce_add_plugin(LACHPhase
 
 set(LPH_SOURCES
     Source/PhaseAnalyzer.cpp
+    Source/LinearFixer.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
 
