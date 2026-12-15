@@ -76,9 +76,9 @@ private:
     int band;
     bool selected = false;
     // The fixes for this band: MONO and ANCHO.
-    juce::TextButton monoButton { "MONO" };
+    juce::TextButton monoButton { "MONO" }, soloButton { "SOLO" };
     juce::Slider widthSlider;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> monoAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> monoAtt, soloAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> widthAtt;
     lph::BandStats st;
     float minHold = 1.0f;
@@ -141,12 +141,12 @@ class AdvicePanel : public juce::Component
 {
 public:
     void setAdvice (std::vector<lph::Advice>);
-    void setFixing (bool f) { if (f != fixing) { fixing = f; repaint(); } }
+    void setFixing (bool f, bool solo) { if (f != fixing || solo != soloing) { fixing = f; soloing = solo; repaint(); } }
     void paint (juce::Graphics&) override;
 
 private:
     std::vector<lph::Advice> items;
-    bool fixing = false;
+    bool fixing = false, soloing = false;
 };
 
 //==============================================================================

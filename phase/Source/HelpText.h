@@ -45,6 +45,8 @@ inline lach::HelpContent phaseHelp()
                 { u8 ("ARREGLO: barra de Ancho"), u8 ("Abre o cierra esa banda. 100 %: como viene (no toca nada). Menos: más al centro; 0 % es mono. "
                                                       "Más de 100 %: más abierta. Doble clic: 100 %.") },
                 { u8 ("MONO"), u8 ("Pone esa banda en mono: lo mismo a la izquierda y a la derecha. El arreglo clásico para subs y medios bajos abiertos.") },
+                { u8 ("SOLO"), u8 ("Escuchas solo esa banda (puedes prender varias a la vez) para oír qué está pasando ahí. "
+                                   "Mientras haya un SOLO prendido, CONSEJOS muestra SOLO ACTIVO: apágalo antes de exportar la canción.") },
                 { u8 ("Ø L / Ø R (arriba)"), u8 ("Invierten la polaridad del lado izquierdo o del derecho. Solo si los consejos dicen que un lado está al revés.") },
                 { u8 ("ARREGLOS ACTIVOS"), u8 ("Aparece en CONSEJOS cuando algún arreglo está cambiando el sonido. Con todo apagado el sonido sale exactamente igual que entra.") },
                 { u8 ("Lo que ves"), u8 ("Los medidores muestran el sonido ya arreglado, para que veas el arreglo funcionando.") },

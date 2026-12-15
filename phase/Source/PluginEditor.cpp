@@ -550,6 +550,12 @@ BandStrip::BandStrip (PhaseProcessor& p, int b) : band (b)
     monoButton.setColour (juce::TextButton::buttonOnColourId, bandColour (b));
     addAndMakeVisible (monoButton);
     monoAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "mono" + id, monoButton);
+    soloButton.setClickingTogglesState (true);
+    soloButton.setTooltip (u8 ("Escucha solo esta banda (puedes prender varias). Apágalo antes de exportar la canción."));
+    soloButton.onClick = [&p] { p.undoManager.beginNewTransaction(); };
+    soloButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xfff5e663));
+    addAndMakeVisible (soloButton);
+    soloAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "solo" + id, soloButton);
     widthSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     widthSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     widthSlider.setTooltip (u8 ("ANCHO de esta banda. 100 %: como viene. Menos: más al centro (0 % = mono). Más: más abierta. Doble clic: 100 %."));
@@ -564,7 +570,9 @@ BandStrip::BandStrip (PhaseProcessor& p, int b) : band (b)
 void BandStrip::resized()
 {
     auto r = getLocalBounds().reduced (10, 10);
-    monoButton.setBounds (r.removeFromBottom (24));
+    auto buttons = r.removeFromBottom (24);
+    monoButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2 - 2));
+    soloButton.setBounds (buttons.removeFromRight (buttons.getWidth() - 4));
     r.removeFromBottom (6);
     widthSlider.setBounds (r.removeFromBottom (16));
 }
@@ -823,13 +831,13 @@ void AdvicePanel::paint (juce::Graphics& g)
     g.drawText ("CONSEJOS", head, juce::Justification::centredLeft, false);
     if (fixing)
     {
-        auto badge = head.removeFromRight (150.0f).reduced (0.0f, 1.0f);
+        auto badge = head.removeFromRight (soloing ? 190.0f : 150.0f).reduced (0.0f, 1.0f);
         g.setColour (juce::Colour (0xfff5e663).withAlpha (0.15f));
         g.fillRoundedRectangle (badge, badge.getHeight() * 0.5f);
         g.setColour (juce::Colour (0xfff5e663));
         g.fillEllipse (badge.getX() + 9.0f, badge.getCentreY() - 3.0f, 6.0f, 6.0f);
         g.setFont (wide (9.5f, 0.12f));
-        g.drawText (u8 ("ARREGLOS ACTIVOS"), badge.withTrimmedLeft (20.0f), juce::Justification::centredLeft, false);
+        g.drawText (soloing ? u8 ("SOLO ACTIVO: NO EXPORTES") : u8 ("ARREGLOS ACTIVOS"), badge.withTrimmedLeft (20.0f), juce::Justification::centredLeft, false);
     }
     else
     {
@@ -1108,7 +1116,7 @@ void PhasePanel::refreshNow (bool withAdvice)
     if (meter.update()) meter.repaint();
     undoButton.setEnabled (proc.undoManager.canUndo());
     redoButton.setEnabled (proc.undoManager.canRedo());
-    advice.setFixing (proc.isFixing());
+    advice.setFixing (proc.isFixing(), proc.isSoloing());
 
     if (withAdvice)
     {

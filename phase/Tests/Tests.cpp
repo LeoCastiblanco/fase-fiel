@@ -165,6 +165,19 @@ int main (int argc, char** argv)
         check (wide > q->analyzer.get (lph::full).width * 1.5f, "150 %: wider (" + fmt (wide) + " vs " + fmt (q->analyzer.get (lph::full).width) + ")");
     }
 
+    std::cout << "SOLO on subs: only the subs are heard" << std::endl;
+    {
+        auto p = fresh();
+        setParam (*p, "solo1", 1.0f);
+        run (*p, 8.0, [&] (int, float& l, float& r) { l = r = rnd.nextFloat() * 0.4f - 0.2f; });
+        check (p->analyzer.get (lph::highs).levelDb < -70.0f,
+               "highs " + fmt (p->analyzer.get (lph::highs).levelDb) + " dB vs subs " + fmt (p->analyzer.get (lph::subs).levelDb) + " dB");
+        check (p->isSoloing(), "solo light on");
+        setParam (*p, "solo1", 0.0f);
+        run (*p, 1.0, [&] (int, float& l, float& r) { l = r = rnd.nextFloat() * 0.4f - 0.2f; });
+        check (p->analyzer.get (lph::highs).levelDb > p->analyzer.get (lph::subs).levelDb - 20.0f, "solo off: everything back");
+    }
+
     std::cout << "Polarity button fixes a flipped side" << std::endl;
     {
         auto p = fresh();

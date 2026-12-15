@@ -12,6 +12,7 @@ PhaseProcessor::PhaseProcessor()
     {
         widthParam[(size_t) k] = apvts.getRawParameterValue ("w" + juce::String (k + 1));
         monoParam[(size_t) k] = apvts.getRawParameterValue ("mono" + juce::String (k + 1));
+        soloParam[(size_t) k] = apvts.getRawParameterValue ("solo" + juce::String (k + 1));
     }
     flipL = apvts.getRawParameterValue ("flipl");
     flipR = apvts.getRawParameterValue ("flipr");
@@ -46,6 +47,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhaseProcessor::createLayout
                                                       AudioParameterFloatAttributes().withLabel ("%")
                                                           .withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v * 100.0f)) + " %"; })));
         l.add (std::make_unique<AudioParameterBool> (ParameterID { "mono" + String (k + 1), 1 }, String ("Mono ") + bandNames[k], false));
+        l.add (std::make_unique<AudioParameterBool> (ParameterID { "solo" + String (k + 1), 1 }, String ("Solo ") + bandNames[k], false));
     }
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "flipl", 1 }, "Invertir L", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "flipr", 1 }, "Invertir R", false));
@@ -78,6 +80,7 @@ void PhaseProcessor::prepareToPlay (double sampleRate, int)
     }
     for (int k = 0; k < lph::numBands; ++k)
         gainNow[(size_t) k] = monoParam[(size_t) k]->load() > 0.5f ? 0.0f : widthParam[(size_t) k]->load();
+    soloNow.fill (1.0f);
     mixNow = 0.0f;
 }
 
@@ -105,13 +108,18 @@ void PhaseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     // ---- Fixes ----
     if (chans > 1)
     {
-        float target[lph::numBands];
-        bool anyBand = false;
+        float target[lph::numBands], soloTarget[lph::numBands];
+        bool anyBand = false, anySolo = false;
         for (int k = 0; k < lph::numBands; ++k)
         {
             target[k] = monoParam[(size_t) k]->load() > 0.5f ? 0.0f : widthParam[(size_t) k]->load();
             anyBand = anyBand || std::abs (target[k] - 1.0f) > 1.0e-4f;
+            anySolo = anySolo || soloParam[(size_t) k]->load() > 0.5f;
         }
+        // SOLO: only the soloed bands are heard (1), the rest are muted (0). No solo: all at 1.
+        for (int k = 0; k < lph::numBands; ++k)
+            soloTarget[k] = (! anySolo || soloParam[(size_t) k]->load() > 0.5f) ? 1.0f : 0.0f;
+        anyBand = anyBand || anySolo;
         const float sl = flipL->load() > 0.5f ? -1.0f : 1.0f, sr = flipR->load() > 0.5f ? -1.0f : 1.0f;
         const float mixTarget = anyBand ? 1.0f : 0.0f;
         auto* L = buffer.getWritePointer (0);
@@ -124,7 +132,12 @@ void PhaseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             // Smooth changes over the block; switching the band processing on/off crossfades in ~30 ms.
             const float mixStep = 1.0f / (0.03f * (float) getSampleRate());
             float gainStep[lph::numBands];
-            for (int k = 0; k < lph::numBands; ++k) gainStep[k] = (target[k] - gainNow[(size_t) k]) / (float) n;
+            float soloStep[lph::numBands];
+            for (int k = 0; k < lph::numBands; ++k)
+            {
+                gainStep[k] = (target[k] - gainNow[(size_t) k]) / (float) n;
+                soloStep[k] = (soloTarget[k] - soloNow[(size_t) k]) / (float) n;
+            }
             for (int i = 0; i < n; ++i)
             {
                 const float m = 0.5f * (L[i] + R[i]), s = 0.5f * (L[i] - R[i]);
@@ -132,6 +145,7 @@ void PhaseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 for (int k = 0; k < lph::numBands; ++k)
                 {
                     gainNow[(size_t) k] += gainStep[k];
+                    soloNow[(size_t) k] += soloStep[k];
                     float bm = restM, bs = restS;
                     if (k < lph::numSplits)
                     {
@@ -140,23 +154,24 @@ void PhaseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                         fixSplit[(size_t) k].processSample (1, restS, bs, hs);
                         restM = hm; restS = hs;
                     }
-                    outM += bm;
-                    outS += bs * gainNow[(size_t) k];
+                    outM += bm * soloNow[(size_t) k];
+                    outS += bs * gainNow[(size_t) k] * soloNow[(size_t) k];
                 }
                 mixNow = mixTarget > mixNow ? juce::jmin (mixTarget, mixNow + mixStep) : juce::jmax (mixTarget, mixNow - mixStep);
                 const float fl = outM + outS, fr = outM - outS;
                 L[i] += mixNow * (fl - L[i]);
                 R[i] += mixNow * (fr - R[i]);
             }
-            for (int k = 0; k < lph::numBands; ++k) gainNow[(size_t) k] = target[k];
+            for (int k = 0; k < lph::numBands; ++k) { gainNow[(size_t) k] = target[k]; soloNow[(size_t) k] = soloTarget[k]; }
             if (mixNow <= 0.0f && ! anyBand)
                 for (auto& f : fixSplit) f.reset();
         }
         else
         {
-            for (int k = 0; k < lph::numBands; ++k) gainNow[(size_t) k] = target[k];
+            for (int k = 0; k < lph::numBands; ++k) { gainNow[(size_t) k] = target[k]; soloNow[(size_t) k] = soloTarget[k]; }
         }
         fixing = anyBand || sl < 0.0f || sr < 0.0f;
+        soloing = anySolo;
     }
 
     // ---- Measure what comes out (so you see your fixes working) ----
