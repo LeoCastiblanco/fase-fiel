@@ -62,9 +62,13 @@ CAPTURAR sigue funcionando igual. Si mueves el clip en la canción, vuelve a arr
 
 **Compases:** abajo de la pantalla se ven los compases de Ableton (con zoom, compás.tiempo); a la izquierda siempre está el número del compás que estás viendo, y arriba el contador **COMPÁS 12 · 3** muestra dónde va Ableton.
 
-**PISTAS (todas de una):** el botón PISTAS (en el panel CAPTURA) abre la lista de todas las pistas de la canción que tienen LACH Background, con su rol (GUÍA / DOBLE) y su estado. **CAPTURAR TODAS** prepara todos los dobles a la vez: PLAY a la canción, STOP al final, y se alinean todos solos. **ALINEAR TODAS** vuelve a alinear todos los que ya tienen captura. Si Ableton no le pasa el nombre de la pista al plugin, sale como PISTA 1, PISTA 2...
+**TODAS LAS PISTAS:** el botón PISTAS (panel CAPTURA) muestra todas las pistas de la canción que tienen LACH Background, una debajo de otra, con su onda sobre los compases de Ableton (en los dobles, la línea azul es la guía). **CAPTURAR TODAS** prepara todos los dobles a la vez: PLAY a la canción, STOP al final, y se alinean todos solos. **ALINEAR TODAS** vuelve a alinear los que ya tienen captura. Si Ableton no le pasa el nombre de la pista al plugin, sale como PISTA 1, PISTA 2...
 
-**Shift + rueda** mueve la vista hacia los lados (en dirección contraria a la de antes, como la usa LEO).
+**Respiraciones:** el plugin ya no confunde las respiraciones de la guía con el canto (antes los coros quedaban antes de tiempo), y en los silencios el doble puede esperar lo que haga falta.
+
+**Estirado:** el doble queda fijo al inicio y al final de cada sílaba y entre medio va a una velocidad pareja, como los marcadores de warp de Ableton. **VOZ** (por defecto): consonantes más exactas. **SUAVE**: estirado espectral tipo Complex Pro (librería Signalsmith Stretch, licencia MIT, en ThirdParty/).
+
+**Shift + rueda** mueve la vista hacia los lados; **rueda (o Cmd + rueda)**: hacia adelante aleja, hacia atrás acerca, como en LACH Level.
 
 **Deshacer / rehacer** (flechas arriba, junto al nombre, o Cmd+Z / Cmd+Shift+Z): vuelve atrás los cambios de FUERZA, FLEXIBILIDAD, VOLUMEN, ESCUCHAR ALINEADA, el rol y también BORRAR (la voz alineada vuelve).
 

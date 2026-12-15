@@ -887,13 +887,10 @@ namespace
                    && dubOne.getStage() == VoxSyncProcessor::Stage::ready && dubTwo.getStage() == VoxSyncProcessor::Stage::ready,
                "both are aligned again");
 
-        VoxSyncProcessor::captureAll();
-        check (VoxSyncProcessor::captureAll() == 2 && ! VoxSyncProcessor::anyCapturing(), "pressing it again (DETENER TODAS) stops them all");
-
         if (screenshot.isNotEmpty())
         {
-            VoxSyncProcessor::alignAll();   // nothing to align: the stopped captures were too short
-            dubTwo.startCapture();           // one waiting for PLAY, to show it in the list
+            head.pos = (juce::int64) (5.3 * sr);   // the song is at bar 3 or so
+            for (auto* p : { &guideCopy, &dubOne, &dubTwo }) { gb.clear(); p->processBlock (gb, midi); }
             std::unique_ptr<juce::AudioProcessorEditor> ed (dubOne.createEditor());
             if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get())) { e->showTrackList (true); e->refreshNow(); }
             auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
@@ -903,6 +900,10 @@ namespace
             juce::PNGImageFormat png;
             if (auto os = outFile.createOutputStream()) png.writeImageToStream (img, *os);
         }
+
+        VoxSyncProcessor::captureAll();
+        check (VoxSyncProcessor::captureAll() == 2 && ! VoxSyncProcessor::anyCapturing(), "pressing it again (DETENER TODAS) stops them all");
+
         for (auto* p : { &guideCopy, &dubOne, &dubTwo }) p->clearAll();
         guideCopy.apvts.getParameter ("role")->setValueNotifyingHost (0.0f);
         guideCopy.runBackgroundNow();

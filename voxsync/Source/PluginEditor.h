@@ -78,8 +78,9 @@ private:
 };
 
 //==============================================================================
-/** Playlist: every track in the song that has LACH Background, with its role and state,
-    and CAPTURAR TODAS / ALINEAR TODAS. Shown over the big screen. */
+/** All the tracks at once: every track in the song that has LACH Background, one lane each,
+    stacked on the same song timeline (bars of Ableton), with its role and state, and
+    CAPTURAR TODAS / ALINEAR TODAS. Shown over the screen and the panels. */
 class TrackList : public juce::Component
 {
 public:
@@ -87,6 +88,10 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float scale) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
     void update();
     std::function<void()> onClose;
 
@@ -94,10 +99,22 @@ public:
 
 private:
     VoxSyncProcessor& proc;
-    juce::TextButton captureAll { "CAPTURAR TODAS" }, alignAll { "ALINEAR TODAS" }, close { "VOLVER A LA ONDA" };
-    int scroll = 0;
+    juce::TextButton captureAll { "CAPTURAR TODAS" }, alignAll { "ALINEAR TODAS" }, close { "VOLVER A ESTA PISTA" };
+    juce::TextButton zoomOut { juce::String::fromUTF8 ("\xe2\x88\x92") }, zoomIn { "+" }, zoomAll { "TODO" };
+    int scroll = 0, ticks = 0;
     juce::String shownKey;
-    static constexpr int rowTop = 64, rowHeight = 30, visibleRows = 6;
+
+    // Song timeline shown, in samples (all lanes share it). viewLen 0 = everything.
+    double viewStart = 0.0, viewLen = 0.0, dragAnchor = -1.0;
+    double songStart = 0.0, songEnd = 1.0;
+    void computeSong();
+    void zoomAround (float x, double factor);   // factor > 1 = closer
+    void clampView();
+    juce::Rectangle<float> wavesArea() const;
+    int laneHeight (int count) const;
+    int visibleRows (int count) const;
+
+    static constexpr int headerH = 46, rulerH = 22, footerH = 50, nameW = 214;
 };
 
 //==============================================================================
