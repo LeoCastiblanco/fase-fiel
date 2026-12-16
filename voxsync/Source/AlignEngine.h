@@ -3,15 +3,20 @@
 #include <vector>
 #include <atomic>
 #include <functional>
+#include <utility>
+#include <cstdint>
 
 /** The alignment engine: no plugin code here, just audio in / audio out, so it can be tested.
 
     1. Features: every 5 ms, the energy of 28 frequency bands (plus how fast they rise,
        which marks the start of syllables and consonants), normalised so that a louder or
        brighter take still matches.
-    2. Dynamic time warping (DTW) finds, for every moment of the guide, the moment of the
-       dub that sounds the same.
-    3. That path is smoothed (FLEXIBILIDAD), scaled (FUERZA), pinned at the start and end of
+    2. Syllable anchors: the start of each syllable (a jump in loudness after a dip) is found
+       in both takes and paired up. This works even when the double sings another note
+       (harmony), and the time map is built from these pairs: the double slides so each
+       syllable starts with the guide, and speed changes go into the quiet gaps.
+    3. Fallback when there are too few anchors: dynamic time warping (DTW) finds, for every
+       moment of the guide, the moment of the dub that sounds the same. That path is smoothed (FLEXIBILIDAD), scaled (FUERZA), pinned at the start and end of
        every syllable with even speed in between (like warp markers), and used to time-stretch
        the dub without changing its pitch.
 */
@@ -34,6 +39,9 @@ namespace AlignEngine
         std::vector<float> dubLoudness;   // per dub step: 0 silence (or breath) .. 1 singing
         std::vector<uint8_t> dubAudible;  // per dub step: 0 silence, 1 air (breath, "s"), 2 voice
         std::vector<float> guideLoudness; // per guide step, like dubLoudness
+        /** Syllable anchors: (guide step, dub step) of each syllable start heard in both takes. */
+        std::vector<std::pair<float, float>> anchors;
+        std::vector<uint8_t> dubQuiet;    // per dub step: 1 = quiet (30 dB under the loud parts)
         int hop = 0;           // samples per step
         double sampleRate = 0.0;
         bool isValid() const noexcept { return hop > 0 && ! dubStepForGuideStep.empty(); }

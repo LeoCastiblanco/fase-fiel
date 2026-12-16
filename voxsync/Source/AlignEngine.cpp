@@ -6,6 +6,8 @@
 #include <cmath>
 #include <limits>
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 
 namespace AlignEngine
 {
@@ -197,6 +199,143 @@ int hopFor (double sampleRate) noexcept
     return juce::jmax (32, (int) std::lround (sampleRate * 0.005));
 }
 
+namespace
+{
+    // ---------------------------------------------------------------------------------
+    // Syllable anchors (the main alignment since 2026-12-16).
+    //
+    // Why: a backing vocal usually sings a DIFFERENT note (harmony) with a softer, legato
+    // delivery. Comparing spectra frame by frame (DTW) then matches the wrong things and
+    // warps inside vowels, which sounds robotic and can even move words away from the
+    // guide. What both takes always share is WHEN each syllable starts: a clear jump in
+    // loudness after a dip. So we find those jumps in both takes, pair each strong jump of
+    // the double with the guide's jump it belongs to, and move the double so the pairs
+    // line up, like dropping warp markers on each word start. Between markers the audio
+    // just slides (speed 1 = untouched); the speed changes are put in the quiet gaps.
+    // ---------------------------------------------------------------------------------
+
+    /** Loudness in dB every step (RMS), lightly smoothed (3 taps). */
+    std::vector<float> stepLoudnessDb (const float* x, int length, int hop)
+    {
+        const int n = length / hop;
+        std::vector<float> e ((size_t) juce::jmax (0, n));
+        for (int t = 0; t < n; ++t)
+        {
+            double s = 0.0;
+            for (int k = 0; k < hop; ++k) { const double v = x[(size_t) (t * hop + k)]; s += v * v; }
+            e[(size_t) t] = (float) (20.0 * std::log10 (std::sqrt (s / hop) + 1.0e-9));
+        }
+        std::vector<float> sm (e);
+        for (int t = 1; t + 1 < n; ++t)
+            sm[(size_t) t] = 0.25f * e[(size_t) t - 1] + 0.5f * e[(size_t) t] + 0.25f * e[(size_t) t + 1];
+        return sm;
+    }
+
+    float percentile95 (const std::vector<float>& e)
+    {
+        std::vector<float> v;
+        for (auto x : e) if (x > -100.0f) v.push_back (x);
+        if (v.empty()) return -100.0f;
+        auto it = v.begin() + (std::ptrdiff_t) (0.95 * (double) (v.size() - 1));
+        std::nth_element (v.begin(), it, v.end());
+        return *it;
+    }
+
+    struct Rise { double step; float size; };
+
+    /** Syllable starts: a dip followed, within 120 ms, by a rise of at least 5 dB to a
+        level no more than 30 dB under the take's loud parts. The time given is when the
+        rise gets within 6 dB of its top (when the ear hears the word "arrive"), with
+        sub-step precision. */
+    std::vector<Rise> findRises (std::vector<float> e)
+    {
+        std::vector<Rise> out;
+        const int n = (int) e.size();
+        if (n < 8) return out;
+        const float top = percentile95 (e);
+        for (auto& v : e) v = juce::jmax (v, top - 40.0f);   // ignore noise below the floor
+
+        int k = 2;
+        while (k < n - 2)
+        {
+            if (e[(size_t) k] <= e[(size_t) k - 1] && e[(size_t) k] <= e[(size_t) k + 1])
+            {
+                int j = k + 1;
+                while (j < n - 1 && j - k < 24 && e[(size_t) j + 1] >= e[(size_t) j] - 0.3f) ++j;
+                int jp = k;
+                for (int q = k; q <= j; ++q) if (e[(size_t) q] > e[(size_t) jp]) jp = q;
+                const float peak = e[(size_t) jp];
+                if (peak - e[(size_t) k] >= 5.0f && peak > top - 30.0f)
+                {
+                    const float level = peak - 6.0f;
+                    int q = k;
+                    while (q < jp && e[(size_t) q] < level) ++q;
+                    double t = q;
+                    if (q > k)
+                        t = (q - 1) + (level - e[(size_t) q - 1]) / juce::jmax (1.0e-6f, e[(size_t) q] - e[(size_t) q - 1]);
+                    out.push_back ({ t, peak - e[(size_t) k] });
+                    k = jp;
+                    continue;
+                }
+            }
+            ++k;
+        }
+        return out;
+    }
+
+    /** Pairs each strong rise of the double (6 dB or more) with a guide rise at most
+        'maxSteps' away, in order (no crossings), maximising: guide rise size (capped at
+        15 dB) minus 0.15 per step of distance. Strong, close guide syllables win; weak
+        ornaments of the lead singer are left out. */
+    std::vector<std::pair<float, float>> pairRises (const std::vector<Rise>& g, const std::vector<Rise>& d, int maxSteps)
+    {
+        struct Node { int guide; int dub; int parent; double score; };
+        std::vector<Node> nodes;
+        const int ng = (int) g.size();
+        std::vector<int> bestAt ((size_t) ng, -1);       // best chain ending at each guide rise
+        std::vector<int> prefix ((size_t) ng + 1, -1);   // best chain ending before guide rise i
+
+        for (int j = 0; j < (int) d.size(); ++j)
+        {
+            if (d[(size_t) j].size < 6.0f) continue;
+            const double t = d[(size_t) j].step;
+            // best chain using only guide rises before each index (a snapshot, so this
+            // double rise is used at most once)
+            for (int i = 0; i < ng; ++i)
+            {
+                const int a = prefix[(size_t) i], b = bestAt[(size_t) i];
+                prefix[(size_t) i + 1] = (b >= 0 && (a < 0 || nodes[(size_t) b].score > nodes[(size_t) a].score)) ? b : a;
+            }
+            std::vector<std::pair<int, int>> updates;
+            auto lo = std::lower_bound (g.begin(), g.end(), t - maxSteps, [] (const Rise& r, double v) { return r.step < v; });
+            for (auto it = lo; it != g.end() && it->step <= t + maxSteps; ++it)
+            {
+                const int i = (int) (it - g.begin());
+                const double sc = juce::jmin (15.0f, it->size) - 0.15 * std::abs (it->step - t);
+                if (sc <= 0.0) continue;
+                const int p = prefix[(size_t) i];
+                const double total = sc + (p >= 0 ? nodes[(size_t) p].score : 0.0);
+                if (bestAt[(size_t) i] < 0 || nodes[(size_t) bestAt[(size_t) i]].score < total)
+                {
+                    nodes.push_back ({ i, j, p, total });
+                    updates.push_back ({ i, (int) nodes.size() - 1 });
+                }
+            }
+            for (auto& u : updates) bestAt[(size_t) u.first] = u.second;
+        }
+
+        int best = -1;
+        for (int i = 0; i < ng; ++i)
+            if (bestAt[(size_t) i] >= 0 && (best < 0 || nodes[(size_t) bestAt[(size_t) i]].score > nodes[(size_t) best].score))
+                best = bestAt[(size_t) i];
+        std::vector<std::pair<float, float>> pairs;
+        for (int k = best; k >= 0; k = nodes[(size_t) k].parent)
+            pairs.push_back ({ (float) g[(size_t) nodes[(size_t) k].guide].step, (float) d[(size_t) nodes[(size_t) k].dub].step });
+        std::reverse (pairs.begin(), pairs.end());
+        return pairs;
+    }
+}
+
 Path findPath (const float* guide, int guideLength, const float* dub, int dubLength,
                double sampleRate, double maxShiftSeconds, const CancelFlag* cancel)
 {
@@ -299,14 +438,137 @@ Path findPath (const float* guide, int guideLength, const float* dub, int dubLen
     path.dubLoudness = ld;
     path.dubAudible = ad;
     path.guideLoudness = lg;
+
+    // Syllable anchors (see above): what the time map is built from.
+    {
+        const auto eg = stepLoudnessDb (guide, guideLength, hop);
+        const auto ed = stepLoudnessDb (dub, dubLength, hop);
+        const int maxSteps = (int) std::lround (juce::jmin (0.2, maxShiftSeconds) * sampleRate / hop);
+        path.anchors = pairRises (findRises (eg), findRises (ed), maxSteps);
+        const float top = percentile95 (ed);
+        path.dubQuiet.resize (ed.size());
+        for (size_t k = 0; k < ed.size(); ++k) path.dubQuiet[k] = ed[k] < top - 30.0f ? 1 : 0;
+    }
+
     path.dubStepForGuideStep.resize ((size_t) n);
     for (int k = 0; k < n; ++k)
         path.dubStepForGuideStep[(size_t) k] = count[(size_t) k] > 0 ? (float) (sum[(size_t) k] / count[(size_t) k]) : (float) k;
     return path;
 }
 
+namespace
+{
+    /** Time map from syllable anchors. Returns an empty map when there are too few. */
+    std::vector<double> anchorMap (const Path& path, const Settings& s)
+    {
+        const int n = (int) path.dubStepForGuideStep.size();
+        auto P = path.anchors;
+        if (n == 0 || P.size() < 2) return {};
+
+        // FLEXIBILIDAD: how different one syllable's correction may be from its neighbours'
+        // (within 1.5 s). 0 = 30 ms (only clear, consistent moves), 1 = 80 ms (each syllable
+        // on its own). An anchor further off than that is a mistake of the detector: dropped.
+        const double stepsPerSecond = path.sampleRate / juce::jmax (1, path.hop);
+        const double tolerance = juce::jmap ((double) juce::jlimit (0.0f, 1.0f, s.flexibility), 0.03, 0.08) * stepsPerSecond;
+        const double near = 1.5 * stepsPerSecond;
+        {
+            std::vector<std::pair<float, float>> kept;
+            std::vector<double> nb;
+            for (size_t k = 0; k < P.size(); ++k)
+            {
+                nb.clear();
+                for (auto& q : P)
+                    if (std::abs (q.first - P[k].first) <= near) nb.push_back (q.second - q.first);
+                if (nb.size() >= 3)
+                {
+                    auto mid = nb.begin() + (std::ptrdiff_t) (nb.size() / 2);
+                    std::nth_element (nb.begin(), mid, nb.end());
+                    if (std::abs ((P[k].second - P[k].first) - *mid) > tolerance) continue;
+                }
+                kept.push_back (P[k]);
+            }
+            P.swap (kept);
+        }
+        if (P.size() < 2) return {};
+
+        // Offset (dub minus guide, in steps) for every guide step. Before the first and after
+        // the last anchor it stays put. Between two anchors it changes from one to the other;
+        // steps where the double is quiet take 20 times more of that change, so the double
+        // waits or catches up in the gaps and the voice itself keeps its natural speed.
+        const auto& quiet = path.dubQuiet;
+        auto isQuiet = [&] (double dubStep)
+        {
+            if (quiet.empty()) return false;
+            const int k = juce::jlimit (0, (int) quiet.size() - 1, (int) dubStep);
+            return quiet[(size_t) k] != 0;
+        };
+        std::vector<double> off ((size_t) n, 0.0);
+        const double first = P.front().second - P.front().first, last = P.back().second - P.back().first;
+        for (int t = 0; t < n; ++t)
+            off[(size_t) t] = t <= P.front().first ? first : last;
+        std::vector<double> w;
+        for (size_t k = 0; k + 1 < P.size(); ++k)
+        {
+            const int a = juce::jlimit (0, n - 1, (int) std::lround (P[k].first));
+            const int b = juce::jlimit (0, n - 1, (int) std::lround (P[k + 1].first));
+            const double da = P[k].second - P[k].first, db = P[k + 1].second - P[k + 1].first;
+            if (b <= a) continue;
+            w.assign ((size_t) (b - a + 1), 0.0);
+            for (int t = a; t < b; ++t)
+                w[(size_t) (t - a + 1)] = w[(size_t) (t - a)] + (isQuiet (t + da) ? 20.0 : 1.0);
+            for (int t = a; t <= b; ++t)
+                off[(size_t) t] = da + (db - da) * w[(size_t) (t - a)] / w.back();
+        }
+
+        // FUERZA scales the correction; then never go backwards in the double.
+        const double strength = juce::jlimit (0.0f, 1.0f, s.strength);
+        const double dubSteps = path.dubLoudness.empty() ? (double) n : (double) path.dubLoudness.size();
+        std::vector<double> map ((size_t) n);
+        double prev = 0.0;
+        for (int t = 0; t < n; ++t)
+        {
+            double v = juce::jlimit (0.0, juce::jmax (0.0, dubSteps - 1.0), t + strength * off[(size_t) t]);
+            if (t > 0) v = juce::jmax (v, prev);
+            map[(size_t) t] = prev = v;
+        }
+        for (auto& v : map) v *= path.hop; // steps -> samples
+        return map;
+    }
+}
+
+static std::vector<double> dtwMap (const Path& path, const Settings& s);
+
 std::vector<double> buildTimeMap (const Path& path, const Settings& s)
 {
+    // Two ways to build the map; pick the one this take needs.
+    // A real double (same melody, same voice) gives DTW a clear match everywhere, and DTW
+    // also follows how long each note is held. A harmony or a very different voice
+    // confuses DTW (it matches the wrong things), and then it disagrees with the syllable
+    // starts heard in both takes. So: where DTW lands on the syllable anchors (median
+    // difference under 12 ms), trust DTW; otherwise use the anchors.
+    auto dtw = dtwMap (path, s);
+    auto anchored = anchorMap (path, s);
+    if (anchored.empty() || dtw.empty()) return dtw;
+
+    std::vector<double> diffs;
+    const double strength = juce::jlimit (0.0f, 1.0f, s.strength);
+    for (auto& a : path.anchors)
+    {
+        const int g = (int) std::lround (a.first);
+        if (g < 0 || g >= (int) dtw.size()) continue;
+        const double want = g + strength * (a.second - a.first);
+        diffs.push_back (std::abs (dtw[(size_t) g] / path.hop - want));
+    }
+    if (diffs.empty()) return dtw;
+    auto mid = diffs.begin() + (std::ptrdiff_t) (diffs.size() / 2);
+    std::nth_element (diffs.begin(), mid, diffs.end());
+    const double disagreeMs = *mid * path.hop * 1000.0 / path.sampleRate;
+    return disagreeMs < 12.0 ? dtw : anchored;
+}
+
+static std::vector<double> dtwMap (const Path& path, const Settings& s)
+{
+
     const auto& raw = path.dubStepForGuideStep;
     const int n = (int) raw.size();
     std::vector<double> map ((size_t) n);

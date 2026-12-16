@@ -266,6 +266,23 @@ int main (int argc, char** argv)
         std::printf ("  warp: %d word starts after a pause, %d with a speed jump in the first 40 ms | %.1f%% of singing stretched >25%% | largest move %.0f ms\n",
                      onsetCount, squashed, singing > 0 ? 100.0 * stretched / singing : 0.0, maxMove * 1000.0);
     }
+    if (const char* mf = std::getenv ("MAPFILE"))   // render a time map made elsewhere (one dub position in samples per 5 ms step)
+    {
+        std::vector<double> map;
+        if (FILE* fp = std::fopen (mf, "r")) { double v; while (std::fscanf (fp, "%lf", &v) == 1) map.push_back (v); std::fclose (fp); }
+        const auto out = AlignEngine::render (dub.data(), (int) dub.size(), map, AlignEngine::hopFor (srg), (int) guide.size(), srg, nullptr, s.smoothStretch);
+        print ("before", measure (guide, dub, srg));
+        print ("after", measure (guide, out, srg));
+        if (argc > 3)
+        {
+            juce::File f (argv[3]); f.deleteFile();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::FileOutputStream> os (f.createOutputStream());
+            std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), srg, 1, 24, {}, 0));
+            if (w != nullptr) { os.release(); const float* ch[] = { out.data() }; w->writeFromFloatArrays (ch, 1, (int) out.size()); }
+        }
+        return 0;
+    }
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
     const auto out = AlignEngine::align (guide.data(), (int) guide.size(), dub.data(), (int) dub.size(), srg, s);
     const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;

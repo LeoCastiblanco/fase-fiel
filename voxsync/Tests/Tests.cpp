@@ -187,6 +187,42 @@ namespace
         return t;
     }
 
+
+    /** A backing vocal singing a HARMONY (a third lower, darker voice, each word early or late
+        as a whole), like real choruses. Comparing spectra is unreliable here; the syllable
+        anchors must still put every word start on the guide. */
+    void testHarmony (double sr)
+    {
+        std::cout << "Engine: harmony backing vocal (" << sr << " Hz)" << std::endl;
+        auto t = makeTakes (sr, 4242);
+        juce::Random rng (99);
+        double prevEnd = 0.0;
+        for (size_t k = 0; k < t.dub.size(); ++k)
+        {
+            auto& d = t.dub[k];
+            const auto& g = t.guide[k];
+            d.length = g.length;                                  // same note length, just shifted
+            d.start = juce::jmax (prevEnd + 0.02, g.start + (rng.nextDouble() * 2.0 - 1.0) * 0.09);
+            d.pitch = g.pitch * 0.8;                              // a major third below
+            d.vowel = (g.vowel + 1) % 5;                          // other vowel colour
+            d.gain = 0.4f;
+            prevEnd = d.start + d.length + 0.03;
+        }
+        const auto guide = sing (t.guide, sr, t.length, 5, 1.0f);
+        const auto dub = sing (t.dub, sr, t.length, 6, 0.3f);
+        AlignEngine::Settings s;
+        s.strength = 1.0f; s.flexibility = 1.0f;
+        const auto aligned = AlignEngine::align (guide.data(), t.length, dub.data(), t.length, sr, s);
+        double bm, bx, am, ax;
+        stats (onsetErrors (dub, t.guide, sr), bm, bx);
+        stats (onsetErrors (aligned, t.guide, sr), am, ax);
+        std::cout << "         harmony word starts vs guide: before " << bm << " ms avg / " << bx << " max -> after "
+                  << am << " ms avg / " << ax << " max" << std::endl;
+        check (bm > 30.0, "the harmony starts out of time");
+        check (am < 8.0, "after aligning, the harmony's words start with the guide");
+        check (ax < 30.0, "no harmony word stays far off");
+    }
+
     void testEngine (double sr)
     {
         std::cout << "Engine at " << sr << " Hz" << std::endl;
@@ -1088,6 +1124,8 @@ int main (int argc, char** argv)
     if (lach::helpShotRequested<VoxSyncProcessor>()) return 0; // LACH_HELP_SHOT=picture.png: just the help panel
     testEngine (44100.0);
     testEngine (48000.0);
+    testHarmony (44100.0);
+    testHarmony (48000.0);
     testBreaths (48000.0);
     testRealSession (48000.0);
     if (juce::SystemStats::getEnvironmentVariable ("ONLY_ENGINE", {}).isNotEmpty()) return failures == 0 ? 0 : 1;
