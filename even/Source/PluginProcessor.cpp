@@ -1205,8 +1205,9 @@ void LevelProcessor::launchLocate()
     if (hi - lo < 6.0f || hi < -70.0f) return;
 
     busy = true;
-    // The last 10 s at most: plenty to recognise the place, and quick to search.
-    const size_t use = juce::jmin<size_t> (liveEnv.size(), 2000);
+    // Everything heard so far (up to 30 s): instruments repeat the same riff, so a longer
+    // stretch is needed to tell one chorus from the other.
+    const size_t use = juce::jmin (liveEnv.size(), juce::jmax<size_t> (2000, fileEnv.size() / 2));
     std::vector<float> live (liveEnv.end() - (std::ptrdiff_t) use, liveEnv.end());
     const auto start = liveStart + (juce::int64) (liveEnv.size() - use);
     const int hop = liveHop.load();

@@ -132,6 +132,11 @@ void LevelScreen::update()
         if (selected >= (int) disp.segments.size()) selected = -1;
         clampView();
     }
+    if (st == Stage::loading || st == Stage::analysing)
+    {
+        const int pct = juce::roundToInt (proc.getProgress() * 100.0);
+        if (pct != shownPct) { shownPct = pct; changed = true; } // the percentage moves while it loads
+    }
     if (st == Stage::locating && proc.isHostPlaying())
     {
         const auto pos = proc.getPlayPosition();
@@ -228,7 +233,7 @@ void LevelScreen::paint (juce::Graphics& g)
         g.setFont (wide (15.0f, 0.2f));
         g.setColour (cream.withAlpha (0.85f));
         const auto title = st == Stage::armed   ? juce::String::fromUTF8 ("LISTO · DALE PLAY A LA CANCIÓN")
-                         : st == Stage::loading ? juce::String::fromUTF8 ("CARGANDO EL AUDIO...")
+                         : st == Stage::loading ? juce::String::fromUTF8 ("CARGANDO EL AUDIO... ") + juce::String (juce::roundToInt (proc.getProgress() * 100.0)) + " %"
                                                 : juce::String::fromUTF8 ("ARRASTRA AQUÍ EL INSTRUMENTO   ·   O CAPTURA CON PLAY");
         g.drawText (title, w.withTrimmedBottom (40.0f), juce::Justification::centred, false);
         if (st == Stage::empty || st == Stage::failed)
@@ -981,11 +986,11 @@ juce::String LevelPanel::statusText() const
     switch (proc.getStage())
     {
         case Stage::empty:     return juce::String::fromUTF8 ("CAPTURA O ARRASTRA EL INSTRUMENTO");
-        case Stage::loading:   return juce::String::fromUTF8 ("CARGANDO EL AUDIO...");
+        case Stage::loading:   return juce::String::fromUTF8 ("CARGANDO EL AUDIO... ") + juce::String (juce::roundToInt (proc.getProgress() * 100.0)) + " %";
         case Stage::locating:  return juce::String::fromUTF8 ("LISTO PARA EDITAR · DALE PLAY");
         case Stage::armed:     return juce::String::fromUTF8 ("LISTO · DALE PLAY");
         case Stage::capturing: return "GRABANDO " + timeString (secs) + " · STOP AL FINAL";
-        case Stage::analysing: return "ANALIZANDO " + timeString (secs) + "...";
+        case Stage::analysing: return "ANALIZANDO " + timeString (secs) + "... " + juce::String (juce::roundToInt (proc.getProgress() * 100.0)) + " %";
         case Stage::ready:     return "NIVELADA " + timeString (secs) + " · DALE PLAY";
         case Stage::failed:    return proc.getLoadError() == 1 ? juce::String::fromUTF8 ("NO PUDE LEER ESE ARCHIVO")
                                                                : juce::String::fromUTF8 ("NO SE ESCUCHÓ NADA · INTENTA DE NUEVO");

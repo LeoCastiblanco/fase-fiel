@@ -47,6 +47,7 @@ private:
     std::vector<std::uint8_t> live;
     int generation = -1;
     juce::int64 shownPos = -1;
+    int shownPct = -1;
     LevelProcessor::Stage shownStage = LevelProcessor::Stage::empty;
 
     double viewStart = 0.0, viewLen = 1.0;
