@@ -210,6 +210,8 @@ int main (int argc, char** argv)
     s.smoothStretch = argc > 4 && juce::String (argv[4]).equalsIgnoreCase ("suave");
     if (argc > 5) s.strength = (float) std::atof (argv[5]);
     if (argc > 6) s.flexibility = (float) std::atof (argv[6]);
+    if (argc > 7) s.maxMoveSeconds = std::atof (argv[7]);
+    if (argc > 8) s.maxShiftSeconds = std::atof (argv[8]);
 
     if (const char* dump = std::getenv ("MAPDUMP"))   // MAPDUMP=from,to (seconds): how far the double moves there
     {

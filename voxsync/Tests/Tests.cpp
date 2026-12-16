@@ -572,6 +572,13 @@ namespace
                 e->getScreen().setListenBlendNow (0.0f);
                 shot ("-zoom-original.png");
                 proc.apvts.getParameter ("listen")->setValueNotifyingHost (1.0f);
+                e->getScreen().setListenBlendNow (1.0f);
+                // A piece moved by hand (amber, with its ms) and still selected (white frame).
+                e->getScreen().testMovePiece (0.315, 0.335, 0.025);
+                proc.waitUntilIdle (60000);
+                shot ("-a-mano.png");
+                proc.undoManager.undo();
+                proc.waitUntilIdle (60000);
                 e->getScreen().setView (0.0, 1.0);
             }
 
@@ -852,6 +859,56 @@ namespace
         std::cout << "         playback vs guide: before " << before << " ms avg -> after " << mean
                   << " ms avg / " << mx << " ms max" << std::endl;
         check (mean < 6.0 && mx < 40.0, "the dragged double plays in time with the guide");
+
+        // Moving a piece by hand: one syllable 30 ms later, the rest stays; undo brings it back.
+        {
+            const size_t k = t.guide.size() / 2;
+            const auto& syl = t.guide[k];
+            auto takeSec = [&] (double songSec) { return ((double) guideAt + songSec * sr - (double) dubAt) / sr; };
+            const double a = takeSec (syl.start - 0.02), b = takeSec (syl.start + syl.length + 0.02);
+            std::vector<Syllable> one { syl }, others { t.guide[k - 2], t.guide[k + 2] };
+            const double onBefore = onsetErrors (out, one, sr)[0];
+            const auto othersBefore = onsetErrors (out, others, sr);
+            dubCopy.addMove (a, b, 0.030);
+            dubCopy.waitUntilIdle (60000);
+            std::vector<float> moved ((size_t) t.length, 0.0f);
+            play (guideAt - (juce::int64) sr, guideAt + t.length, &moved, false);
+            // How far the syllable really moved: best match of 'moved' against 'out' around it.
+            auto shiftOf = [&] (const std::vector<float>& x, const std::vector<float>& y)
+            {
+                const int c0 = (int) (syl.start * sr), c1 = (int) ((syl.start + syl.length) * sr);
+                int best = 0; double bestV = -1.0e9;
+                for (int lag = (int) (-0.06 * sr); lag <= (int) (0.06 * sr); lag += 4)
+                {
+                    double acc = 0.0;
+                    for (int i = c0; i < c1; i += 2)
+                        if (i + lag >= 0 && i + lag < (int) y.size()) acc += (double) x[(size_t) i] * y[(size_t) (i + lag)];
+                    if (acc > bestV) { bestV = acc; best = lag; }
+                }
+                return best * 1000.0 / sr;
+            };
+            const double onAfter = onBefore + shiftOf (out, moved);
+            const auto othersAfter = onsetErrors (moved, others, sr);
+            double othersChange = 0.0;
+            for (size_t i = 0; i < othersAfter.size(); ++i) othersChange = juce::jmax (othersChange, std::abs (othersAfter[i] - othersBefore[i]));
+            std::cout << "         hand move +30 ms: syllable " << onBefore << " -> " << onAfter << " ms, neighbours change "
+                      << othersChange << " ms, moves " << dubCopy.getMoves().size() << std::endl;
+            check (std::abs ((onAfter - onBefore) - 30.0) <= 3.0, "a piece moved by hand lands where it was dragged");
+            check (othersChange <= 2.0, "moving one piece by hand leaves the others where they were");
+            juce::MemoryBlock state;
+            dubCopy.getStateInformation (state);
+            bool saved = false;
+            if (auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize()))
+                saved = xml->getStringAttribute ("handMoves").isNotEmpty();
+            dubCopy.undoManager.undo();
+            dubCopy.waitUntilIdle (60000);
+            std::vector<float> back ((size_t) t.length, 0.0f);
+            play (guideAt - (juce::int64) sr, guideAt + t.length, &back, false);
+            const double onBack = onBefore + shiftOf (out, back);
+            std::cout << "         undo hand move: " << onBack << " ms; saved with the song: " << saved << std::endl;
+            check (std::abs (onBack - onBefore) <= 2.0 && dubCopy.getMoves().empty(), "undo takes the hand move back");
+            check (saved, "hand moves are saved with the song");
+        }
 
         // Undo / redo.
         {

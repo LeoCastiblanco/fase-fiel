@@ -253,7 +253,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxSyncProcessor::createLayo
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "strength", 1 }, "Fuerza",
                                                        NormalisableRange<float> (0.0f, 100.0f, 1.0f), 100.0f, pct));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "flex", 1 }, "Flexibilidad",
-                                                       NormalisableRange<float> (0.0f, 100.0f, 1.0f), 60.0f, pct));
+                                                       NormalisableRange<float> (0.0f, 100.0f, 1.0f), 100.0f, pct));   // LEO: as tight to the guide as possible
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "output", 1 }, "Salida",
                                                        NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
                                                        AudioParameterFloatAttributes().withLabel ("dB")));
@@ -543,6 +543,7 @@ void VoxSyncProcessor::startCapture()
     captureLength = 0;
     exportReady = false;
     path = {};
+    setMoves ({});
     captureId = juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S");
     ++renderGeneration;
     stage = Stage::armed;
@@ -589,14 +590,89 @@ void VoxSyncProcessor::clearAll()
     exportReady = false;
     path = {};
     captureId = {};
+    setMoves ({});
     ++renderGeneration;
+}
+
+std::vector<AlignEngine::ManualMove> VoxSyncProcessor::getMoves() const
+{
+    const juce::SpinLock::ScopedLockType sl (movesLock);
+    return moves;
+}
+
+void VoxSyncProcessor::setMoves (std::vector<AlignEngine::ManualMove> m)
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (movesLock);
+        moves = std::move (m);
+    }
+    ++movesVersion;
+}
+
+double VoxSyncProcessor::manualShiftAt (double t) const
+{
+    // Same shape as AlignEngine::applyMoves, without the ramps' smoothing detail mattering here.
+    double total = 0.0;
+    for (const auto& mv : getMoves())
+    {
+        const double ramp = juce::jmax (0.03, 3.0 * std::abs (mv.shift));
+        double w = 1.0;
+        if (t < mv.start)    w = 1.0 - (mv.start - t) / ramp;
+        else if (t > mv.end) w = 1.0 - (t - mv.end) / ramp;
+        w = juce::jlimit (0.0, 1.0, w);
+        total += w * w * (3.0 - 2.0 * w) * mv.shift;
+    }
+    return total;
+}
+
+/** A hand move (or removing moves) as an undoable step. */
+struct VoxSyncProcessor::MovesAction : public juce::UndoableAction
+{
+    MovesAction (VoxSyncProcessor& p, std::vector<AlignEngine::ManualMove> next)
+        : proc (p), before (p.getMoves()), after (std::move (next)) {}
+    bool perform() override { proc.setMoves (after); return true; }
+    bool undo() override    { proc.setMoves (before); return true; }
+    int getSizeInUnits() override { return 1; }
+    VoxSyncProcessor& proc;
+    std::vector<AlignEngine::ManualMove> before, after;
+};
+
+void VoxSyncProcessor::setMovesUndoable (std::vector<AlignEngine::ManualMove> next, const juce::String& name)
+{
+    undoManager.beginNewTransaction (name);
+    undoManager.perform (new MovesAction (*this, std::move (next)));
+}
+
+void VoxSyncProcessor::addMove (double start, double end, double shift)
+{
+    if (end <= start || std::abs (shift) < 0.0005) return;
+    auto m = getMoves();
+    // Moving the same piece again adds up instead of stacking a second move.
+    for (auto& mv : m)
+        if (std::abs (mv.start - start) < 0.002 && std::abs (mv.end - end) < 0.002)
+        {
+            mv.shift += shift;
+            setMovesUndoable (std::move (m), juce::String::fromUTF8 ("Mover pedazo"));
+            return;
+        }
+    m.push_back ({ start, end, shift });
+    setMovesUndoable (std::move (m), juce::String::fromUTF8 ("Mover pedazo"));
+}
+
+void VoxSyncProcessor::removeMovesIn (double start, double end)
+{
+    auto m = getMoves();
+    const auto before = m.size();
+    m.erase (std::remove_if (m.begin(), m.end(), [=] (const AlignEngine::ManualMove& mv) { return mv.end > start && mv.start < end; }), m.end());
+    if (m.size() != before) setMovesUndoable (std::move (m), juce::String::fromUTF8 ("Quitar ajuste a mano"));
 }
 
 /** BORRAR as an undoable step: undo reloads the take from the saved captures. */
 struct VoxSyncProcessor::ClearAction : public juce::UndoableAction
 {
     ClearAction (VoxSyncProcessor& p) : proc (p),
-        id (p.captureId), origin (p.captureOrigin.load()), length (p.captureLength.load()), rate (p.captureRate) {}
+        id (p.captureId), origin (p.captureOrigin.load()), length (p.captureLength.load()), rate (p.captureRate),
+        handMoves (p.getMoves()) {}
 
     bool perform() override { proc.clearAll(); return true; }
     bool undo() override
@@ -604,9 +680,11 @@ struct VoxSyncProcessor::ClearAction : public juce::UndoableAction
         if (id.isEmpty() || length <= 0 || rate <= 0.0) return false;
         proc.captureOrigin = origin;
         proc.loadCapturesFromDisk (id, rate, length);
+        proc.setMoves (handMoves);
         return true;
     }
     int getSizeInUnits() override { return 10; }
+    std::vector<AlignEngine::ManualMove> handMoves;
 
     VoxSyncProcessor& proc;
     juce::String id;
@@ -658,7 +736,8 @@ void VoxSyncProcessor::timerCallback()
     if (st == Stage::ready && path.isValid()
         && (! juce::approximatelyEqual (strengthParam->load(), lastStrength)
             || ! juce::approximatelyEqual (flexParam->load(), lastFlex)
-            || ! juce::approximatelyEqual (modeParam->load(), lastMode)))
+            || ! juce::approximatelyEqual (modeParam->load(), lastMode)
+            || movesVersion.load() != lastMovesVersion))
         launchJob (false);
 }
 
@@ -673,11 +752,13 @@ void VoxSyncProcessor::launchJob (bool analyse)
     lastFlex = flexParam->load();
     lastMode = modeParam->load();
     s.smoothStretch = lastMode > 0.5f;
+    lastMovesVersion = movesVersion.load();
+    const auto handMoves = getMoves();
     const auto length = (int) captureLength.load();
     const double sr = captureRate;
     const bool saveInputs = analyse;
 
-    pool.addJob ([this, analyse, s, length, sr, saveInputs]
+    pool.addJob ([this, analyse, s, length, sr, saveInputs, handMoves]
     {
         if (analyse)
         {
@@ -704,7 +785,8 @@ void VoxSyncProcessor::launchJob (bool analyse)
         }
 
         progress = 0.7;
-        const auto map = AlignEngine::buildTimeMap (path, s);
+        auto map = AlignEngine::buildTimeMap (path, s);
+        AlignEngine::applyMoves (map, path.hop, sr, handMoves);
         auto audio = AlignEngine::render (dubCap.data(), length, map, path.hop, length, sr, &cancelFlag, s.smoothStretch);
         if (cancelFlag.load() || audio.empty()) { busy = false; return; }
 
@@ -838,6 +920,7 @@ juce::String VoxSyncProcessor::loadAudioFile (const juce::File& file)
         exportReady = false;
         failReason = 0;
         path = {};
+        setMoves ({});
         captureId = juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S");
         ++renderGeneration;
         stage = Stage::locating;
@@ -1045,6 +1128,10 @@ void VoxSyncProcessor::getStateInformation (juce::MemoryBlock& dest)
             xml->setAttribute ("captureOrigin", juce::String (captureOrigin.load()));
             xml->setAttribute ("captureLength", juce::String (captureLength.load()));
             xml->setAttribute ("captureRate", captureRate);
+            juce::StringArray mv;
+            for (const auto& m : getMoves())
+                mv.add (juce::String (m.start, 4) + ":" + juce::String (m.end, 4) + ":" + juce::String (m.shift, 5));
+            if (! mv.isEmpty()) xml->setAttribute ("handMoves", mv.joinIntoString (";"));
         }
         copyXmlToBinary (*xml, dest);
     }
@@ -1059,6 +1146,13 @@ void VoxSyncProcessor::setStateInformation (const void* data, int size)
     const auto origin = xml->getStringAttribute ("captureOrigin").getLargeIntValue();
     const auto length = xml->getStringAttribute ("captureLength").getLargeIntValue();
     const auto rate = xml->getDoubleAttribute ("captureRate");
+    std::vector<AlignEngine::ManualMove> restored;
+    for (const auto& item : juce::StringArray::fromTokens (xml->getStringAttribute ("handMoves"), ";", {}))
+    {
+        const auto parts = juce::StringArray::fromTokens (item, ":", {});
+        if (parts.size() == 3) restored.push_back ({ parts[0].getDoubleValue(), parts[1].getDoubleValue(), parts[2].getDoubleValue() });
+    }
+    xml->removeAttribute ("handMoves");
     xml->removeAttribute ("captureId");
     xml->removeAttribute ("captureOrigin");
     xml->removeAttribute ("captureLength");
@@ -1070,6 +1164,7 @@ void VoxSyncProcessor::setStateInformation (const void* data, int size)
     {
         captureOrigin = origin;
         loadCapturesFromDisk (id, rate, length);
+        setMoves (std::move (restored));
     }
 }
 

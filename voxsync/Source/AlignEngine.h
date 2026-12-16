@@ -53,6 +53,14 @@ namespace AlignEngine
 
     double mapAt (const std::vector<double>& mapPerStep, int hop, double outputSample) noexcept;
 
+    /** A piece moved by hand: everything between start and end (seconds of the take) plays
+        'shift' seconds later (negative = earlier). */
+    struct ManualMove { double start = 0.0, end = 0.0, shift = 0.0; };
+
+    /** Applies the hand moves to a time map. Each move glides in and out over a short ramp
+        just outside the piece, so there is no jump or click. */
+    void applyMoves (std::vector<double>& mapPerStep, int hop, double sampleRate, const std::vector<ManualMove>& moves);
+
     /** Plays the dub following the time map, without changing pitch: WSOLA (VOZ), or a
         spectral stretch (SUAVE) where the speed changes. Where it only moves in time, the
         original audio is played untouched in both modes. */

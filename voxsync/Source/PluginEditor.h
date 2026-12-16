@@ -28,7 +28,8 @@ class VoxScreen : public juce::Component, public juce::SettableTooltipClient
 public:
     explicit VoxScreen (VoxSyncProcessor& p) : proc (p)
     {
-        setTooltip (juce::String::fromUTF8 ("Zoom: rueda del mouse (o Cmd + rueda) donde está el cursor, pellizca el trackpad, o + y −. Shift + rueda: moverte a los lados. Arrastra para moverte. Doble clic: zoom / ver todo."));
+        setTooltip (juce::String::fromUTF8 ("Arriba: arrastra para elegir un pedazo y arrástralo a los lados para correrlo a mano (Cmd = fino, flechas = 1 ms, clic derecho = vuelve a lo automático). Abajo: arrastra para moverte. Zoom: rueda o + y −."));
+        setWantsKeyboardFocus (true);
     }
     void update();
     void paint (juce::Graphics&) override;
@@ -38,6 +39,8 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
 
     /** For the tests: show a zoomed-in part. */
     void setView (double start, double length) { viewStart = start; viewLen = length; clampView(); repaint(); }
@@ -57,6 +60,20 @@ private:
     double fracAt (float x) const;
     double viewStart = 0.0, viewLen = 1.0, dragAnchor = -1.0;
     float listenBlend = 1.0f, lastLaneX = 0.0f, lastLaneW = 0.0f;
+
+    // Moving pieces by hand on the top lane: drag to select a piece, drag the piece sideways
+    // to move it, right-click it to give it back to the automatic alignment.
+    juce::Rectangle<float> lastTopLane;
+    enum class Drag { none, pan, select, move };
+    Drag drag = Drag::none;
+    double selA = -1.0, selB = -1.0;     // selected piece (fraction of the take)
+    double dragFrac = 0.0, previewShift = 0.0;
+    bool canEdit() const;
+    double secondsPerPixel() const;
+public:
+    /** For the tests: select a piece (fractions of the take) and move it by 'shift' seconds. */
+    void testMovePiece (double a, double b, double shift);
+private:
     juce::Rectangle<float> zoomInArea, zoomOutArea, zoomAllArea;
 };
 

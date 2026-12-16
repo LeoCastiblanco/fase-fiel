@@ -130,6 +130,17 @@ public:
     void clearAllUndoable();
 
     //==============================================================================
+    // Pieces moved by hand (seconds of the take). Message thread only.
+    std::vector<AlignEngine::ManualMove> getMoves() const;
+    /** Moves the piece start..end by 'shift' seconds (+ = later), as one undoable step. */
+    void addMove (double start, double end, double shift);
+    /** Removes the hand moves that touch start..end (undoable). */
+    void removeMovesIn (double start, double end);
+    /** How far the hand moves shift the time 'seconds' (for drawing). */
+    double manualShiftAt (double seconds) const;
+    void setMovesUndoable (std::vector<AlignEngine::ManualMove> newMoves, const juce::String& name);
+
+    //==============================================================================
     // Playlist: every copy of LACH Background in the song (copies share one process).
     /** All copies, in the order they were added. Message thread only. */
     static std::vector<VoxSyncProcessor*> allCopies();
@@ -201,6 +212,12 @@ private:
     std::atomic<int> renderGeneration { 0 };
     AlignEngine::Path path;          // only touched by the worker (or when idle)
     float lastStrength = -1.0f, lastFlex = -1.0f, lastMode = -1.0f;
+    std::vector<AlignEngine::ManualMove> moves;   // message thread; the job takes a copy
+    mutable juce::SpinLock movesLock;
+    std::atomic<int> movesVersion { 0 };
+    int lastMovesVersion = 0;
+    struct MovesAction;
+    void setMoves (std::vector<AlignEngine::ManualMove>);
     juce::String captureId;
 
     std::atomic<float>* strengthParam = nullptr;

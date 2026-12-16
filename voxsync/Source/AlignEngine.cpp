@@ -570,6 +570,33 @@ std::vector<double> buildTimeMap (const Path& path, const Settings& s)
     return map;
 }
 
+void applyMoves (std::vector<double>& map, int hop, double sr, const std::vector<ManualMove>& moves)
+{
+    if (moves.empty() || map.empty() || hop <= 0 || sr <= 0.0) return;
+    const int n = (int) map.size();
+    for (const auto& mv : moves)
+    {
+        if (mv.end <= mv.start || std::abs (mv.shift) < 1.0e-6) continue;
+        // Ramp length: long enough that the speed never changes by more than half.
+        const double ramp = juce::jmax (0.03, 3.0 * std::abs (mv.shift));
+        const int k0 = juce::jmax (0, (int) std::floor ((mv.start - ramp) * sr / hop));
+        const int k1 = juce::jmin (n - 1, (int) std::ceil ((mv.end + ramp) * sr / hop));
+        for (int k = k0; k <= k1; ++k)
+        {
+            const double t = (double) k * hop / sr;
+            double w = 1.0;
+            if (t < mv.start)    w = 1.0 - (mv.start - t) / ramp;
+            else if (t > mv.end) w = 1.0 - (t - mv.end) / ramp;
+            w = juce::jlimit (0.0, 1.0, w);
+            w = w * w * (3.0 - 2.0 * w);   // smooth start and stop of the glide
+            map[(size_t) k] -= w * mv.shift * sr;
+        }
+    }
+    map[0] = juce::jmax (0.0, map[0]);
+    for (int k = 1; k < n; ++k)
+        map[(size_t) k] = juce::jmax (map[(size_t) k], map[(size_t) k - 1]);   // never backwards
+}
+
 double mapAt (const std::vector<double>& map, int hop, double t) noexcept
 {
     if (map.empty()) return t;

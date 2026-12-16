@@ -29,8 +29,12 @@ inline lach::HelpContent backgroundHelp()
                 { u8 ("TODO"), u8 ("Vuelve a mostrar toda la captura.") },
                 { u8 ("Rueda del mouse (o Cmd + rueda)"), u8 ("Zoom donde está el cursor: rueda hacia adelante aleja, hacia atrás acerca (como en LACH Level). En el trackpad, pellizca.") },
                 { u8 ("Shift + rueda"), u8 ("Te mueves hacia los lados.") },
-                { u8 ("Arrastrar"), u8 ("Te mueves por la canción.") },
-                { u8 ("Doble clic"), u8 ("Hace zoom ahí, o vuelve a ver todo.") },
+                { u8 ("Arrastrar en el carril de abajo"), u8 ("Te mueves por la canción.") },
+                { u8 ("Doble clic (carril de abajo)"), u8 ("Hace zoom ahí, o vuelve a ver todo.") },
+                { u8 ("Arrastrar en el carril de arriba"), u8 ("Eliges un pedazo (queda con marco blanco). Un clic fuera lo suelta; Esc también.") },
+                { u8 ("Arrastrar el pedazo elegido"), u8 ("Lo corres a mano hacia antes o después; mientras arrastras ves dónde va a caer y cuántos ms. Con Cmd se mueve más fino.") },
+                { u8 ("Flechas ← →"), u8 ("Corren el pedazo elegido 1 ms (con Shift, 10 ms).") },
+                { u8 ("Clic derecho en un pedazo"), u8 ("Le quita el ajuste a mano: vuelve a lo automático. Los pedazos movidos a mano se ven en ámbar con sus ms. Todo se puede deshacer.") },
             } },
             { u8 ("CAPTURA"), {
                 { u8 ("Luces GUÍA y TU VOZ"), u8 ("Se mueven cuando llega audio: GUÍA dice si la voz principal está conectada (o \"falta pista GUÍA\"), "

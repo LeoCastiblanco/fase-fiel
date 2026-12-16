@@ -207,26 +207,112 @@ void VoxScreen::mouseMagnify (const juce::MouseEvent& e, float scale)
     zoomAround (fracAt (e.position.x), scale);
 }
 
+bool VoxScreen::canEdit() const
+{
+    return ! proc.isGuideRole() && proc.getStage() == Stage::ready && ! aligned.empty() && proc.getCaptureLength() > 0;
+}
+
+double VoxScreen::secondsPerPixel() const
+{
+    const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
+    return lastLaneW > 0.0f ? viewLen * secs / lastLaneW : 0.0;
+}
+
+void VoxScreen::testMovePiece (double a, double b, double shift)
+{
+    selA = a; selB = b;
+    const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
+    proc.addMove (a * secs, b * secs, shift);
+    repaint();
+}
+
 void VoxScreen::mouseDown (const juce::MouseEvent& e)
 {
     dragAnchor = -1.0;
+    drag = Drag::none;
+    previewShift = 0.0;
     if (zoomInArea.contains (e.position))  { zoomAround (0.5, 2.0); return; }
     if (zoomOutArea.contains (e.position)) { zoomAround (0.5, 0.5); return; }
     if (zoomAllArea.contains (e.position)) { viewStart = 0.0; viewLen = 1.0; repaint(); return; }
+
+    const double f = viewStart + fracAt (e.position.x) * viewLen;
+    if (canEdit() && lastTopLane.contains (e.position))
+    {
+        grabKeyboardFocus();
+        const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
+        if (e.mods.isPopupMenu())
+        {
+            // Right-click: the piece under the mouse goes back to the automatic alignment.
+            if (selA >= 0.0 && f >= selA && f <= selB) proc.removeMovesIn (selA * secs, selB * secs);
+            else proc.removeMovesIn (f * secs - 0.01, f * secs + 0.01);
+            repaint();
+            return;
+        }
+        dragFrac = f;
+        drag = (selA >= 0.0 && f >= selA && f <= selB) ? Drag::move : Drag::select;
+        if (drag == Drag::select) { selA = selB = f; }
+        repaint();
+        return;
+    }
+    drag = Drag::pan;
     dragAnchor = viewStart;
 }
 
 void VoxScreen::mouseDrag (const juce::MouseEvent& e)
 {
+    if (drag == Drag::select)
+    {
+        const double f = juce::jlimit (0.0, 1.0, viewStart + fracAt (e.position.x) * viewLen);
+        selA = juce::jmin (dragFrac, f);
+        selB = juce::jmax (dragFrac, f);
+        repaint();
+        return;
+    }
+    if (drag == Drag::move)
+    {
+        // Cmd: fine moves (a quarter of the mouse distance).
+        const double fine = e.mods.isCommandDown() ? 0.25 : 1.0;
+        previewShift = (double) e.getDistanceFromDragStartX() * secondsPerPixel() * fine;
+        previewShift = juce::jlimit (-0.5, 0.5, previewShift);
+        repaint();
+        return;
+    }
     if (dragAnchor < 0.0 || lastLaneW <= 0.0f) return;
     viewStart = dragAnchor - (double) e.getDistanceFromDragStartX() / lastLaneW * viewLen;
     clampView();
     repaint();
 }
 
+void VoxScreen::mouseUp (const juce::MouseEvent&)
+{
+    const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
+    if (drag == Drag::select && (selB - selA) * secs < 0.02) { selA = selB = -1.0; }   // a click clears the selection
+    if (drag == Drag::move && std::abs (previewShift) >= 0.0005)
+        proc.addMove (selA * secs, selB * secs, previewShift);
+    drag = Drag::none;
+    previewShift = 0.0;
+    repaint();
+}
+
+bool VoxScreen::keyPressed (const juce::KeyPress& k)
+{
+    if (k == juce::KeyPress::escapeKey && selA >= 0.0) { selA = selB = -1.0; repaint(); return true; }
+    if (selA >= 0.0 && canEdit() && (k == juce::KeyPress::leftKey || k == juce::KeyPress::rightKey))
+    {
+        // Arrow keys nudge the selected piece 1 ms (Shift: 10 ms).
+        const double step = (k.getModifiers().isShiftDown() ? 0.010 : 0.001) * (k == juce::KeyPress::leftKey ? -1.0 : 1.0);
+        const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
+        proc.addMove (selA * secs, selB * secs, step);
+        repaint();
+        return true;
+    }
+    return false;
+}
+
 void VoxScreen::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (zoomInArea.contains (e.position) || zoomOutArea.contains (e.position)) return;
+    if (canEdit() && lastTopLane.contains (e.position)) return;   // double-click on the top lane: nothing (it is for editing)
     if (viewLen < 0.999) { viewStart = 0.0; viewLen = 1.0; }
     else zoomAround (fracAt (e.position.x), 4.0);
     repaint();
@@ -235,6 +321,12 @@ void VoxScreen::mouseDoubleClick (const juce::MouseEvent& e)
 void VoxScreen::mouseMove (const juce::MouseEvent& e)
 {
     const bool overButton = zoomInArea.contains (e.position) || zoomOutArea.contains (e.position) || zoomAllArea.contains (e.position);
+    if (! overButton && canEdit() && lastTopLane.contains (e.position))
+    {
+        const double f = viewStart + fracAt (e.position.x) * viewLen;
+        setMouseCursor (selA >= 0.0 && f >= selA && f <= selB ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::IBeamCursor);
+        return;
+    }
     setMouseCursor (overButton ? juce::MouseCursor::PointingHandCursor
                                : viewLen < 0.999 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
 }
@@ -385,6 +477,7 @@ void VoxScreen::paint (juce::Graphics& g)
     clampView();
     lastLaneX = topLane.getX();
     lastLaneW = width;
+    lastTopLane = topLane;
 
     // Zoom: which part of the capture is visible (peaks index range).
     const double firstPeak = viewStart * numPeaks;
@@ -414,6 +507,21 @@ void VoxScreen::paint (juce::Graphics& g)
         gl[(size_t) x] = levelAt (guide, x);
         al[(size_t) x] = levelAt (aligned, x);
         ol[(size_t) x] = levelAt (dub, x);
+    }
+    if (drag == Drag::move && std::abs (previewShift) > 0.0 && selA >= 0.0)
+    {
+        // While dragging a piece: show it where it will land.
+        const double secs = (double) len / sr;
+        const float dx = (float) (previewShift / secs / viewLen * width);
+        std::vector<float> moved = al;
+        for (int x = 0; x < (int) width; ++x)
+        {
+            const double f = viewStart + (double) x / width * viewLen;
+            if (f < selA || f > selB) continue;
+            const int src = (int) std::lround ((float) x - dx);
+            moved[(size_t) x] = src >= 0 && src < (int) width ? al[(size_t) src] : 0.0f;
+        }
+        al = std::move (moved);
     }
 
     auto drawFilled = [&] (const std::vector<float>& lv, juce::Rectangle<float> lane, juce::Colour c, float alpha)
@@ -545,6 +653,44 @@ void VoxScreen::paint (juce::Graphics& g)
         g.drawRect (chip, 1.0f);
         g.setColour (cyan);
         g.drawText (juce::String (leftBar), chip, juce::Justification::centred, false);
+    }
+
+    // Pieces moved by hand (amber) and the selected piece (white frame).
+    {
+        const double secs = (double) len / sr;
+        auto xOf = [&] (double frac) { return topLane.getX() + (float) ((frac - viewStart) / viewLen) * width; };
+        const auto amber = juce::Colour (0xffffb347);
+        g.setFont (mono (10.0f));
+        for (const auto& mv : proc.getMoves())
+        {
+            const float x0 = juce::jmax (topLane.getX(), xOf (mv.start / secs)), x1 = juce::jmin (topLane.getRight(), xOf (mv.end / secs));
+            if (x1 <= x0) continue;
+            g.setColour (amber.withAlpha (0.10f));
+            g.fillRect (x0, topLane.getY(), x1 - x0, topLane.getHeight());
+            g.setColour (amber.withAlpha (0.8f));
+            g.fillRect (x0, topLane.getY(), x1 - x0, 2.0f);
+            const int ms = (int) std::lround (mv.shift * 1000.0);
+            g.drawText ((ms > 0 ? "+" : "") + juce::String (ms) + " ms", juce::Rectangle<float> (x0 + 3.0f, topLane.getY() + 3.0f, 70.0f, 12.0f),
+                        juce::Justification::centredLeft, false);
+        }
+        if (selA >= 0.0 && selB > selA)
+        {
+            const float x0 = juce::jmax (topLane.getX(), xOf (selA)), x1 = juce::jmin (topLane.getRight(), xOf (selB));
+            if (x1 > x0)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.07f));
+                g.fillRect (x0, topLane.getY(), x1 - x0, topLane.getHeight());
+                g.setColour (juce::Colours::white.withAlpha (0.75f));
+                g.drawRect (juce::Rectangle<float> (x0, topLane.getY(), x1 - x0, topLane.getHeight()), 1.0f);
+                if (drag == Drag::move && std::abs (previewShift) > 0.0)
+                {
+                    const int ms = (int) std::lround (previewShift * 1000.0);
+                    g.setColour (juce::Colours::white);
+                    g.drawText ((ms > 0 ? "+" : "") + juce::String (ms) + " ms", juce::Rectangle<float> (x0 + 3.0f, topLane.getBottom() - 15.0f, 80.0f, 12.0f),
+                                juce::Justification::centredLeft, false);
+                }
+            }
+        }
     }
 
     // Song position: a bright scan line.
