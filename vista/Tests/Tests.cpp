@@ -138,8 +138,6 @@ int main (int argc, char** argv)
         auto p = fresh (sr);
         run (*p, sr, 5.0, [] (juce::int64, float& l, float& r) { l = r = 0.0f; });
         check (p->getStats().get().integrated <= lvis::silence, "integrated stays empty");
-        auto adv = NumbersView::makeAdvice (p->getStats().get(), p->currentTarget(), {}, false);
-        check (! adv.empty() && adv[0].text.contains ("play"), "advice: " + adv[0].text);
     }
 
     std::cout << "Mono track (one channel): -23 dBFS sine reads -26 LUFS (one channel)" << std::endl;
@@ -195,33 +193,13 @@ int main (int argc, char** argv)
         check (std::abs (vu - (float) (lvl + 18.0)) < 0.2f, "VU " + fmt (vu));
     }
 
-    std::cout << "Advice" << std::endl;
-    {
-        lvis::Summary s;
-        s.integrated = -9.0f; s.truePeakMax = 0.2f; s.seconds = 60.0; s.lra = 4.0f;
-        StereoState st; st.active = true; st.corr = -0.3f; st.balanceDb = 0.0f;
-        auto a = NumbersView::makeAdvice (s, lvis::targets[0], st, true);
-        check (a.size() >= 2 && a[0].level == 2 && a[0].text.contains ("pico real"), "1st: " + a[0].text);
-        check (a[1].level == 2 && a[1].text.contains ("fase"), "2nd: " + a[1].text);
-        s.truePeakMax = -1.5f; st.corr = 0.6f;
-        a = NumbersView::makeAdvice (s, lvis::targets[0], st, true);
-        check (a[0].text.contains ("-2") || a[0].text.contains (juce::String::fromUTF8 ("\xe2\x88\x92") + "2"), "Spotify asks -2 dBTP when loud: " + a[0].text);
-        s.integrated = -14.3f; s.truePeakMax = -2.5f;
-        a = NumbersView::makeAdvice (s, lvis::targets[0], st, true);
-        check (a.size() == 1 && a[0].level == 0, "all good: " + a[0].text);
-    }
-
     std::cout << "Accents" << std::endl;
     {
         juce::String all;
         auto h = vistaHelp();
         all << h.plugin << h.summary;
         for (auto& sec : h.sections) { all << sec.title; for (auto& it : sec.items) all << it.name << it.text; }
-        lvis::Summary s; s.integrated = -20.0f; s.truePeakMax = 0.5f; s.seconds = 30.0; s.lra = 20.0f;
-        StereoState st; st.active = true; st.corr = -0.5f; st.balanceDb = 3.0f;
-        for (auto& t : lvis::targets)
-            for (auto& a : NumbersView::makeAdvice (s, t, st, true)) all << a.text;
-        check (! all.contains (juce::String::fromUTF8 ("\xc3\x83")) && ! all.contains (juce::String::fromUTF8 ("\xc3\x82")), "no broken accents in help or advice");
+        check (! all.contains (juce::String::fromUTF8 ("\xc3\x83")) && ! all.contains (juce::String::fromUTF8 ("\xc3\x82")), "no broken accents in help");
     }
 
     // Picture: a song-like signal (kick, bass, wide pads, hats) that gets louder in the chorus.

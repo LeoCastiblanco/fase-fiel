@@ -9,7 +9,7 @@ inline lach::HelpContent vistaHelp()
     return {
         "LACH VISTA",
         u8 ("Tu pantalla de medición de estudio. Ponlo al final del máster: mide el volumen como lo miden Spotify, Apple Music, YouTube y la TV "
-            "(LUFS, estándar EBU R128 / BS.1770), el pico real (True Peak), el espectro y la imagen estéreo, y te dice en palabras qué arreglar. "
+            "(LUFS, estándar EBU R128 / BS.1770), el pico real (True Peak), el espectro y la imagen estéreo, "
             "No cambia nada del sonido."),
         {
             { u8 ("Arriba"), {
@@ -35,7 +35,6 @@ inline lach::HelpContent vistaHelp()
                 { u8 ("Vúmetro L y R"), u8 ("El volumen de cada lado con la velocidad de un VU clásico (300 ms): muestra el cuerpo del sonido, no los picos. "
                                             "Azul: normal. Dorado: cerca de 0. Rojo: arriba de 0. La rayita marca lo más alto de los últimos segundos y el número es el valor exacto.") },
                 { u8 ("0 VU = −18 / −14 / −10"), u8 ("A cuántos dBFS marca 0 el vúmetro. −18: lo clásico para grabar y mezclar. −14 o −10: para un máster fuerte, así la aguja no se queda pegada arriba.") },
-                { u8 ("Consejos (recuadro de abajo)"), u8 ("Lo más importante que deberías arreglar, en palabras. Rojo: problema. Dorado: revisa. Verde: todo bien.") },
             } },
             { u8 ("Historia de volumen"), {
                 { u8 ("Línea dorada"), u8 ("El volumen corto (3 s) a lo largo del tiempo. Lo más nuevo está a la derecha.") },

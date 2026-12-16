@@ -156,7 +156,7 @@ private:
 };
 
 //==============================================================================
-/** Left column: the loudness numbers, the target and the advice. */
+/** Left column: the loudness numbers and the VU meter. */
 class NumbersView : public juce::Component
 {
 public:
@@ -165,14 +165,10 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    struct Advice { int level; juce::String text; };   // level 0 good, 1 check, 2 problem
-    static std::vector<Advice> makeAdvice (const lvis::Summary&, const lvis::Target&, const StereoState&, bool hasSignal);
 
 private:
     VistaProcessor& proc;
     const StereoView& stereo;
-    std::vector<Advice> advice;
-    int ticks = 0;
     ChoicePills vuRef;
 public:
     VuView vu;
