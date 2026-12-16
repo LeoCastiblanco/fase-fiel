@@ -6,8 +6,10 @@ namespace
 {
 using C = juce::Colour;
 const C bgTop (0xff1d2025), bgBottom (0xff101215), edge (0xff2a2b2f), text (0xffe9eaec), textDim (0xff7d7f86),
-        accent (0xffff7a45), card (0xff1c1d20), screenBg (0xff101114), btnTop (0xff26272a), btnBottom (0xff1f2023);
+        accent (0xff4aa3ff), card (0xff1c1d20), screenBg (0xff101114), btnTop (0xff26272a), btnBottom (0xff1f2023);
 const C green (0xff3ddc6a), yellow (0xffffd23f), red (0xffff4d4d), inGrey (0xff4a4d55);
+// Gain reduction is drawn in green (LEO 2026-12-15: red lines -> green, orange -> blue).
+const C grCol (0xff3ddc6a);
 
 juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
 juce::Font wide (float h, float kern = 0.08f, bool bold = true)
@@ -228,8 +230,8 @@ void PillChoice::mouseUp (const juce::MouseEvent& e)
 //==============================================================================
 WallDisplay::WallDisplay (WallProcessor& p) : proc (p)
 {
-    setTooltip (u8 ("Los últimos 8 segundos. Gris: lo que entra (ya con GANANCIA). Naranja: lo que sale. "
-                    "Línea punteada: el TECHO. Curva roja desde arriba: cuántos dB está bajando el muro."));
+    setTooltip (u8 ("Los últimos 8 segundos. Gris: lo que entra (ya con GANANCIA). Azul: lo que sale. "
+                    "Línea punteada: el TECHO. Curva verde desde arriba: cuántos dB está bajando el muro."));
 }
 
 void WallDisplay::update()
@@ -306,7 +308,7 @@ void WallDisplay::paint (juce::Graphics& g)
         g.strokePath (edgeLine, juce::PathStrokeType (1.4f));
     }
     auto grPath = area (gr, true);
-    g.setColour (red.withAlpha (0.16f));
+    g.setColour (grCol.withAlpha (0.16f));
     g.fillPath (grPath);
     // GR outline.
     juce::Path grLine;
@@ -315,7 +317,7 @@ void WallDisplay::paint (juce::Graphics& g)
         const float x = plot.getX() + dx * (float) i, yy = yGr (gr[(size_t) ((head + i) % points)]);
         if (i == 0) grLine.startNewSubPath (x, yy); else grLine.lineTo (x, yy);
     }
-    g.setColour (red);
+    g.setColour (grCol);
     g.strokePath (grLine, juce::PathStrokeType (1.6f));
     // How many dB each reduction peak took, written under the dip. Only drawing: it reads the
     // history the screen already has, so it costs nothing to the audio and almost no CPU.
@@ -344,7 +346,7 @@ void WallDisplay::paint (juce::Graphics& g)
                        .withY (juce::jmin (pill.getY(), plot.getBottom() - 40.0f));
             g.setColour (C (0xe0101114));
             g.fillRoundedRectangle (pill, 4.0f);
-            g.setColour (red.withAlpha (0.7f));
+            g.setColour (grCol.withAlpha (0.7f));
             g.drawRoundedRectangle (pill.reduced (0.5f), 4.0f, 1.0f);
             g.setColour (text);
             g.drawText (label, pill, juce::Justification::centred, false);
@@ -369,7 +371,7 @@ void WallDisplay::paint (juce::Graphics& g)
     // Legend.
     float lx = plot.getX() + 10.0f;
     const float ly = plot.getBottom() - 20.0f;
-    for (auto [name, col] : { std::pair<const char*, juce::Colour> { "ENTRA", inGrey.brighter (0.6f) }, { "SALE", accent }, { "REDUCCI\xc3\x93N", red } })
+    for (auto [name, col] : { std::pair<const char*, juce::Colour> { "ENTRA", inGrey.brighter (0.6f) }, { "SALE", accent }, { "REDUCCI\xc3\x93N", grCol } })
     {
         juce::String label = juce::String::fromUTF8 (name);
         g.setColour (col);
@@ -417,7 +419,7 @@ void NumbersPanel::paint (juce::Graphics& g)
     drawRecessed (g, bar.expanded (1.5f), 4.0f, C (0xff111316));
     drawLip (g, bar.expanded (1.5f), 4.0f);
     const float frac = juce::jlimit (0.0f, 1.0f, -grShown / 18.0f), fracMax = juce::jlimit (0.0f, 1.0f, -grMax / 18.0f);
-    g.setGradientFill (juce::ColourGradient (red.brighter (0.35f), bar.getX(), 0, red.darker (0.35f), bar.getRight(), 0, false));
+    g.setGradientFill (juce::ColourGradient (grCol.brighter (0.35f), bar.getX(), 0, grCol.darker (0.35f), bar.getRight(), 0, false));
     g.fillRoundedRectangle (bar.withHeight (bar.getHeight() * frac), 3.0f);
     g.setColour (text);
     g.fillRect (bar.getX(), bar.getY() + bar.getHeight() * fracMax - 1.0f, bar.getWidth(), 2.0f);
@@ -427,7 +429,7 @@ void NumbersPanel::paint (juce::Graphics& g)
         g.drawText (juce::String (db), juce::Rectangle<float> (bar.getRight() + 1.0f, bar.getY() + bar.getHeight() * (float) db / 18.0f - 5.0f, 14.0f, 10.0f),
                     juce::Justification::centredLeft, false);
     g.setFont (wide (14.0f, 0.02f));
-    drawText3D (g, dbNum (grShown), numBox.removeFromTop (18.0f), juce::Justification::centred, red);
+    drawText3D (g, dbNum (grShown), numBox.removeFromTop (18.0f), juce::Justification::centred, grCol);
     g.setFont (plain (9.5f));
     g.setColour (textDim);
     g.drawText (u8 ("máx ") + dbNum (grMax), numBox, juce::Justification::centred, false);

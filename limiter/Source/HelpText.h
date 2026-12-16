@@ -19,12 +19,12 @@ inline lach::HelpContent wallHelp()
             } },
             { u8 ("Pantalla grande"), {
                 { u8 ("Gris"), u8 ("Lo que entra (ya con GANANCIA), los últimos 8 segundos.") },
-                { u8 ("Naranja"), u8 ("Lo que sale. Nunca pasa la línea punteada.") },
+                { u8 ("Azul"), u8 ("Lo que sale. Nunca pasa la línea punteada.") },
                 { u8 ("Línea punteada"), u8 ("El TECHO.") },
-                { u8 ("Curva roja desde arriba"), u8 ("Cuántos dB está bajando el muro en cada momento. Si casi siempre pasa de 6 dB, estás empujando mucho.") },
+                { u8 ("Curva verde desde arriba"), u8 ("Cuántos dB está bajando el muro en cada momento; cada bajada tiene su número en dB. Si casi siempre pasa de 6 dB, estás empujando mucho.") },
             } },
             { u8 ("Números (derecha)"), {
-                { u8 ("GR"), u8 ("Reducción de ganancia: cuánto baja el muro ahora (barra roja) y el máximo (rayita blanca).") },
+                { u8 ("GR"), u8 ("Reducción de ganancia: cuánto baja el muro ahora (barra verde) y el máximo (rayita blanca).") },
                 { u8 ("LUFS CORTO / INTEGRADO / MOMENTÁNEO"), u8 ("El volumen como lo mide Spotify, Apple o YouTube. CORTO: últimos 3 segundos. MOMENTÁNEO: último medio segundo. "
                                                                  "INTEGRADO: toda la canción desde que diste REINICIAR (pon la canción completa). Referencias: Spotify −14, pop y urbano moderno entre −9 y −7.") },
                 { u8 ("TRUE PEAK SALIDA"), u8 ("El pico más alto que salió, contando los picos entre muestras. Verde: por debajo del TECHO.") },
