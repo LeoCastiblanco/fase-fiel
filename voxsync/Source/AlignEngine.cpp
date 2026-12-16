@@ -507,6 +507,7 @@ std::vector<double> buildTimeMap (const Path& path, const Settings& s)
             map[(size_t) i] = juce::jmax (map[(size_t) i], map[(size_t) i - 1]);   // still never backwards
     }
 
+
     // A breath belongs to the word after it: it ends right where that word starts and keeps its
     // own length. The silence before it absorbs the move. (Before, the breath was stretched or
     // left behind, which sounded like the double coming in early.)
@@ -550,7 +551,7 @@ std::vector<double> buildTimeMap (const Path& path, const Settings& s)
         anchor[0] = 1; anchor[(size_t) n - 1] = 1;
         for (int i = 1; i < n; ++i)
         {
-            if (! singingAt (map[(size_t) i])) { anchor[(size_t) i] = 1; continue; }
+            if (! singingAt (map[(size_t) i]) || ! singingAt (map[(size_t) i - 1])) { anchor[(size_t) i] = 1; continue; }   // silence, and the first sung step
             const int from = juce::jlimit (0, m - 1, (int) std::ceil (map[(size_t) i - 1])), to = juce::jlimit (0, m - 1, (int) std::ceil (map[(size_t) i]));
             for (int t = from; t <= to && ! anchor[(size_t) i]; ++t)
                 if (event[(size_t) t]) anchor[(size_t) i] = 1;

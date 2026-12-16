@@ -87,4 +87,13 @@ if(VOXSYNC_BUILD_TESTS)
         VoxSyncAssets
         juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
         juce::juce_recommended_config_flags)
+
+    # Offline bench with real vocals: VoxSyncAlignFiles guide.wav dub.wav out.wav
+    juce_add_console_app(VoxSyncAlignFiles PRODUCT_NAME "VoxSyncAlignFiles")
+    target_sources(VoxSyncAlignFiles PRIVATE Tests/AlignFiles.cpp Source/AlignEngine.cpp)
+    target_include_directories(VoxSyncAlignFiles PRIVATE ${VOXSYNC_THIRDPARTY})
+    target_compile_definitions(VoxSyncAlignFiles PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(VoxSyncAlignFiles PRIVATE
+        juce::juce_audio_formats juce::juce_dsp juce::juce_gui_basics
+        juce::juce_recommended_config_flags)
 endif()
