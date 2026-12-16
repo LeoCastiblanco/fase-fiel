@@ -852,17 +852,11 @@ void HistoryView::paintGraph (juce::Graphics& g, juce::Rectangle<float> a)
 
 //==============================================================================
 NumbersView::NumbersView (VistaProcessor& p, const StereoView& s)
-    : proc (p), stereo (s), targets (p, "target", [] { juce::StringArray a; for (auto& t : lvis::targets) a.add (juce::String::fromUTF8 (t.pill)); return a; }(), 2)
+    : proc (p), stereo (s)
 {
-    targets.setTooltip (u8 ("El objetivo: a qué volumen y a qué pico máximo debe llegar tu canción según dónde la vas a subir. "
-                            "Cambia los colores, la franja de la gráfica y los consejos. No cambia el sonido."));
-    addAndMakeVisible (targets);
 }
 
-void NumbersView::resized()
-{
-    targets.setBounds (12, 344, getWidth() - 24, 150);
-}
+void NumbersView::resized() {}
 
 std::vector<NumbersView::Advice> NumbersView::makeAdvice (const lvis::Summary& s, const lvis::Target& t, const StereoState& st, bool hasSignal)
 {
@@ -906,13 +900,12 @@ std::vector<NumbersView::Advice> NumbersView::makeAdvice (const lvis::Summary& s
     if (out.empty())
         out.push_back ({ 0, u8 ("Todo en orden para ") + name + "." });
     std::stable_sort (out.begin(), out.end(), [] (const Advice& a, const Advice& b) { return a.level > b.level; });
-    if (out.size() > 2) out.resize (2);
+    if (out.size() > 3) out.resize (3);
     return out;
 }
 
 void NumbersView::update()
 {
-    targets.refresh();
     const auto& s = proc.getStats().get();
     if (++ticks % 10 == 1 || advice.empty())
         advice = makeAdvice (s, proc.currentTarget(), stereo.state(), s.integrated > -70.0f);
@@ -924,32 +917,32 @@ void NumbersView::paint (juce::Graphics& g)
     const auto& s = proc.getStats().get();
     const auto& t = proc.currentTarget();
     const float x = 16.0f, w = (float) getWidth() - 32.0f;
-    drawLabel (g, u8 ("INTEGRADO · TODA LA CANCIÓN"), x, 14.0f);
+    drawLabel (g, u8 ("INTEGRADO · TODA LA CANCIÓN"), x, 20.0f);
     const bool has = s.integrated > -70.0f;
     const float diff = s.integrated - t.lufs;
     const auto col = has ? targetColour (diff, t.tolerance) : text;
-    g.setFont (juce::Font (juce::FontOptions (46.0f)));
+    g.setFont (juce::Font (juce::FontOptions (54.0f)));
     const auto big = num (s.integrated);
-    drawText3D (g, big, juce::Rectangle<float> (x - 2, 30, w, 52), juce::Justification::centredLeft, col);
-    const float bwid = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (46.0f)), big);
+    drawText3D (g, big, juce::Rectangle<float> (x - 2, 36, w, 62), juce::Justification::centredLeft, col);
+    const float bwid = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (54.0f)), big);
     g.setFont (plain (13.0f));
     g.setColour (textDim);
-    g.drawText ("LUFS", juce::Rectangle<float> (x + bwid + 4, 58, 60, 16), juce::Justification::centredLeft, false);
+    g.drawText ("LUFS", juce::Rectangle<float> (x + bwid + 4, 72, 60, 16), juce::Justification::centredLeft, false);
 
     juce::String status;
     if (! has) status = u8 ("esperando sonido");
     else if (std::abs (diff) <= t.tolerance) status = u8 ("en el objetivo de ") + juce::String::fromUTF8 (t.name);
     else status = juce::String (std::abs (diff), 1).replaceCharacter ('.', ',') + (diff > 0 ? u8 (" dB arriba de ") : u8 (" dB abajo de ")) + juce::String::fromUTF8 (t.name);
     g.setColour (col);
-    g.fillEllipse (x, 89, 8, 8);
+    g.fillEllipse (x, 107, 8, 8);
     g.setFont (plain (12.0f));
-    g.drawText (status, juce::Rectangle<float> (x + 13, 84, w, 18), juce::Justification::centredLeft, false);
+    g.drawText (status, juce::Rectangle<float> (x + 13, 102, w, 18), juce::Justification::centredLeft, false);
 
-    drawLabel (g, u8 ("CORTO · 3 s"), x, 112.0f, 110.0f);
-    drawLabel (g, u8 ("MOMENTÁNEO"), x + 112.0f, 112.0f, 110.0f);
+    drawLabel (g, u8 ("CORTO · 3 s"), x, 136.0f, 110.0f);
+    drawLabel (g, u8 ("MOMENTÁNEO"), x + 112.0f, 136.0f, 110.0f);
     g.setFont (juce::Font (juce::FontOptions (28.0f)));
-    drawText3D (g, num (s.shortTerm), juce::Rectangle<float> (x - 1, 126, 110, 34), juce::Justification::centredLeft, text);
-    drawText3D (g, num (proc.isPaused() ? s.momentary : proc.getMomentaryNow()), juce::Rectangle<float> (x + 111, 126, 110, 34), juce::Justification::centredLeft, text);
+    drawText3D (g, num (s.shortTerm), juce::Rectangle<float> (x - 1, 150, 110, 34), juce::Justification::centredLeft, text);
+    drawText3D (g, num (proc.isPaused() ? s.momentary : proc.getMomentaryNow()), juce::Rectangle<float> (x + 111, 150, 110, 34), juce::Justification::centredLeft, text);
 
     float ceiling = t.truePeakMax;
     if (juce::String (t.name) == "Spotify" && s.integrated > t.lufs) ceiling = -2.0f;
@@ -964,20 +957,20 @@ void NumbersView::paint (juce::Graphics& g)
     };
     for (int i = 0; i < 6; ++i)
     {
-        const float y = 170.0f + (float) i * 25.0f;
-        g.setFont (plain (13.0f));
+        const float y = 214.0f + (float) i * 36.0f;
+        g.setFont (plain (14.0f));
         g.setColour (C (0xffcfd3da));
-        g.drawText (rows[i][0], juce::Rectangle<float> (x, y, w, 24), juce::Justification::centredLeft, false);
+        g.drawText (rows[i][0], juce::Rectangle<float> (x, y, w, 35), juce::Justification::centredLeft, false);
         g.setColour (i == 1 && s.truePeakMax > ceiling ? red : (i == 1 && s.truePeakMax > ceiling - 0.5f ? yellow : text));
-        g.drawText (rows[i][1], juce::Rectangle<float> (x, y, w, 24), juce::Justification::centredRight, false);
+        g.drawText (rows[i][1], juce::Rectangle<float> (x, y, w, 35), juce::Justification::centredRight, false);
         g.setColour (line);
-        g.fillRect (x, y + 24.0f, w, 1.0f);
+        g.fillRect (x, y + 35.0f, w, 1.0f);
     }
 
-    drawLabel (g, "OBJETIVO", x, 326.0f);
 
     // Advice box.
-    auto box = juce::Rectangle<float> (12, 502, (float) getWidth() - 24, (float) getHeight() - 512);
+    drawLabel (g, "CONSEJOS", x, 448.0f);
+    auto box = juce::Rectangle<float> (12, 470, (float) getWidth() - 24, (float) getHeight() - 482);
     const int worst = advice.empty() ? 0 : advice.front().level;
     const auto bc = worst == 2 ? red : worst == 1 ? accent : green;
     drawRecessed (g, box, 6.0f, C (0xff15171b));
@@ -1083,7 +1076,7 @@ VistaPanel::VistaPanel (VistaProcessor& p)
     resetButton.onClick = [this] { proc.resetMeasurements(); refreshNow(); };
     saveButton.setTooltip (u8 ("Guarda la medición en un archivo (.csv, se abre en Excel o Numbers): los números y el volumen de cada segundo."));
     saveButton.onClick = [this] { saveLog(); };
-    undoButton.setTooltip (u8 ("Deshace el último cambio (objetivo, vista, tiempo, espectro). Cmd+Z"));
+    undoButton.setTooltip (u8 ("Deshace el último cambio (tiempo de la gráfica, espectro). Cmd+Z"));
     redoButton.setTooltip (u8 ("Rehace lo que deshiciste. Cmd+Shift+Z"));
     undoButton.onClick = [this] { proc.undoManager.undo(); refreshNow(); };
     redoButton.onClick = [this] { proc.undoManager.redo(); refreshNow(); };

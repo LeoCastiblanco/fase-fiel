@@ -16,7 +16,7 @@ inline lach::HelpContent vistaHelp()
                 { u8 ("PAUSA"), u8 ("Congela la medición para leer los números con calma. El sonido sigue pasando. Otro clic: sigue midiendo.") },
                 { u8 ("REINICIAR"), u8 ("Borra todo lo medido (integrado, máximos, LRA, historia) y empieza de cero. Dale antes de poner la canción desde el principio.") },
                 { u8 ("GUARDAR"), u8 ("Guarda la medición en un archivo .csv (se abre en Excel o Numbers): el resumen y el volumen de cada segundo.") },
-                { u8 ("DESHACER / REHACER"), u8 ("Deshacen o rehacen el último cambio (objetivo, tiempo de la gráfica, forma del espectro). Con el teclado: Cmd+Z deshace, Cmd+Shift+Z rehace.") },
+                { u8 ("DESHACER / REHACER"), u8 ("Deshacen o rehacen el último cambio (tiempo de la gráfica, forma del espectro). Con el teclado: Cmd+Z deshace, Cmd+Shift+Z rehace.") },
                 { u8 ("Medidor de salida"), u8 ("Volumen que sale del plugin (el mismo que entra). Verde: bien. Amarillo: cerca del tope. Rojo: se pasa de 0 dB. "
                                                 "La luz CLIP queda encendida si se pasó; haz clic en ella para apagarla.") },
                 { u8 ("Nombre del plugin"), u8 ("Abre esta ayuda.") },
@@ -24,7 +24,7 @@ inline lach::HelpContent vistaHelp()
             } },
             { u8 ("Columna izquierda: los números"), {
                 { u8 ("Integrado (número grande)"), u8 ("El volumen promedio de toda la canción, en LUFS. Es el número que miran las plataformas. "
-                                                         "Verde: en el objetivo. Amarillo: un poco alto. Rojo: muy alto. Azul: bajo. Debajo te dice cuántos dB te faltan o te sobran.") },
+                                                         "El objetivo es −14 LUFS y máximo −1 dBTP (el de Spotify, YouTube, Tidal y Amazon). Verde: en el objetivo. Amarillo: un poco alto. Rojo: muy alto. Azul: bajo. Debajo te dice cuántos dB te faltan o te sobran.") },
                 { u8 ("Corto · 3 s"), u8 ("El volumen de los últimos 3 segundos. Sirve para comparar partes (verso contra coro).") },
                 { u8 ("Momentáneo"), u8 ("El volumen de este instante (0,4 segundos). Se mueve con cada golpe.") },
                 { u8 ("Rango dinámico (LRA)"), u8 ("Cuánto cambia el volumen entre las partes suaves y las fuertes, en LU. Pop y EDM: 3 a 7. Rock y acústico: 6 a 12. Muy alto: las partes suaves se pierden en el carro.") },
@@ -32,14 +32,12 @@ inline lach::HelpContent vistaHelp()
                 { u8 ("Pico \xe2\x86\x94 volumen (PLR)"), u8 ("La distancia entre el pico máximo y el volumen integrado. Mucho menos de 8 dB: la mezcla está aplastada por el limitador. Más de 10: con golpe.") },
                 { u8 ("Corto máximo / Momentáneo máximo"), u8 ("Lo más fuerte que llegó la canción en 3 segundos y en un instante.") },
                 { u8 ("Tiempo medido"), u8 ("Cuánto lleva midiendo. El integrado es confiable después de unos 10 segundos; lo ideal es la canción completa.") },
-                { u8 ("OBJETIVO"), u8 ("Dónde vas a subir la canción: Spotify −14, Apple −16, YouTube −14, Tidal −14, Amazon −14, Deezer −15, Club −8 (no es una regla, es una referencia), "
-                                       "Podcast −16, TV EBU −23 (Europa / Latinoamérica) o TV USA −24. Cambia los colores, la franja de la gráfica y los consejos.") },
                 { u8 ("Consejos (recuadro de abajo)"), u8 ("Lo más importante que deberías arreglar, en palabras. Rojo: problema. Dorado: revisa. Verde: todo bien.") },
             } },
             { u8 ("Historia de volumen"), {
                 { u8 ("Línea dorada"), u8 ("El volumen corto (3 s) a lo largo del tiempo. Lo más nuevo está a la derecha.") },
                 { u8 ("Línea gris"), u8 ("El volumen momentáneo (cada golpe).") },
-                { u8 ("Franja verde punteada"), u8 ("El objetivo que escogiste. Lo ideal es que la línea dorada pase por ahí en los coros.") },
+                { u8 ("Franja verde punteada"), u8 ("El objetivo de −14 LUFS. Lo ideal es que la línea dorada pase por ahí en los coros.") },
                 { u8 ("Barrita M (izquierda)"), u8 ("El volumen de este instante, con el color del objetivo.") },
                 { u8 ("1 min / 5 min / Canción"), u8 ("Cuánto tiempo ves: el último minuto, los últimos 5 minutos o todo desde que empezó a medir.") },
             } },

@@ -150,7 +150,6 @@ public:
 private:
     VistaProcessor& proc;
     const StereoView& stereo;
-    ChoicePills targets;
     std::vector<Advice> advice;
     int ticks = 0;
 };

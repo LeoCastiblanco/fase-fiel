@@ -191,7 +191,7 @@ int main (int argc, char** argv)
         s.integrated = -9.0f; s.truePeakMax = 0.2f; s.seconds = 60.0; s.lra = 4.0f;
         StereoState st; st.active = true; st.corr = -0.3f; st.balanceDb = 0.0f;
         auto a = NumbersView::makeAdvice (s, lvis::targets[0], st, true);
-        check (a.size() == 2 && a[0].level == 2 && a[0].text.contains ("pico real"), "1st: " + a[0].text);
+        check (a.size() >= 2 && a[0].level == 2 && a[0].text.contains ("pico real"), "1st: " + a[0].text);
         check (a[1].level == 2 && a[1].text.contains ("fase"), "2nd: " + a[1].text);
         s.truePeakMax = -1.5f; st.corr = 0.6f;
         a = NumbersView::makeAdvice (s, lvis::targets[0], st, true);
