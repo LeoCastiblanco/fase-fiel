@@ -66,6 +66,8 @@ CAPTURAR sigue funcionando igual. Si mueves el clip en la canción, vuelve a arr
 
 **Respiraciones:** el plugin ya no confunde las respiraciones de la guía con el canto (antes los coros quedaban antes de tiempo), y en los silencios el doble puede esperar lo que haga falta.
 
+**Notas largas y respiraciones del doble (prueba real de LEO, 16-dic):** si el doble sostiene la última nota de la frase más que la guía, la nota se toca entera a su velocidad (antes se recortaba). La respiración del doble conserva su largo y queda pegada justo antes de la palabra que sigue. Ningún doble se mueve más de 120 ms (la búsqueda mira ±250 ms, antes ±750 ms, que permitía confundir sílabas).
+
 **Estirado:** el doble queda fijo al inicio y al final de cada sílaba y entre medio va a una velocidad pareja, como los marcadores de warp de Ableton. **VOZ** (por defecto): consonantes más exactas. **SUAVE**: estirado espectral tipo Complex Pro (librería Signalsmith Stretch, licencia MIT, en ThirdParty/).
 
 **Shift + rueda** mueve la vista hacia los lados; **rueda (o Cmd + rueda)**: hacia adelante aleja, hacia atrás acerca, como en LACH Level.

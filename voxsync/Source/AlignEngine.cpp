@@ -18,7 +18,8 @@ namespace
 
     /** Band levels (dB) every 'hop' samples, then onset strength and normalisation. */
     std::vector<float> computeFeatures (const float* x, int length, double sr, int hop, int& numFrames,
-                                        std::vector<float>& loudness, const CancelFlag* cancel)
+                                        std::vector<float>& loudness, std::vector<uint8_t>& audible,
+                                        const CancelFlag* cancel)
     {
         const int order = sr > 50000.0 ? 11 : 10;
         const int fftSize = 1 << order;
@@ -99,6 +100,11 @@ namespace
                 lowShare[(size_t) t] = (float) (low / (all + 1.0e-12));
                 if (total[(size_t) t] > maxDb - 40.0f + 10.0f * std::log10 ((float) numBands)) loudFrames.push_back (total[(size_t) t]);
             }
+            // Anything you can hear (voice or breath), measured before breaths are muted.
+            audible.assign ((size_t) numFrames, 0);
+            for (int k = 0; k < numFrames; ++k)
+                audible[(size_t) k] = total[(size_t) k] <= maxDb - 42.0f ? 0
+                                    : (lowShare[(size_t) k] >= 0.25f ? 2 : 1);   // 2 = voiced (has the voice's low end)
             float singing = maxDb;
             if (! loudFrames.empty())
             {
@@ -201,8 +207,9 @@ Path findPath (const float* guide, int guideLength, const float* dub, int dubLen
     const int hop = hopFor (sampleRate);
     int n = 0, m = 0;
     std::vector<float> lg, ld;
-    const auto fg = computeFeatures (guide, guideLength, sampleRate, hop, n, lg, cancel);
-    const auto fd = computeFeatures (dub, dubLength, sampleRate, hop, m, ld, cancel);
+    std::vector<uint8_t> ag, ad;
+    const auto fg = computeFeatures (guide, guideLength, sampleRate, hop, n, lg, ag, cancel);
+    const auto fd = computeFeatures (dub, dubLength, sampleRate, hop, m, ld, ad, cancel);
     if (fg.empty() || fd.empty())
         return path;
 
@@ -290,6 +297,8 @@ Path findPath (const float* guide, int guideLength, const float* dub, int dubLen
     path.hop = hop;
     path.sampleRate = sampleRate;
     path.dubLoudness = ld;
+    path.dubAudible = ad;
+    path.guideLoudness = lg;
     path.dubStepForGuideStep.resize ((size_t) n);
     for (int k = 0; k < n; ++k)
         path.dubStepForGuideStep[(size_t) k] = count[(size_t) k] > 0 ? (float) (sum[(size_t) k] / count[(size_t) k]) : (float) k;
@@ -339,43 +348,84 @@ std::vector<double> buildTimeMap (const Path& path, const Settings& s)
         std::swap (a, b);
     }
 
-    // FUERZA, then keep time moving forward (never backwards). While the double sings, it may
-    // play at most 4x slower or faster (beyond that a voice sounds broken). In a silence it
-    // may wait or jump as much as needed: before, it could not wait long enough in a gap, so
-    // the next phrase of the double started early (before the guide).
+    // FUERZA, then keep time moving forward (never backwards), with rules that came from
+    // LEO's real session (2026-12-16):
+    //  - while the double sings it may only go 1.5x slower or faster (more sounds digital);
+    //  - when the guide's note has ended but the double still holds its note, the double plays
+    //    at normal speed: its long notes are never squeezed or cut;
+    //  - a breath plays at normal speed (never stretched or repeated);
+    //  - only in real silence may it wait or jump as much as needed.
     const double strength = juce::jlimit (0.0f, 1.0f, s.strength);
     const auto& loud = path.dubLoudness;
-    auto singingAt = [&loud] (double step)
+    const auto& aud = path.dubAudible;
+    const auto& gl = path.guideLoudness;
+    auto near = [] (const auto& v, double step, auto&& pred)
     {
-        if (loud.empty()) return true;
-        const int k = juce::jlimit (0, (int) loud.size() - 1, (int) std::lround (step));
-        // 5 ms either side: the very start of a word already counts as singing.
-        for (int d = -1; d <= 1; ++d)
+        const int k = juce::jlimit (0, (int) v.size() - 1, (int) std::lround (step));
+        for (int d = -1; d <= 1; ++d)   // 5 ms either side: the very start of a word already counts
         {
             const int kk = k + d;
-            if (kk >= 0 && kk < (int) loud.size() && loud[(size_t) kk] > 0.15f) return true;
+            if (kk >= 0 && kk < (int) v.size() && pred (v[(size_t) kk])) return true;
         }
         return false;
     };
-    for (int i = 0; i < n; ++i)
+    // Breaths of the double: air (no low end of a voice) lasting 60 ms or more. A short "s" or
+    // "t" stays part of its word.
+    std::vector<uint8_t> breathStep (loud.size(), 0);
+    if (aud.size() == loud.size())
     {
-        double v = i + strength * a[(size_t) i];
-        if (i > 0)
+        const int minRun = (int) std::lround (0.06 * path.sampleRate / juce::jmax (1, path.hop));
+        int k = 0;
+        const int total = (int) aud.size();
+        while (k < total)
         {
-            const double prev = map[(size_t) i - 1];
-            const bool singing = singingAt (prev);
-            v = juce::jlimit (prev + (singing ? 0.25 : 0.0), prev + (singing ? 4.0 : 16.0), v);
+            if (aud[(size_t) k] != 1) { ++k; continue; }
+            int e = k;
+            while (e < total && aud[(size_t) e] == 1) ++e;
+            if (e - k >= minRun)
+                for (int q = k; q < e; ++q) breathStep[(size_t) q] = 1;
+            k = e;
         }
-        map[(size_t) i] = v;
     }
-
-    // Like warp markers in Ableton: the double is pinned at the start and end of every
-    // syllable, and in between it plays at one even speed. Before, the speed changed in
-    // sudden jumps inside the notes, which is what sounded "digital".
-    if (! loud.empty())
+    auto singingAt = [&] (double step)
     {
-        const int m = (int) loud.size();
-        std::vector<uint8_t> event ((size_t) m, 0);
+        if (loud.empty()) return true;
+        const int k = juce::jlimit (0, (int) loud.size() - 1, (int) std::lround (step));
+        for (int d = -1; d <= 1; ++d)   // 5 ms either side: the very start of a word already counts
+        {
+            const int kk = k + d;
+            if (kk >= 0 && kk < (int) loud.size() && loud[(size_t) kk] > 0.15f && ! breathStep[(size_t) kk]) return true;
+        }
+        return false;
+    };
+    auto breathAt = [&] (double step)
+    {
+        if (breathStep.empty()) return false;
+        return breathStep[(size_t) juce::jlimit (0, (int) breathStep.size() - 1, (int) std::lround (step))] != 0;
+    };
+    auto guideSingingAt = [&] (int i) { return gl.empty() || near (gl, (double) i, [] (float x) { return x > 0.15f; }); };
+
+    const int tailSteps = (int) std::lround (0.4 * path.sampleRate / juce::jmax (1, path.hop));
+    int lastGuideSinging = -1000000;
+    // Steps where the guide is in a real pause (silent for 250 ms or more), not a gap between words.
+    std::vector<uint8_t> guidePause ((size_t) n, 0);
+    {
+        const int minPause = (int) std::lround (0.25 * path.sampleRate / juce::jmax (1, path.hop));
+        int k = 0;
+        while (k < n)
+        {
+            if (guideSingingAt (k)) { ++k; continue; }
+            int e = k;
+            while (e < n && ! guideSingingAt (e)) ++e;
+            if (e - k >= minPause || e == n)
+                for (int q = k; q < e; ++q) guidePause[(size_t) q] = 1;
+            k = e;
+        }
+    }
+    // Syllable starts and note ends of the double (its own steps), used below.
+    const int m = (int) loud.size();
+    std::vector<uint8_t> event ((size_t) m, 0), noteStart ((size_t) m, 0);
+    {
         auto rise = [&loud, m] (int t) { return t >= 3 && t < m ? loud[(size_t) t] - loud[(size_t) t - 3] : 0.0f; };
         for (int t = 1; t < m; ++t)
         {
@@ -388,7 +438,114 @@ std::vector<double> buildTimeMap (const Path& path, const Settings& s)
             for (int d = 1; d <= 8 && fade; ++d)   // and stays down for 40 ms: a real note end, not a dip
                 if (t + d < m && loud[(size_t) (t + d)] > 0.5f) fade = false;
             if (crossing || peak || fade) event[(size_t) t] = 1;
+            if (crossing || (peak && rise (t) > 0.2f)) noteStart[(size_t) t] = 1;   // clear new notes only
         }
+    }
+    auto noteStartBetween = [&noteStart, m] (double from, double to)
+    {
+        for (int t = juce::jlimit (0, m, (int) std::ceil (from)); t <= juce::jlimit (-1, m - 1, (int) std::ceil (to)); ++t)
+            if (noteStart[(size_t) t]) return true;
+        return false;
+    };
+
+    std::vector<uint8_t> held ((size_t) n, 0);
+    const int maxNoteSteps = (int) std::lround (2.0 * path.sampleRate / juce::jmax (1, path.hop));
+    for (int i = 0; i < n; ++i)
+    {
+        if (guideSingingAt (i)) lastGuideSinging = i;
+        double v = i + strength * a[(size_t) i];
+        if (i > 0)
+        {
+            if (guidePause[(size_t) i] && ! guidePause[(size_t) i - 1])
+            {
+                // The guide's phrase just ended. If the double was squeezed to end with it (its
+                // last note cut short), play that whole note at its own speed from where it
+                // started instead, so held notes are never cut.
+                int j = i - 1;
+                while (j > 0 && i - j < tailSteps && ! singingAt (map[(size_t) j])) --j;
+                if (singingAt (map[(size_t) j]))
+                {
+                    int k0 = j;
+                    while (k0 > 0 && j - k0 < maxNoteSteps && singingAt (map[(size_t) k0 - 1])
+                           && ! noteStartBetween (map[(size_t) k0 - 1], map[(size_t) k0]))
+                        --k0;
+                    for (int q = k0 + 1; q < i; ++q)
+                    {
+                        map[(size_t) q] = juce::jmin (map[(size_t) q], map[(size_t) k0] + (double) (q - k0));
+                        held[(size_t) q] = 1;
+                    }
+                }
+            }
+            const double prev = map[(size_t) i - 1];
+            if (singingAt (prev))
+            {
+                // Only the note that was sounding when the guide stopped (never the next phrase).
+                const bool heldNote = guidePause[(size_t) i] && i - lastGuideSinging <= maxNoteSteps
+                                       && (held[(size_t) i - 1] || ! guidePause[(size_t) i - 1]);
+                if (heldNote)
+                {
+                    v = map[(size_t) i - 1] + 1.0;
+                    held[(size_t) i] = 1;
+                }
+                else
+                    v = juce::jlimit (prev + 0.25, prev + 4.0, v);   // at most 4x slower/faster while singing
+            }
+            else
+                v = juce::jlimit (prev, prev + 16.0, v);            // silence or breath: wait or jump
+                                                                    // (breaths are placed further down)
+        }
+        map[(size_t) i] = v;
+    }
+
+    // Never move the double further than a real double can be off (a held note may run longer).
+    {
+        const double maxMove = juce::jmax (1.0, s.maxMoveSeconds * path.sampleRate / juce::jmax (1, path.hop));
+        for (int i = 0; i < n; ++i)
+            if (! held[(size_t) i])
+                map[(size_t) i] = juce::jlimit ((double) i - maxMove, (double) i + maxMove, map[(size_t) i]);
+        for (int i = 1; i < n; ++i)
+            map[(size_t) i] = juce::jmax (map[(size_t) i], map[(size_t) i - 1]);   // still never backwards
+    }
+
+    // A breath belongs to the word after it: it ends right where that word starts and keeps its
+    // own length. The silence before it absorbs the move. (Before, the breath was stretched or
+    // left behind, which sounded like the double coming in early.)
+    {
+        auto isBreath = [&] (double pos) { return breathAt (pos) && ! singingAt (pos); };
+        int i = n - 1;
+        while (i > 0)
+        {
+            // The first sung step of a phrase whose double has a breath just before it (up to 60 ms).
+            int gap = 0;
+            if (singingAt (map[(size_t) i]) && ! singingAt (map[(size_t) i - 1]))
+                for (int g = 1; g <= 12 && gap == 0; ++g)
+                    if (isBreath (map[(size_t) i] - g)) gap = g;
+            if (gap == 0)
+            {
+                --i;
+                continue;
+            }
+            const int e = i;
+            int k = e - 1;
+            // Walk the breath backwards at its own speed, as long as the guide's pause leaves room.
+            while (k > 0 && (e - k <= gap || isBreath (map[(size_t) e] - (double) (e - k))) && ! singingAt (map[(size_t) k - 1]))
+            {
+                map[(size_t) k] = map[(size_t) e] - (double) (e - k);
+                --k;
+            }
+            map[(size_t) k] = juce::jmin (map[(size_t) k], map[(size_t) k + 1]);
+            // Before the breath: silence waits (never runs into the breath or backwards).
+            for (int q = k - 1; q >= 0 && map[(size_t) q] > map[(size_t) q + 1]; --q)
+                map[(size_t) q] = map[(size_t) q + 1];
+            i = k - 1;
+        }
+    }
+
+    // Like warp markers in Ableton: the double is pinned at the start and end of every
+    // syllable, and in between it plays at one even speed. Before, the speed changed in
+    // sudden jumps inside the notes, which is what sounded "digital".
+    if (! loud.empty())
+    {
         std::vector<uint8_t> anchor ((size_t) n, 0);
         anchor[0] = 1; anchor[(size_t) n - 1] = 1;
         for (int i = 1; i < n; ++i)

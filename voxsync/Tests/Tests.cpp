@@ -343,6 +343,94 @@ namespace
         }
     }
 
+    /** LEO's real session (2026-12-16): phrases with real pauses, the double holds the last note
+        of each phrase longer than the guide, and breathes audibly before each phrase. The held
+        notes must not be cut and the breaths must keep their length, right before the words. */
+    void testRealSession (double sr)
+    {
+        std::cout << "Engine: held phrase endings and breaths of the double (" << sr << " Hz)" << std::endl;
+        for (uint64_t seed : { 41u, 42u })
+        {
+            juce::Random rng ((juce::int64) seed);
+            Takes t;
+            std::vector<int> phraseFirst, phraseLast;
+            double pos = 0.5;
+            while (pos < 12.0)
+            {
+                phraseFirst.push_back ((int) t.guide.size());
+                const int count = 3 + rng.nextInt (4);
+                for (int k = 0; k < count; ++k)
+                {
+                    const double len = k == count - 1 ? 0.5 + 0.4 * rng.nextDouble() : 0.12 + 0.2 * rng.nextDouble();
+                    t.guide.push_back ({ pos, len, 170.0 + 120.0 * rng.nextDouble(), rng.nextInt (5), 0.8f });
+                    pos += len + 0.05 + 0.06 * rng.nextDouble();
+                }
+                phraseLast.push_back ((int) t.guide.size() - 1);
+                pos += 0.7 + 0.3 * rng.nextDouble();
+            }
+            double prevEnd = 0.0;
+            for (size_t k = 0; k < t.guide.size(); ++k)
+            {
+                Syllable d = t.guide[k];
+                d.start = juce::jmax (prevEnd + 0.02, d.start + (rng.nextDouble() * 2.0 - 1.0) * 0.04);
+                const bool last = std::find (phraseLast.begin(), phraseLast.end(), (int) k) != phraseLast.end();
+                d.length = last ? t.guide[k].length + 0.25 : t.guide[k].length * (0.9 + 0.2 * rng.nextDouble());
+                d.gain = 0.5f;
+                t.dub.push_back (d);
+                prevEnd = d.start + d.length + 0.03;
+            }
+            t.length = (int) (14.0 * sr);
+            auto guide = sing (t.guide, sr, t.length, 11, 1.0f);
+            auto dub = sing (t.dub, sr, t.length, 12, 0.6f);
+            addBreaths (guide, t.guide, sr, seed + 100, 0.4f, 0.4);
+            addBreaths (dub, t.dub, sr, seed + 200, 0.5f, 0.4);
+            AlignEngine::Settings s;
+            const auto aligned = AlignEngine::align (guide.data(), t.length, dub.data(), t.length, sr, s);
+
+            const auto eo = envelope (aligned, sr), ed = envelope (dub, sr);
+            const float thr = *std::max_element (ed.begin(), ed.end()) - 24.0f;
+            // Held notes: how long the double keeps singing after the guide's last note ends.
+            double heldIn = 0.0, heldOut = 0.0;
+            for (size_t p = 0; p < phraseLast.size(); ++p)
+            {
+                const auto& g = t.guide[(size_t) phraseLast[p]];
+                const auto& d = t.dub[(size_t) phraseLast[p]];
+                heldIn += (d.start + d.length) - (g.start + g.length);
+                int ms = (int) ((g.start + g.length) * 1000.0);
+                while (ms < (int) eo.size() - 1 && eo[(size_t) ms] > thr) ++ms;
+                heldOut += ms / 1000.0 - (g.start + g.length);
+            }
+            heldIn /= (double) phraseLast.size(); heldOut /= (double) phraseLast.size();
+            // Breaths: length of sound (above -45 dB) right before each phrase, in the double and in the result.
+            const float breathThr = *std::max_element (ed.begin(), ed.end()) - 36.0f;
+            double breathErr = 0.0; int nb = 0;
+            auto soundMs = [breathThr] (const std::vector<float>& e, double from, double to)
+            {
+                int c = 0;
+                for (int k = juce::jmax (0, (int) (from * 1000)); k < juce::jmin ((int) e.size(), (int) (to * 1000)); ++k)
+                    if (e[(size_t) k] > breathThr) ++c;
+                return c / 1000.0;
+            };
+            for (size_t p = 1; p < phraseFirst.size(); ++p)
+            {
+                const auto& dl = t.dub[(size_t) phraseLast[p - 1]];
+                const auto& gl = t.guide[(size_t) phraseLast[p - 1]];
+                const double inLen = soundMs (ed, dl.start + dl.length + 0.1, t.dub[(size_t) phraseFirst[p]].start - 0.01);
+                const double outLen = soundMs (eo, juce::jmax (gl.start + gl.length, dl.start + dl.length) + 0.1, t.guide[(size_t) phraseFirst[p]].start - 0.01);
+                breathErr += std::abs (outLen - inLen); ++nb;
+            }
+            breathErr /= juce::jmax (1, nb);
+            double mean, mx;
+            stats (onsetErrors (aligned, t.guide, sr), mean, mx);
+            std::cout << "         held note after the guide stops: double " << (int) (heldIn * 1000) << " ms -> result "
+                      << (int) (heldOut * 1000) << " ms; breath length change " << (int) (breathErr * 1000)
+                      << " ms avg; syllables " << mean << " ms avg / " << mx << " max" << std::endl;
+            check (heldOut > 0.8 * heldIn, "the double's held phrase endings are not cut");
+            check (breathErr < 0.04, "the double's breaths keep their length, right before the words");
+            check (mean < 6.0, "syllables still land on the guide");
+        }
+    }
+
     /** Runs the plugin like a host: the dub on the main input, the guide on the sidechain. */
     void testPlugin (const juce::String& screenshot)
     {
@@ -944,6 +1032,7 @@ int main (int argc, char** argv)
     testEngine (44100.0);
     testEngine (48000.0);
     testBreaths (48000.0);
+    testRealSession (48000.0);
     if (juce::SystemStats::getEnvironmentVariable ("ONLY_ENGINE", {}).isNotEmpty()) return failures == 0 ? 0 : 1;
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
     testLinkedGuide (argc > 1 ? juce::String (argv[1]) : juce::String());

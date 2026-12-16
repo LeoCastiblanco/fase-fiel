@@ -6,7 +6,7 @@ namespace
 {
     constexpr double maxCaptureSeconds = 600.0; // 10 minutes: a whole song
     constexpr double minCaptureSeconds = 0.5;
-    constexpr double maxShiftSeconds = 0.75;
+    constexpr double maxShiftSeconds = 0.25;
 
     /** All copies of the plugin share this: which copy is the GUIA. */
     struct GuideRegistry

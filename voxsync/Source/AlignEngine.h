@@ -21,7 +21,8 @@ namespace AlignEngine
     {
         float strength    = 1.0f;  // 0 = untouched, 1 = fully aligned to the guide
         float flexibility = 0.6f;  // 0 = only broad moves, 1 = follows every little detail
-        double maxShiftSeconds = 0.75; // how far a word may be moved
+        double maxShiftSeconds = 0.25; // how far the analysis looks for the matching word
+        double maxMoveSeconds  = 0.12; // the most a double is ever moved (real doubles are never further off)
         bool smoothStretch = false;    // ESTIRADO: false = VOZ (grain method, sharpest consonants),
                                        // true = SUAVE (spectral, like Ableton's Complex Pro)
     };
@@ -31,6 +32,8 @@ namespace AlignEngine
     {
         std::vector<float> dubStepForGuideStep;
         std::vector<float> dubLoudness;   // per dub step: 0 silence (or breath) .. 1 singing
+        std::vector<uint8_t> dubAudible;  // per dub step: 0 silence, 1 air (breath, "s"), 2 voice
+        std::vector<float> guideLoudness; // per guide step, like dubLoudness
         int hop = 0;           // samples per step
         double sampleRate = 0.0;
         bool isValid() const noexcept { return hop > 0 && ! dubStepForGuideStep.empty(); }
