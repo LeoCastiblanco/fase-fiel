@@ -655,6 +655,101 @@ void testPlugin (const juce::String& screenshot)
             check (dropped.getStage() == LevelProcessor::Stage::ready && std::abs (dropped.getCaptureOrigin() - off2) <= 120,
                    "it also finds a clip placed anywhere, starting play near the end");
         }
+        // Regression (LEO 2026-12-16: a dropped file stayed "listening" forever and could not be edited).
+        {
+            // 1) It can be edited right away, while it still looks for its place.
+            dropped.loadFile (wavFile);
+            dropped.waitUntilIdle (60000);
+            LevelProcessor::Display d0; int g0 = -1;
+            dropped.getDisplay (d0, g0);
+            const bool editable = dropped.getStage() == LevelProcessor::Stage::locating && dropped.canEdit();
+            const int mid = (int) d0.curveDb.size() / 2;
+            const int piece = dropped.cutRange (mid - 40, mid + 40);
+            if (piece >= 0) dropped.setBreathOffset (piece, 5.0f);
+            dropped.runBackgroundNow();
+            LevelProcessor::Display d1; int g1 = -1;
+            dropped.getDisplay (d1, g1);
+            const bool edited = piece >= 0 && d1.curveDb.size() == d0.curveDb.size()
+                                && std::abs (d1.curveDb[(size_t) mid] - d0.curveDb[(size_t) mid] - 5.0f) < 0.5f;
+            std::cout << "         dropped file: editable while locating " << editable << ", edit applied " << edited << std::endl;
+            check (editable && edited, "a dropped file can be edited at once, before PLAY finds its place");
+
+            // 2) TRANSIENTES turned up does not stop it from finding its place (edit is kept).
+            dropped.apvts.getParameter ("trans")->setValueNotifyingHost (1.0f);
+            head.playing = true;
+            for (int s2 = (int) (5.0 * sr); s2 < length && dropped.getStage() == LevelProcessor::Stage::locating; s2 += block)
+            {
+                head.pos = songOffset + s2;
+                const int nn = juce::jmin (block, length - s2);
+                buf.setSize (2, nn, false, false, true);
+                for (int i = 0; i < nn; ++i) { buf.setSample (0, i, inL (s2 + i)); buf.setSample (1, i, inR (s2 + i)); }
+                dropped.processBlock (buf, midi);
+                if ((s2 / block) % 4 == 0) { dropped.runBackgroundNow(); juce::Thread::sleep (2); }
+            }
+            head.playing = false;
+            dropped.waitUntilIdle (10000);
+            dropped.apvts.getParameter ("trans")->setValueNotifyingHost (0.5f);
+            dropped.runBackgroundNow();
+            LevelProcessor::Display d2; int g2 = -1;
+            dropped.getDisplay (d2, g2);
+            const bool kept = d2.curveDb.size() == d0.curveDb.size() && std::abs (d2.curveDb[(size_t) mid] - d0.curveDb[(size_t) mid] - 5.0f) < 0.5f;
+            check (dropped.getStage() == LevelProcessor::Stage::ready && std::abs (dropped.getCaptureOrigin() - songOffset) <= 120 && kept,
+                   "with TRANSIENTES at +100 it still finds its place, and the edit made before is kept");
+        }
+        {
+            // 3) A dense instrument (strummed chords, only a few dB of rise and fall) is found too.
+            juce::Random rng (5);
+            const int len3 = (int) (20.0 * sr);
+            std::vector<float> dense ((size_t) len3);
+            double ph[3] = { 0, 0, 0 };
+            float lp = 0.0f;
+            for (int i = 0; i < len3; ++i)
+            {
+                const int chord = (int) (i / (0.5 * sr));
+                const double t = std::fmod (i / sr, 0.5);
+                const double lvl = 0.25 * (1.0 + 0.35 * std::sin (chord * 1.7)) * (0.75 + 0.25 * std::exp (-t * 6.0));
+                const double base = 110.0 * std::pow (2.0, ((chord * 5) % 12) / 12.0);
+                double v = 0;
+                for (int k = 0; k < 3; ++k)
+                {
+                    ph[k] += base * (k == 0 ? 1.0 : (k == 1 ? 1.26 : 1.5)) / sr;
+                    v += 2.0 * (ph[k] - std::floor (ph[k])) - 1.0;
+                }
+                lp = 0.85f * lp + 0.15f * (float) v;
+                dense[(size_t) i] = (float) (lvl * lp / 3.0) + 0.002f * (rng.nextFloat() * 2 - 1);
+            }
+            auto denseFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("lach-even-dense.wav");
+            {
+                juce::WavAudioFormat wav;
+                std::unique_ptr<juce::OutputStream> os (denseFile.createOutputStream().release());
+                std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), sr, 2, 32, {}, 0));
+                os.release();
+                juce::AudioBuffer<float> b (2, len3);
+                for (int i = 0; i < len3; ++i) { b.setSample (0, i, dense[(size_t) i]); b.setSample (1, i, dense[(size_t) i]); }
+                w->writeFromAudioSampleBuffer (b, 0, len3);
+            }
+            dropped.loadFile (denseFile);
+            dropped.waitUntilIdle (60000);
+            const juce::int64 off3 = (juce::int64) (10.0 * sr) + 33;
+            head.playing = true;
+            double heard3 = 0;
+            for (int s3 = (int) (4.0 * sr); s3 < len3 && dropped.getStage() == LevelProcessor::Stage::locating; s3 += block)
+            {
+                head.pos = off3 + s3;
+                const int nn = juce::jmin (block, len3 - s3);
+                buf.setSize (2, nn, false, false, true);
+                for (int i = 0; i < nn; ++i) { buf.setSample (0, i, dense[(size_t) (s3 + i)]); buf.setSample (1, i, dense[(size_t) (s3 + i)]); }
+                dropped.processBlock (buf, midi);
+                if ((s3 / block) % 4 == 0) { dropped.runBackgroundNow(); juce::Thread::sleep (2); }
+                heard3 = (s3 - 4.0 * sr) / sr;
+            }
+            head.playing = false;
+            dropped.waitUntilIdle (10000);
+            std::cout << "         dense instrument: found start " << dropped.getCaptureOrigin() << " (real " << off3 << ") after " << heard3 << " s" << std::endl;
+            check (dropped.getStage() == LevelProcessor::Stage::ready && std::abs (dropped.getCaptureOrigin() - off3) <= 120,
+                   "a dense instrument (little rise and fall) also finds its place");
+            denseFile.deleteFile();
+        }
         wavFile.deleteFile();
     }
 

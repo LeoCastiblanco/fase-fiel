@@ -18,6 +18,8 @@ public:
     ~LevelProcessor() override;
 
     enum class Stage { empty, armed, capturing, analysing, loading, locating, ready, failed };
+    // Editing works once the take is analysed, also while a dropped file looks for its place.
+    bool canEdit() const { const auto st = stage.load(); return st == Stage::ready || st == Stage::locating; }
 
     //==============================================================================
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;

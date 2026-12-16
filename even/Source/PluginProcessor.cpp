@@ -94,6 +94,8 @@ void LevelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     process (buffer, midi);
 
     // TRANSIENTES: makes every attack stronger or softer (volume only, live).
+    // Not while a dropped file is looking for its place: the song must sound like the file.
+    if (stage.load() != Stage::locating)
     {
         const float t = transParam->load() / 100.0f;
         const int numCh = juce::jmin (2, getTotalNumOutputChannels());
@@ -721,7 +723,7 @@ void LevelProcessor::applyUndoState (const UndoState& u)
         }
     }
     if (segs) markEdited();
-    if (stage.load() == Stage::ready) rebuildCurve();
+    if (stage.load() == Stage::ready || stage.load() == Stage::locating) rebuildCurve();
     committed = seen = captureUndoState();
     haveCommitted = true;
     seenSince = juce::Time::getMillisecondCounter();
@@ -833,6 +835,12 @@ void LevelProcessor::timerCallback()
     if (st == Stage::locating)
     {
         collectLocateFrames();
+        // You can already edit while it looks for its place: knobs redraw the line.
+        if (! busy.load() && (curveDirty || ! juce::approximatelyEqual (amountParam->load(), lastAmount)
+                              || ! juce::approximatelyEqual (levelParam->load(), lastLevel)
+                              || ! juce::approximatelyEqual (transParam->load(), lastTrans)
+                              || ! juce::approximatelyEqual (speedParam->load(), lastSpeed)))
+            rebuildCurve();
         return;
     }
     if (st != Stage::ready) return;
@@ -1193,7 +1201,8 @@ void LevelProcessor::launchLocate()
     // Only listen to a window where something is sung (not just silence).
     float lo = 1e9f, hi = -1e9f;
     for (auto v : liveEnv) { lo = juce::jmin (lo, v); hi = juce::jmax (hi, v); }
-    if (hi - lo < 15.0f || hi < -70.0f) return;
+    // Instruments can be dense (little rise and fall), so a 6 dB swing is enough to compare.
+    if (hi - lo < 6.0f || hi < -70.0f) return;
 
     busy = true;
     // The last 10 s at most: plenty to recognise the place, and quick to search.

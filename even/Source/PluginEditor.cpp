@@ -467,8 +467,8 @@ void LevelScreen::paint (juce::Graphics& g)
     if (st == Stage::locating)
     {
         const auto secs = proc.getLocateSeconds();
-        const auto text = secs < 0.5 ? juce::String::fromUTF8 ("AUDIO CARGADO · DALE PLAY EN CUALQUIER PARTE DE LA CANCIÓN")
-                                     : juce::String::fromUTF8 ("ESCUCHANDO DÓNDE VA EL AUDIO... ") + juce::String ((int) secs) + " s";
+        const auto text = secs < 0.5 ? juce::String::fromUTF8 ("LISTO PARA EDITAR · DALE PLAY PARA QUE SUENE NIVELADO")
+                                     : juce::String::fromUTF8 ("LISTO PARA EDITAR · UBICÁNDOLO EN LA CANCIÓN... ") + juce::String ((int) secs) + " s";
         g.setFont (wide (12.0f, 0.15f));
         const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 40.0f;
         const auto r = juce::Rectangle<float> (w.getCentreX() - tw * 0.5f, w.getY() + 8.0f, tw, 28.0f);
@@ -556,7 +556,7 @@ void LevelScreen::mouseDown (const juce::MouseEvent& e)
     voicePending = false;
     panAnchor = -1.0;
     cmdPending = drawingHand = false;
-    if (proc.getStage() != Stage::ready) return;
+    if (! proc.canEdit()) return; // also while a dropped file looks for its place
     if (e.mods.isCommandDown() && e.mods.isPopupMenu())
     {
         // Cmd + right-click: rub out what was drawn on the white line, in what is on screen.
@@ -730,7 +730,7 @@ void LevelScreen::mouseUp (const juce::MouseEvent& e)
 
 void LevelScreen::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (proc.getStage() == Stage::ready)
+    if (proc.canEdit())
     {
         int s = segmentAt (e.position.x, true);
         if (s < 0) s = voicePieceAtX (e.position.x);
@@ -750,9 +750,9 @@ void LevelScreen::mouseDoubleClick (const juce::MouseEvent& e)
 
 void LevelScreen::mouseMove (const juce::MouseEvent& e)
 {
-    const int s = proc.getStage() == Stage::ready ? voicePieceAtX (e.position.x) : -1;
+    const int s = proc.canEdit() ? voicePieceAtX (e.position.x) : -1;
     setMouseCursor (s >= 0 ? juce::MouseCursor::UpDownResizeCursor
-                           : (proc.getStage() == Stage::ready ? juce::MouseCursor::IBeamCursor : juce::MouseCursor::NormalCursor));
+                           : (proc.canEdit() ? juce::MouseCursor::IBeamCursor : juce::MouseCursor::NormalCursor));
     if (s != hovered) { hovered = s; repaint(); }
 }
 
@@ -982,7 +982,7 @@ juce::String LevelPanel::statusText() const
     {
         case Stage::empty:     return juce::String::fromUTF8 ("CAPTURA O ARRASTRA EL INSTRUMENTO");
         case Stage::loading:   return juce::String::fromUTF8 ("CARGANDO EL AUDIO...");
-        case Stage::locating:  return juce::String::fromUTF8 ("AUDIO CARGADO · DALE PLAY");
+        case Stage::locating:  return juce::String::fromUTF8 ("LISTO PARA EDITAR · DALE PLAY");
         case Stage::armed:     return juce::String::fromUTF8 ("LISTO · DALE PLAY");
         case Stage::capturing: return "GRABANDO " + timeString (secs) + " · STOP AL FINAL";
         case Stage::analysing: return "ANALIZANDO " + timeString (secs) + "...";
