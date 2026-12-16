@@ -33,7 +33,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WallProcessor::createLayout(
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "look", 1 }, "Lookahead", la, 5.0f, attr ("ms", ms)));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "clip", 1 }, "Clip", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f, attr ("%", pct)));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "body", 1 }, "Cuerpo", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f, attr ("%", pct)));
-    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "lowprot", 1 }, "Graves", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.3f, attr ("%", pct)));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "lowprot", 1 }, "Graves", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.5f, attr ("%", pct)));
     NormalisableRange<float> lf (40.0f, 200.0f, 1.0f); lf.setSkewForCentre (100.0f);
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "lowfreq", 1 }, "Frec. Graves", lf, 100.0f,
                                                   attr ("Hz", [] (float v, int) { return String (roundToInt (v)) + " Hz"; })));

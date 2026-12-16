@@ -2,7 +2,6 @@
 //
 //  in ─┬─ input meters (true peak, LUFS)
 //      ├─ DRIVE (gain into the wall)
-//      ├─ GRAVES pre-stage: LR4 split, gentle peak control of the sub band only
 //      ├─ CUERPO: soft upward compression of quiet passages
 //      ├─ oversampling up (2x/4x/8x, linear-phase FIR) → soft CLIP → down
 //      ├─ main look-ahead limiter (true-peak detection, adaptive release, phase-aware link)
@@ -27,7 +26,7 @@ struct Params
     float lookaheadMs = 5.0f;   // 0.5 ... 10
     float clip = 0.0f;          // 0 ... 1   how much of the job the soft clipper takes
     float body = 0.0f;          // 0 ... 1   upward compression
-    float lowProtect = 0.3f;    // 0 ... 1   bass protection
+    float lowProtect = 0.5f;    // 0 ... 1   extra bass protection (a base amount is always on)
     float lowFreq = 100.0f;     // Hz
     float link = 1.0f;          // 0 ... 1
     Mode mode = Mode::clean;
@@ -54,7 +53,7 @@ struct Meters
     std::atomic<float> inTp { 0.0f }, outTp { 0.0f }, inTpMax { 0.0f }, outTpMax { 0.0f };
     std::atomic<float> outPeak[2] {};
     std::atomic<float> momentary { -150.0f }, shortTerm { -150.0f }, integrated { -150.0f }, inShortTerm { -150.0f };
-    std::atomic<float> matchDb { 0.0f }, bodyDb { 0.0f }, lowDb { 0.0f };
+    std::atomic<float> matchDb { 0.0f }, bodyDb { 0.0f };
     std::atomic<bool> clipped { false };
     std::atomic<int> safetyHits { 0 };      // samples the last safety had to touch (should stay 0)
 
@@ -100,9 +99,6 @@ private:
     TruePeakDetector inTpDet[2], outTpDet[2];
     DelayLine deltaDelay[2];
 
-    // GRAVES pre-stage.
-    juce::dsp::LinkwitzRileyFilter<float> xover;
-    float lowEnv = -150.0f, lowAvg = -40.0f, lowGr = 0.0f, lowMix = 0.0f;
     // CUERPO.
     float bodyMs = 0.0f, bodyRef = -30.0f, bodyGain = 0.0f;
     // Analysis for the limiter: bass share and correlation.
@@ -115,8 +111,7 @@ private:
     float clipThresh = 1.0f, clipKnee = 0.6f;
 
     // Coefficients that depend on the sample rate.
-    float kLowAtt = 0, kLowRel = 0, kLowAvg = 0, kLowGrA = 0, kLowGrR = 0, kMix = 0,
-          kBodyDet = 0, kBodyRef = 0, kBodyGain = 0, kAna = 0, kCorr = 0, kMatch = 0;
+    float kBodyDet = 0, kBodyRef = 0, kBodyGain = 0, kAna = 0, kCorr = 0, kMatch = 0;
 
     // History.
     int histCounter = 0, histEvery = 800;

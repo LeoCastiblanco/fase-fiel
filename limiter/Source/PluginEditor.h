@@ -80,7 +80,7 @@ private:
     WallProcessor& proc;
     juce::TextButton resetButton { "REINICIAR" };
     float gr = 0, grMax = 0, grShown = 0;
-    float m = -150, s = -150, i = -150, tp = 0, tpMax = 0, inTp = 0, match = 0, body = 0, low = 0;
+    float m = -150, s = -150, i = -150, tp = 0, tpMax = 0, inTp = 0, match = 0, body = 0;
 };
 
 //==============================================================================

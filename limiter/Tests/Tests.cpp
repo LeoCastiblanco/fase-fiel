@@ -1,7 +1,7 @@
 // LACH Wall tests.
 //   LACHWallTests                       -> runs every check (exit code = failures)
 //   LACHWallTests shot.png              -> also renders the interface (and shot-ayuda.png via LACH_HELP_SHOT)
-//   LACHWallTests render in.wav out.wav [mode 0-3] [driveDb] [clip 0-1] [body 0-1] [ceilingDb] [os 0-3] [graves 0-1]
+//   LACHWallTests render in.wav out.wav [mode 0-3] [driveDb] [clip 0-1] [body 0-1] [ceilingDb] [os 0-3] [graves 0-1] [releaseMs] [lookaheadMs]
 //                                       -> processes a WAV file (for listening tests)
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
@@ -344,6 +344,8 @@ int renderFile (const juce::StringArray& args)
     setParam (p, "ceiling", args.size() > 8 ? args[8].getFloatValue() : -1.0f);
     setParam (p, "os", args.size() > 9 ? args[9].getFloatValue() : 2.0f);
     setParam (p, "lowprot", args.size() > 10 ? args[10].getFloatValue() : 0.3f);
+    if (args.size() > 11) setParam (p, "release", args[11].getFloatValue());
+    if (args.size() > 12) setParam (p, "look", args[12].getFloatValue());
     p.setRateAndBufferSizeDetails (reader->sampleRate, 512);
     p.prepareToPlay (reader->sampleRate, 512);
     const int lat = p.getLatencySamples();

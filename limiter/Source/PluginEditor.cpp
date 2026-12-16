@@ -399,7 +399,7 @@ void NumbersPanel::update()
     grShown = gr < grShown ? gr : grShown + 0.35f * (gr - grShown);
     m = mt.momentary.load(); s = mt.shortTerm.load(); i = mt.integrated.load();
     tp = lwall::gainToDb (mt.outTp.load()); tpMax = lwall::gainToDb (mt.outTpMax.load()); inTp = lwall::gainToDb (mt.inTpMax.load());
-    match = mt.matchDb.load(); body = mt.bodyDb.load(); low = mt.lowDb.load();
+    match = mt.matchDb.load(); body = mt.bodyDb.load();
     repaint();
 }
 
@@ -456,7 +456,7 @@ void NumbersPanel::paint (juce::Graphics& g)
     row ("TRUE PEAK SALIDA", dbNum (tpMax), u8 ("dBTP máx"), tpMax > proc.apvts.getRawParameterValue ("ceiling")->load() + 0.05f ? red : green, false);
     row ("TRUE PEAK ENTRADA", dbNum (inTp), u8 ("dBTP máx"), inTp > 0.0f ? red : text, false);
     row ("GAIN MATCH", dbNum (match), "dB", text, false);
-    row ("CUERPO / GRAVES", "+" + dbNum (body).trimCharactersAtStart (u8 ("\xe2\x88\x92")) + " / " + dbNum (low), "dB", text, false);
+    row ("CUERPO", "+" + dbNum (body).trimCharactersAtStart (u8 ("\xe2\x88\x92")), "dB", text, false);
 }
 
 //==============================================================================
@@ -551,7 +551,7 @@ WallPanel::WallPanel (WallProcessor& p)
       clip (p, "clip", "Clip", u8 ("Cuánto del trabajo hace un clipper suave antes del limitador. 0 %: apagado (lo más limpio). Más: recorta las puntas de los golpes "
                                      "para que el limitador trabaje menos y no aplaste el punch. Se hace con oversampling para no ensuciar los agudos.")),
       body (p, "body", "Cuerpo", u8 ("Compresión hacia arriba: sube hasta 6 dB las partes suaves (colas, versos, reverbs) sin tocar los golpes. Da cuerpo sin aplastar. 0 %: apagado.")),
-      lowProt (p, "lowprot", "Graves", u8 ("Protección de graves: evita que el sub y el bombo hagan bombear o distorsionar el resto. Más: graves más firmes y limpios. 0 %: apagado.")),
+      lowProt (p, "lowprot", "Graves", u8 ("Protección de graves: el muro no se mueve dentro de una onda del bajo (eso es lo que suena a distorsión). Siempre hay una base de protección; más: graves todavía más firmes y limpios, a cambio de un poco menos de volumen.")),
       lowFreq (p, "lowfreq", "Frec. Graves", u8 ("Hasta dónde son \"graves\" para la protección. 100 Hz va bien casi siempre; súbelo si el bajo es muy grave y grande.")),
       link (p, "link", "Link", u8 ("100 %: la izquierda y la derecha bajan juntas (la imagen no se mueve). Menos: cada lado se limita aparte, pero lo que está al centro "
                                      "(voz, bombo, bajo) siempre se mantiene unido para no mover el centro."))

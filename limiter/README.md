@@ -14,10 +14,10 @@ cuidando el golpe del bombo y la caja y los graves.
 - Clic en el nombre del plugin: ayuda de cada control.
 
 ## Cómo está hecho (resumen técnico)
-Entrada → GANANCIA → GRAVES (LR4, control de picos del sub) → CUERPO (compresión hacia arriba)
+Entrada → GANANCIA → CUERPO (compresión hacia arriba)
 → oversampling 2x/4x/8x (FIR fase lineal) → CLIP suave (tanh con rodilla) → limitador principal
 (detección true peak 8x/32 taps, mínimo deslizante + promedios = garantía de no pasar el techo,
-release adaptativo con hold de graves, link estéreo consciente de la correlación) → guardia true peak
+release adaptativo con hold de graves siempre activo (la ganancia nunca se mueve dentro de una onda del bajo), link estéreo consciente de la correlación) → guardia true peak
 (8x/64 taps) → seguridad final por muestra → medición (LUFS BS.1770, true peak) → GAIN MATCH / DELTA.
 Latencia constante (~11,5 ms a 48 kHz con 4x); BAJA LATENCIA la reduce (lookahead máx 1 ms).
 

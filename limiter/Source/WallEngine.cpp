@@ -48,9 +48,6 @@ void WallEngine::prepare (double sampleRate, int block)
     inLoud.prepare (sr);
     outLoud.prepare (sr);
 
-    juce::dsp::ProcessSpec spec { sr, (juce::uint32) maxBlock, 2 };
-    xover.prepare (spec);
-    xover.setType (juce::dsp::LinkwitzRileyFilterType::lowpass);
 
     const int maxLatency = os[3]->getLatencyInSamples() > 0 ? (int) os[3]->getLatencyInSamples() : 0;
     for (auto& d : deltaDelay)
@@ -58,7 +55,6 @@ void WallEngine::prepare (double sampleRate, int block)
                    + (int) std::ceil (mainMaxLookMs * 0.001 * sr));
 
     auto k = [this] (double secs) { return 1.0f - poleFor (secs, sr); };
-    kLowAtt = k (0.005); kLowRel = k (0.15); kLowAvg = k (2.0); kLowGrA = k (0.010); kLowGrR = k (0.200); kMix = k (0.030);
     kBodyDet = k (0.050); kBodyRef = k (3.0); kBodyGain = k (0.080); kAna = k (0.100); kCorr = k (0.300); kMatch = k (1.5);
     histEvery = juce::jmax (1, (int) (sr / 60.0));
 
@@ -74,9 +70,7 @@ void WallEngine::reset()
     for (size_t i = 1; i < os.size(); ++i) os[i]->reset();
     for (auto& d : deltaDelay) d.reset();
     for (int c = 0; c < 2; ++c) { inTpDet[c].reset(); outTpDet[c].reset(); }
-    xover.reset();
     bassLp1.reset(); bassLp2.reset();
-    lowEnv = -150.0f; lowAvg = -40.0f; lowGr = 0.0f;
     bodyMs = 0.0f; bodyRef = -30.0f; bodyGain = 0.0f;
     inLoud.reset(); outLoud.reset();
 }
@@ -132,7 +126,6 @@ void WallEngine::configure (bool force)
     guardStage.apply (g);
     guardStage.setSustainTime (0.3f);
 
-    xover.setCutoffFrequency (cur.lowFreq);
     lowpass (bassLp1, cur.lowFreq, sr);
     lowpass (bassLp2, cur.lowFreq, sr);
     clipKnee = sh.clipKnee;
@@ -171,7 +164,6 @@ void WallEngine::process (float* L, float* R, int numSamples)
         float* wr = work.getWritePointer (1);
 
         // ---- 1. input meters, drive, GRAVES pre-stage, CUERPO (base rate) ----
-        const float lowAmt = cur.lowProtect;
         float inTpBlock = 0.0f;
         for (int i = 0; i < n; ++i)
         {
@@ -184,24 +176,8 @@ void WallEngine::process (float* L, float* R, int numSamples)
             // Kept (delayed) for DELTA: the driven signal before the wall touched it.
             wl[i] = dl; wr[i] = dr;
 
-            // GRAVES: split at lowFreq (LR4: low + high add back flat), control only sub peaks that
-            // jump above the sub's own average, then put the bands back together.
-            float lo[2], hi[2];
-            xover.processSample (0, dl, lo[0], hi[0]);
-            xover.processSample (1, dr, lo[1], hi[1]);
-            const float lowLevel = gainToDb (juce::jmax (std::abs (lo[0]), std::abs (lo[1])));
-            lowEnv += (lowLevel > lowEnv ? kLowAtt : kLowRel) * (lowLevel - lowEnv);
-            if (lowEnv > -60.0f) lowAvg += kLowAvg * (lowEnv - lowAvg);
-            const float excess = juce::jmax (0.0f, lowEnv - lowAvg - 3.0f);
-            const float target = -excess * (2.0f / 3.0f) * lowAmt; // 3:1 above the sub's own level
-            lowGr += (target < lowGr ? kLowGrA : kLowGrR) * (target - lowGr);
-            lowMix += kMix * ((lowAmt > 0.001f ? 1.0f : 0.0f) - lowMix);
-            if (lowMix > 1.0e-4f)
-            {
-                const float lg = dbToGain (lowGr);
-                dl += lowMix * (lo[0] * lg + hi[0] - dl);
-                dr += lowMix * (lo[1] * lg + hi[1] - dr);
-            }
+            // (GRAVES no longer splits the signal: it only drives the limiter's low-end protection,
+            // so the sub keeps its tone and phase exactly.)
 
             // CUERPO: lift the quiet parts (up to +6 dB) toward the song's own level, never noise.
             const float ms = 0.5f * (dl * dl + dr * dr);
@@ -222,7 +198,6 @@ void WallEngine::process (float* L, float* R, int numSamples)
         }
         meters.inTp = inTpBlock;
         if (inTpBlock > meters.inTpMax.load()) meters.inTpMax = inTpBlock;
-        meters.lowDb = lowGr * lowMix;
         meters.bodyDb = bodyGain;
 
         // ---- 2. soft CLIP, oversampled ----

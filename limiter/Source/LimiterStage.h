@@ -96,17 +96,24 @@ public:
         const float linkEff = settings.link + (1.0f - settings.link) * std::max (0.0f, correlation);
         const float both = std::min (req[0], req[1]);
 
-        // Bass protection: never let the gain move faster than a bass cycle.
-        const float bassSecs = settings.lowProtect * bassRatio * (2.5f / std::max (20.0f, settings.lowFreq));
-        const int holdSamples = (int) (settings.lowProtect * bassRatio * sr / std::max (20.0f, settings.lowFreq));
+        // Low-end protection, ALWAYS on (the GRAVES knob only adds more). If the gain moves inside
+        // one cycle of a bass note it bends the waveform: that is the fuzzy distortion cheap limiters
+        // have. So while there is bass, the gain is held at least ~1.2 cycles of the lowest bass
+        // (half of FREC. GRAVES, 50 Hz by default) and never released faster than ~2 cycles.
+        const float bassW = std::clamp (bassRatio * 2.5f, 0.0f, 1.0f) * (0.6f + 0.4f * settings.lowProtect);
+        const float lowest = std::max (20.0f, settings.lowFreq * 0.5f);
+        const float bassSecs = bassW * 2.0f / lowest;
+        const int holdSamples = (int) (bassW * 1.2f * (float) sr / lowest);
 
         float gDb[2];
         for (int c = 0; c < 2; ++c)
         {
             const float rc = req[c] + (both - req[c]) * linkEff;
             const float m = minW[c].process (rc);
-            if (m <= rel[c]) { rel[c] = m; hold[c] = holdSamples; } // deeper: follow at once
-            else if (hold[c] > 0) --hold[c];
+            // Deeper: follow at once and hold. While holding, the next peak of the same note
+            // (about as deep, within 0.5 dB) re-arms the hold, so a steady bass never ripples.
+            if (m <= rel[c]) { rel[c] = m; hold[c] = holdSamples; }
+            else if (hold[c] > 0) { if (m <= rel[c] + 0.5f) hold[c] = holdSamples; else --hold[c]; }
             else
             {
                 // Program-dependent release: if we are deeper than the "sustained" reduction, this

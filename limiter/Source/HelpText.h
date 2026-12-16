@@ -30,7 +30,7 @@ inline lach::HelpContent wallHelp()
                 { u8 ("TRUE PEAK SALIDA"), u8 ("El pico más alto que salió, contando los picos entre muestras. Verde: por debajo del TECHO.") },
                 { u8 ("TRUE PEAK ENTRADA"), u8 ("El pico más alto que entró (antes de GANANCIA). En rojo si tu mezcla ya pasa de 0 dB.") },
                 { u8 ("GAIN MATCH"), u8 ("Cuántos dB más fuerte suena la salida que la entrada (lo que se baja si prendes GAIN MATCH).") },
-                { u8 ("CUERPO / GRAVES"), u8 ("Cuánto está subiendo CUERPO las partes suaves y cuánto está controlando GRAVES los picos del sub.") },
+                { u8 ("CUERPO"), u8 ("Cuántos dB está subiendo CUERPO las partes suaves.") },
                 { u8 ("REINICIAR"), u8 ("Pone en cero el integrado, los máximos de true peak y la reducción máxima.") },
             } },
             { u8 ("Modo y botones"), {
@@ -52,7 +52,7 @@ inline lach::HelpContent wallHelp()
                 { u8 ("Clip"), u8 ("Cuánto del trabajo hace un clipper suave antes del limitador. 0 %: apagado. Más: recorta las puntas de los golpes para que el limitador "
                                    "no aplaste el punch. A 100 % casi todo lo hace el clipper.") },
                 { u8 ("Cuerpo"), u8 ("Compresión hacia arriba: sube hasta 6 dB las partes suaves (colas, versos, reverbs) sin tocar los golpes. 0 %: apagado.") },
-                { u8 ("Graves"), u8 ("Protección de graves: el sub y el bombo no hacen bombear ni distorsionar el resto, y los picos del sub se controlan aparte. 0 %: apagado.") },
+                { u8 ("Graves"), u8 ("Protección de graves: el muro no se mueve dentro de una onda del bajo, que es lo que suena a distorsión. Siempre hay una base encendida; más: graves aún más limpios, a cambio de un poco menos de volumen.") },
                 { u8 ("Frec. Graves"), u8 ("Hasta dónde son graves para la protección. 100 Hz va bien casi siempre.") },
                 { u8 ("Link"), u8 ("100 %: izquierda y derecha bajan juntas. Menos: cada lado aparte, pero lo del centro (voz, bombo, bajo) siempre baja unido.") },
                 { u8 ("Doble clic"), u8 ("En cualquier perilla vuelve al valor de fábrica.") },
