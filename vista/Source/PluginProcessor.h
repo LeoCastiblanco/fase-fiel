@@ -70,6 +70,8 @@ public:
     /** Output peak per side (linear, decays), and whether it went over 0 dBFS (stays lit until reset). */
     float getOutputLevel (int channel) const noexcept { return outMeter[(size_t) juce::jlimit (0, 1, channel)].load(); }
     bool hasClipped() const noexcept { return clipped.load(); }
+    /** VU level per side: rectified average (a sine reads its peak level, linear), for the VU meter. */
+    float getVuLevel (int channel) const noexcept { return vuLevel[(size_t) juce::jlimit (0, 1, channel)].load(); }
     void resetClip() noexcept { clipped = false; }
 
     /** The measurement as text (CSV), for GUARDAR. */
@@ -90,6 +92,8 @@ private:
 
     std::array<std::atomic<float>, 2> outMeter {};
     std::atomic<bool> clipped { false };
+    std::array<std::atomic<float>, 2> vuLevel {};
+    std::array<float, 2> vuEnv {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VistaProcessor)
 };

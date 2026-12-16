@@ -8,6 +8,7 @@ VistaProcessor::VistaProcessor()
       apvts (*this, &undoManager, "LACHVista", createLayout())
 {
     for (auto& m : outMeter) m = 0.0f;
+    for (auto& v : vuLevel) v = 0.0f;
     engine.prepare (48000.0);
     startTimerHz (10);
 }
@@ -22,6 +23,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout VistaProcessor::createLayout
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "range", 1 }, "Tiempo Historia", StringArray { "1 min", "5 min", String::fromUTF8 ("Canción") }, 0));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "specmode", 1 }, "Espectro", StringArray { "Barras", "Curva" }, 0));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "specch", 1 }, "Espectro Canales", StringArray { "Mono", "L/R", "Todo" }, 0));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "vuref", 1 }, "VU 0 =", StringArray { "-18 dBFS", "-14 dBFS", "-10 dBFS" }, 0));
     return l;
 }
 
@@ -72,6 +74,14 @@ void VistaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const float peak = buffer.getMagnitude (ch, 0, n);
         if (peak > 1.0f) clipped = true;
         outMeter[(size_t) c] = juce::jmax (peak, outMeter[(size_t) c].load() * decay);
+        // VU: full-wave rectified average (x pi/2 so a sine reads its peak level, AES17 dBFS); the needle's
+        // 300 ms ballistics are done on screen.
+        const float* x = buffer.getReadPointer (ch);
+        const float a = 1.0f - std::exp (-1.0f / (0.05f * (float) (getSampleRate() > 0 ? getSampleRate() : 48000.0)));
+        float e = vuEnv[(size_t) c];
+        for (int i = 0; i < n; ++i) e += a * (std::abs (x[i]) * 1.5708f - e);
+        vuEnv[(size_t) c] = e < 1.0e-9f ? 0.0f : e;
+        vuLevel[(size_t) c] = vuEnv[(size_t) c];
     }
 }
 

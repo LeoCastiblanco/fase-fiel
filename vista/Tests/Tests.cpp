@@ -185,6 +185,16 @@ int main (int argc, char** argv)
         check (p->makeLog().contains ("Integrado (LUFS),-23"), "log has the integrated value");
     }
 
+    std::cout << "VU: 1 kHz sine at -18 dBFS reads 0 VU, at -28 reads -10" << std::endl;
+    for (double lvl : { -18.0, -28.0 })
+    {
+        const double sr = 48000.0;
+        auto p = fresh (sr);
+        run (*p, sr, 2.0, sine (sr, 1000.0, lvl));   // AES17: a sine at -18 dBFS (peak)
+        const float vu = VuView::vuOf (p->getVuLevel (0));
+        check (std::abs (vu - (float) (lvl + 18.0)) < 0.2f, "VU " + fmt (vu));
+    }
+
     std::cout << "Advice" << std::endl;
     {
         lvis::Summary s;
@@ -220,6 +230,7 @@ int main (int argc, char** argv)
         const double sr = 48000.0;
         auto p = fresh (sr);
         if (auto* prm = p->apvts.getParameter ("specch")) prm->setValueNotifyingHost (prm->convertTo0to1 (2.0f));   // Todo
+        if (auto* prm = p->apvts.getParameter ("vuref")) prm->setValueNotifyingHost (prm->convertTo0to1 (2.0f));   // 0 VU = -10 (loud master)
         std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
         auto* editor = dynamic_cast<VistaEditor*> (ed.get());
         juce::Random rnd (11);

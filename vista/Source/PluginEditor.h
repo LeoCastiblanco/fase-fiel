@@ -135,6 +135,27 @@ private:
 };
 
 //==============================================================================
+/** Stereo VU meter: one wide dial with two glowing bands (L outside, R inside) on dark glass, with real VU ballistics
+    (300 ms). 0 VU = -18 dBFS. */
+class VuView : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit VuView (VistaProcessor&);
+    void update();
+    void paint (juce::Graphics&) override;
+    /** VU reading of a level, with 0 VU = -18 dBFS. */
+    static float vuOf (float linear) { return juce::Decibels::gainToDecibels (linear, -100.0f) + 18.0f; }
+    /** Where 0 VU sits, in dBFS (-18, -14 or -10). */
+    float reference() const;
+
+private:
+    VistaProcessor& proc;
+    float pos[2] { -20.0f, -20.0f }, vel[2] { 0.0f, 0.0f }, peakHold[2] { -20.0f, -20.0f };
+    int peakTicks[2] { 0, 0 };
+    double lastTime = 0.0;
+};
+
+//==============================================================================
 /** Left column: the loudness numbers, the target and the advice. */
 class NumbersView : public juce::Component
 {
@@ -152,6 +173,9 @@ private:
     const StereoView& stereo;
     std::vector<Advice> advice;
     int ticks = 0;
+    ChoicePills vuRef;
+public:
+    VuView vu;
 };
 
 //==============================================================================

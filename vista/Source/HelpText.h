@@ -16,7 +16,7 @@ inline lach::HelpContent vistaHelp()
                 { u8 ("PAUSA"), u8 ("Congela la medición para leer los números con calma. El sonido sigue pasando. Otro clic: sigue midiendo.") },
                 { u8 ("REINICIAR"), u8 ("Borra todo lo medido (integrado, máximos, LRA, historia) y empieza de cero. Dale antes de poner la canción desde el principio.") },
                 { u8 ("GUARDAR"), u8 ("Guarda la medición en un archivo .csv (se abre en Excel o Numbers): el resumen y el volumen de cada segundo.") },
-                { u8 ("DESHACER / REHACER"), u8 ("Deshacen o rehacen el último cambio (tiempo de la gráfica, forma del espectro). Con el teclado: Cmd+Z deshace, Cmd+Shift+Z rehace.") },
+                { u8 ("DESHACER / REHACER"), u8 ("Deshacen o rehacen el último cambio (tiempo de la gráfica, forma del espectro, referencia del vúmetro). Con el teclado: Cmd+Z deshace, Cmd+Shift+Z rehace.") },
                 { u8 ("Medidor de salida"), u8 ("Volumen que sale del plugin (el mismo que entra). Verde: bien. Amarillo: cerca del tope. Rojo: se pasa de 0 dB. "
                                                 "La luz CLIP queda encendida si se pasó; haz clic en ella para apagarla.") },
                 { u8 ("Nombre del plugin"), u8 ("Abre esta ayuda.") },
@@ -32,6 +32,9 @@ inline lach::HelpContent vistaHelp()
                 { u8 ("Pico \xe2\x86\x94 volumen (PLR)"), u8 ("La distancia entre el pico máximo y el volumen integrado. Mucho menos de 8 dB: la mezcla está aplastada por el limitador. Más de 10: con golpe.") },
                 { u8 ("Corto máximo / Momentáneo máximo"), u8 ("Lo más fuerte que llegó la canción en 3 segundos y en un instante.") },
                 { u8 ("Tiempo medido"), u8 ("Cuánto lleva midiendo. El integrado es confiable después de unos 10 segundos; lo ideal es la canción completa.") },
+                { u8 ("Vúmetro L y R"), u8 ("El volumen de cada lado con la velocidad de un VU clásico (300 ms): muestra el cuerpo del sonido, no los picos. "
+                                            "Azul: normal. Dorado: cerca de 0. Rojo: arriba de 0. La rayita marca lo más alto de los últimos segundos y el número es el valor exacto.") },
+                { u8 ("0 VU = −18 / −14 / −10"), u8 ("A cuántos dBFS marca 0 el vúmetro. −18: lo clásico para grabar y mezclar. −14 o −10: para un máster fuerte, así la aguja no se queda pegada arriba.") },
                 { u8 ("Consejos (recuadro de abajo)"), u8 ("Lo más importante que deberías arreglar, en palabras. Rojo: problema. Dorado: revisa. Verde: todo bien.") },
             } },
             { u8 ("Historia de volumen"), {

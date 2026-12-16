@@ -208,7 +208,8 @@ void ChoicePills::paint (juce::Graphics& g)
             drawRaised (g, c.reduced (1.0f, 1.5f), c.getHeight() * 0.5f, accent.brighter (0.08f), accent.darker (0.1f), 0.3f);
         else if (columns > 0)
             drawRaised (g, c.reduced (1.0f, 1.5f), c.getHeight() * 0.5f, C (0xff282c33), C (0xff22252b), 0.3f);
-        g.setFont (sel ? juce::Font (juce::FontOptions (12.0f, juce::Font::bold)) : plain (12.0f));
+        const float fs = juce::jmin (12.0f, (float) c.getHeight() * 0.62f);
+        g.setFont (sel ? juce::Font (juce::FontOptions (fs, juce::Font::bold)) : plain (fs));
         g.setColour (sel ? C (0xff1a1a1a) : C (0xff9aa1ab));
         g.drawText (labels[i], c, juce::Justification::centred, false);
     }
@@ -851,12 +852,167 @@ void HistoryView::paintGraph (juce::Graphics& g, juce::Rectangle<float> a)
 }
 
 //==============================================================================
-NumbersView::NumbersView (VistaProcessor& p, const StereoView& s)
-    : proc (p), stereo (s)
+VuView::VuView (VistaProcessor& p) : proc (p)
 {
+    setTooltip (u8 ("Vúmetro de cada lado, con la velocidad de un VU clásico (300 ms): muestra el cuerpo del sonido, no los picos. "
+                    "0 VU = −18 dBFS (puedes cambiarlo a −14 o −10 arriba a la derecha). Lo sano en una mezcla es que la aguja baile alrededor de 0 y entre poco en la zona roja. "
+                    "La rayita marca lo más alto de los últimos segundos."));
 }
 
-void NumbersView::resized() {}
+float VuView::reference() const
+{
+    const float refs[] = { -18.0f, -14.0f, -10.0f };
+    return refs[juce::jlimit (0, 2, (int) proc.apvts.getRawParameterValue ("vuref")->load())];
+}
+
+void VuView::update()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    const float dt = lastTime > 0.0 ? (float) juce::jlimit (0.001, 0.1, now - lastTime) : 1.0f / 30.0f;
+    lastTime = now;
+    // Critically damped needle: reaches 99 % in about 300 ms, like a real VU.
+    const float w = 15.5f;
+    for (int c = 0; c < 2; ++c)
+    {
+        const float target = juce::jlimit (-22.0f, 5.0f, vuOf (proc.getVuLevel (c)) - 18.0f - reference());
+        const int steps = 4;
+        const float h = dt / (float) steps;
+        for (int k = 0; k < steps; ++k)
+        {
+            const float acc = w * w * (target - pos[c]) - 2.0f * w * vel[c];
+            vel[c] += acc * h;
+            pos[c] += vel[c] * h;
+        }
+        pos[c] = juce::jlimit (-22.0f, 5.0f, pos[c]);
+        if (pos[c] >= peakHold[c]) { peakHold[c] = pos[c]; peakTicks[c] = 75; }
+        else if (--peakTicks[c] <= 0) peakHold[c] = juce::jmax (pos[c], peakHold[c] - 0.4f);
+    }
+    repaint();
+}
+
+void VuView::paint (juce::Graphics& g)
+{
+    // One wide, flat dial with two glowing bands: L outside, R inside.
+    const auto r = getLocalBounds().toFloat();
+    drawRecessed (g, r, 8.0f, C (0xff0b0d10));
+    drawLip (g, r, 8.0f);
+    juce::Graphics::ScopedSaveState ss (g);
+    juce::Path clip;
+    clip.addRoundedRectangle (r, 8.0f);
+    g.reduceClipRegion (clip);
+
+    const float a0 = -0.62f, a1 = 0.62f;                              // radians from 12 o'clock
+    const float rad = (r.getWidth() * 0.5f - 24.0f) / std::sin (a1);
+    const juce::Point<float> pv (r.getCentreX(), r.getY() + 21.0f + rad);
+    auto angOf = [&] (float vu)
+    {
+        // A VU scale is not linear in dB: more room near 0 VU.
+        const float p = std::pow (10.0f, juce::jlimit (-20.0f, 3.0f, vu) / 20.0f);
+        const float t = (p - 0.1f) / (std::pow (10.0f, 0.15f) - 0.1f);
+        return a0 + (a1 - a0) * t;
+    };
+    auto pt = [&] (float ang, float rr) { return juce::Point<float> (pv.x + std::sin (ang) * rr, pv.y - std::cos (ang) * rr); };
+    const C cyan (0xff7cc4f0);
+    auto colOf = [&] (float vu) { return vu >= 0.0f ? red : (vu >= -3.0f ? accent : cyan); };
+
+    // Scale: ticks and numbers over the outer band.
+    g.setFont (plain (8.5f));
+    for (float v : { -20.0f, -10.0f, -7.0f, -5.0f, -3.0f, -2.0f, -1.0f, 0.0f, 1.0f, 2.0f, 3.0f })
+    {
+        const float an = angOf (v);
+        const bool major = v == -20.0f || v == -10.0f || v == -5.0f || v == -3.0f || v == -1.0f || v == 0.0f || v == 3.0f;
+        g.setColour ((v >= 0.0f ? red : cyan).withAlpha (major ? 0.7f : 0.35f));
+        g.drawLine (juce::Line<float> (pt (an, rad - 1.0f), pt (an, rad + (major ? 4.0f : 2.0f))), 1.0f);
+        if (major)
+        {
+            const auto tp = pt (an, rad + 11.0f);
+            g.setColour ((v >= 0.0f ? red : textDim).withAlpha (0.9f));
+            g.drawText (v > 0 ? "+" + juce::String ((int) v) : (v < 0 ? minus + juce::String ((int) -v) : juce::String ("0")),
+                        juce::Rectangle<float> (tp.x - 12, tp.y - 6, 24, 12), juce::Justification::centred, false);
+        }
+    }
+
+    const int segs = 34;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const float br = rad - 9.0f - (float) ch * 15.0f;              // band radius
+        const float v = pos[ch];
+        for (int i = 0; i < segs; ++i)
+        {
+            const float sa = a0 + (a1 - a0) * ((float) i + 0.12f) / (float) segs;
+            const float sb = a0 + (a1 - a0) * ((float) i + 0.88f) / (float) segs;
+            const float mid = a0 + (a1 - a0) * ((float) i + 0.5f) / (float) segs;
+            float segVu = -20.0f;
+            for (float test = -20.0f; test <= 3.0f; test += 0.25f) if (angOf (test) <= mid) segVu = test;
+            const auto col = colOf (segVu);
+            juce::Path seg;
+            seg.addCentredArc (pv.x, pv.y, br, br, 0.0f, sa, sb, true);
+            if (mid <= angOf (v) && v > -20.5f)
+            {
+                g.setColour (col.withAlpha (0.2f));
+                g.strokePath (seg, juce::PathStrokeType (14.0f));
+                g.setColour (col.withAlpha (0.95f));
+                g.strokePath (seg, juce::PathStrokeType (8.0f));
+            }
+            else
+            {
+                g.setColour (col.withAlpha (0.09f));
+                g.strokePath (seg, juce::PathStrokeType (8.0f));
+            }
+        }
+        // Pointer: a bright glowing bar across the band at the needle position.
+        const float an = angOf (v);
+        const auto colN = colOf (v);
+        g.setColour (colN.withAlpha (0.35f));
+        g.drawLine (juce::Line<float> (pt (an, br - 8.0f), pt (an, br + 8.0f)), 5.0f);
+        g.setColour (juce::Colours::white);
+        g.drawLine (juce::Line<float> (pt (an, br - 6.0f), pt (an, br + 6.0f)), 1.6f);
+        // Peak hold.
+        const float ah = angOf (peakHold[ch]);
+        g.setColour (colOf (peakHold[ch]).withAlpha (0.9f));
+        g.drawLine (juce::Line<float> (pt (ah, br - 5.0f), pt (ah, br + 5.0f)), 1.2f);
+        // Side name at the start of the band.
+        const auto lp = pt (a0 - 0.07f, br);
+        g.setFont (wide (9.0f, 0.1f));
+        g.setColour (textDim);
+        g.drawText (ch == 0 ? "L" : "R", juce::Rectangle<float> (lp.x - 14, lp.y - 6, 12, 12), juce::Justification::centred, false);
+    }
+
+    // Glass reflection.
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.06f), r.getX(), r.getY(),
+                                             juce::Colours::transparentWhite, r.getX(), r.getCentreY(), false));
+    g.fillRect (r.withHeight (r.getHeight() * 0.5f));
+
+    // Values.
+    g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const float v = pos[ch];
+        auto box = juce::Rectangle<float> (ch == 0 ? r.getX() + 10 : r.getRight() - 70, r.getBottom() - 18, 60, 14);
+        g.setColour (v > -20.5f ? colOf (v) : textFaint);
+        g.drawText ((ch == 0 ? "L " : "R ") + (v > -20.5f ? num (v, 1, true) : u8 ("\xe2\x80\x94")), box,
+                    ch == 0 ? juce::Justification::centredLeft : juce::Justification::centredRight, false);
+    }
+    g.setFont (wide (8.0f, 0.25f));
+    g.setColour (textFaint);
+    g.drawText ("VU", juce::Rectangle<float> (r.getCentreX() - 15, r.getBottom() - 18, 30, 14), juce::Justification::centred, false);
+}
+
+//==============================================================================
+NumbersView::NumbersView (VistaProcessor& p, const StereoView& s)
+    : proc (p), stereo (s),
+      vuRef (p, "vuref", { u8 ("\xe2\x88\x92" "18"), u8 ("\xe2\x88\x92" "14"), u8 ("\xe2\x88\x92" "10") }), vu (p)
+{
+    vuRef.setTooltip (u8 ("A cuántos dBFS marca 0 el vúmetro. −18: lo clásico para grabar y mezclar. −14 o −10: para un máster fuerte, así la aguja no se queda pegada arriba."));
+    addAndMakeVisible (vuRef);
+    addAndMakeVisible (vu);
+}
+
+void NumbersView::resized()
+{
+    vu.setBounds (12, 378, getWidth() - 24, 94);
+    vuRef.setBounds (getWidth() - 16 - 104, 352, 104, 22);
+}
 
 std::vector<NumbersView::Advice> NumbersView::makeAdvice (const lvis::Summary& s, const lvis::Target& t, const StereoState& st, bool hasSignal)
 {
@@ -900,12 +1056,13 @@ std::vector<NumbersView::Advice> NumbersView::makeAdvice (const lvis::Summary& s
     if (out.empty())
         out.push_back ({ 0, u8 ("Todo en orden para ") + name + "." });
     std::stable_sort (out.begin(), out.end(), [] (const Advice& a, const Advice& b) { return a.level > b.level; });
-    if (out.size() > 3) out.resize (3);
+    if (out.size() > 2) out.resize (2);
     return out;
 }
 
 void NumbersView::update()
 {
+    vuRef.refresh();
     const auto& s = proc.getStats().get();
     if (++ticks % 10 == 1 || advice.empty())
         advice = makeAdvice (s, proc.currentTarget(), stereo.state(), s.integrated > -70.0f);
@@ -923,26 +1080,26 @@ void NumbersView::paint (juce::Graphics& g)
     const auto col = has ? targetColour (diff, t.tolerance) : text;
     g.setFont (juce::Font (juce::FontOptions (54.0f)));
     const auto big = num (s.integrated);
-    drawText3D (g, big, juce::Rectangle<float> (x - 2, 36, w, 62), juce::Justification::centredLeft, col);
+    drawText3D (g, big, juce::Rectangle<float> (x - 2, 32, w, 62), juce::Justification::centredLeft, col);
     const float bwid = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (54.0f)), big);
     g.setFont (plain (13.0f));
     g.setColour (textDim);
-    g.drawText ("LUFS", juce::Rectangle<float> (x + bwid + 4, 72, 60, 16), juce::Justification::centredLeft, false);
+    g.drawText ("LUFS", juce::Rectangle<float> (x + bwid + 4, 68, 60, 16), juce::Justification::centredLeft, false);
 
     juce::String status;
     if (! has) status = u8 ("esperando sonido");
     else if (std::abs (diff) <= t.tolerance) status = u8 ("en el objetivo de ") + juce::String::fromUTF8 (t.name);
     else status = juce::String (std::abs (diff), 1).replaceCharacter ('.', ',') + (diff > 0 ? u8 (" dB arriba de ") : u8 (" dB abajo de ")) + juce::String::fromUTF8 (t.name);
     g.setColour (col);
-    g.fillEllipse (x, 107, 8, 8);
+    g.fillEllipse (x, 101, 8, 8);
     g.setFont (plain (12.0f));
-    g.drawText (status, juce::Rectangle<float> (x + 13, 102, w, 18), juce::Justification::centredLeft, false);
+    g.drawText (status, juce::Rectangle<float> (x + 13, 96, w, 18), juce::Justification::centredLeft, false);
 
-    drawLabel (g, u8 ("CORTO · 3 s"), x, 136.0f, 110.0f);
-    drawLabel (g, u8 ("MOMENTÁNEO"), x + 112.0f, 136.0f, 110.0f);
+    drawLabel (g, u8 ("CORTO · 3 s"), x, 124.0f, 110.0f);
+    drawLabel (g, u8 ("MOMENTÁNEO"), x + 112.0f, 124.0f, 110.0f);
     g.setFont (juce::Font (juce::FontOptions (28.0f)));
-    drawText3D (g, num (s.shortTerm), juce::Rectangle<float> (x - 1, 150, 110, 34), juce::Justification::centredLeft, text);
-    drawText3D (g, num (proc.isPaused() ? s.momentary : proc.getMomentaryNow()), juce::Rectangle<float> (x + 111, 150, 110, 34), juce::Justification::centredLeft, text);
+    drawText3D (g, num (s.shortTerm), juce::Rectangle<float> (x - 1, 138, 110, 34), juce::Justification::centredLeft, text);
+    drawText3D (g, num (proc.isPaused() ? s.momentary : proc.getMomentaryNow()), juce::Rectangle<float> (x + 111, 138, 110, 34), juce::Justification::centredLeft, text);
 
     float ceiling = t.truePeakMax;
     if (juce::String (t.name) == "Spotify" && s.integrated > t.lufs) ceiling = -2.0f;
@@ -957,20 +1114,21 @@ void NumbersView::paint (juce::Graphics& g)
     };
     for (int i = 0; i < 6; ++i)
     {
-        const float y = 214.0f + (float) i * 36.0f;
-        g.setFont (plain (14.0f));
+        const float y = 192.0f + (float) i * 26.0f;
+        g.setFont (plain (13.0f));
         g.setColour (C (0xffcfd3da));
-        g.drawText (rows[i][0], juce::Rectangle<float> (x, y, w, 35), juce::Justification::centredLeft, false);
+        g.drawText (rows[i][0], juce::Rectangle<float> (x, y, w, 25), juce::Justification::centredLeft, false);
         g.setColour (i == 1 && s.truePeakMax > ceiling ? red : (i == 1 && s.truePeakMax > ceiling - 0.5f ? yellow : text));
-        g.drawText (rows[i][1], juce::Rectangle<float> (x, y, w, 35), juce::Justification::centredRight, false);
+        g.drawText (rows[i][1], juce::Rectangle<float> (x, y, w, 25), juce::Justification::centredRight, false);
         g.setColour (line);
-        g.fillRect (x, y + 35.0f, w, 1.0f);
+        g.fillRect (x, y + 25.0f, w, 1.0f);
     }
 
 
     // Advice box.
-    drawLabel (g, "CONSEJOS", x, 448.0f);
-    auto box = juce::Rectangle<float> (12, 470, (float) getWidth() - 24, (float) getHeight() - 482);
+    drawLabel (g, u8 ("VÚMETRO"), x, 356.0f);
+    drawLabel (g, "CONSEJOS", x, 478.0f);
+    auto box = juce::Rectangle<float> (12, 496, (float) getWidth() - 24, (float) getHeight() - 508);
     const int worst = advice.empty() ? 0 : advice.front().level;
     const auto bc = worst == 2 ? red : worst == 1 ? accent : green;
     drawRecessed (g, box, 6.0f, C (0xff15171b));
@@ -1159,6 +1317,7 @@ bool VistaPanel::keyPressed (const juce::KeyPress& k)
 void VistaPanel::refreshNow()
 {
     stereo.update();
+    numbers.vu.update();
     balance.update();
     spectrum.update();
     history.update();
@@ -1172,6 +1331,7 @@ void VistaPanel::timerCallback()
 {
     ++ticks;
     stereo.update();
+    numbers.vu.update();
     balance.update();
     if (meter.update()) meter.repaint();
     if (ticks % 2 == 0) spectrum.update();
