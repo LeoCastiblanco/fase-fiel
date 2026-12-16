@@ -257,7 +257,7 @@ void LevelScreen::paint (juce::Graphics& g)
         g.setFont (wide (15.0f, 0.2f));
         g.setColour (cream.withAlpha (0.85f));
         const auto title = st == Stage::armed   ? juce::String::fromUTF8 ("LISTO · DALE PLAY A LA CANCIÓN")
-                         : st == Stage::loading ? juce::String::fromUTF8 ("CARGANDO LA VOZ...")
+                         : st == Stage::loading ? (juce::String::fromUTF8 ("CARGANDO LA VOZ... ") + juce::String (juce::roundToInt (proc.getProgress() * 100.0)) + " %")
                                                 : juce::String::fromUTF8 ("ARRASTRA AQUÍ LA VOZ   ·   O CAPTURA CON PLAY");
         g.drawText (title, w.withTrimmedBottom (40.0f), juce::Justification::centred, false);
         if (st == Stage::empty || st == Stage::failed)
@@ -496,7 +496,7 @@ void LevelScreen::paint (juce::Graphics& g)
     {
         const bool ready = st == Stage::ready;
         const auto text = ready ? juce::String::fromUTF8 ("LISTO")
-                                : (st == Stage::locating ? juce::String::fromUTF8 ("UBICANDO...") : juce::String::fromUTF8 ("ANALIZANDO..."));
+                                : (st == Stage::locating ? juce::String::fromUTF8 ("UBICANDO...") : juce::String::fromUTF8 ("ANALIZANDO... ") + juce::String (juce::roundToInt (proc.getProgress() * 100.0)) + " %");
         const auto col = ready ? juce::Colour (0xff3ddc6a) : amber;
         g.setFont (wide (8.5f, 0.12f));
         const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 22.0f;
@@ -992,7 +992,7 @@ juce::String LevelPanel::statusText() const
     switch (proc.getStage())
     {
         case Stage::empty:     return juce::String::fromUTF8 ("CAPTURA O ARRASTRA LA VOZ");
-        case Stage::loading:   return juce::String::fromUTF8 ("CARGANDO LA VOZ...");
+        case Stage::loading:   return (juce::String::fromUTF8 ("CARGANDO LA VOZ... ") + juce::String (juce::roundToInt (proc.getProgress() * 100.0)) + " %");
         case Stage::locating:  return juce::String::fromUTF8 ("VOZ CARGADA · DALE PLAY");
         case Stage::armed:     return juce::String::fromUTF8 ("LISTO · DALE PLAY");
         case Stage::capturing: return "GRABANDO " + timeString (secs) + " · STOP AL FINAL";
