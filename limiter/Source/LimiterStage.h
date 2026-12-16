@@ -26,6 +26,7 @@ struct StageSettings
     float link = 1.0f;            // 0 = each side on its own, 1 = both sides get the same gain
     float lowProtect = 0.0f;      // 0..1, how strongly bass slows down the gain changes
     float lowFreq = 100.0f;       // Hz, the bass the protection cares about
+    float spread = 0.0f;          // 0..1, share of the sustained reduction kept between peaks
 };
 
 class LimiterStage
@@ -96,11 +97,13 @@ public:
         const float linkEff = settings.link + (1.0f - settings.link) * std::max (0.0f, correlation);
         const float both = std::min (req[0], req[1]);
 
-        // Low-end protection, ALWAYS on (the GRAVES knob only adds more). If the gain moves inside
-        // one cycle of a bass note it bends the waveform: that is the fuzzy distortion cheap limiters
-        // have. So while there is bass, the gain is held at least ~1.2 cycles of the lowest bass
-        // (half of FREC. GRAVES, 50 Hz by default) and never released faster than ~2 cycles.
-        const float bassW = std::clamp (bassRatio * 2.5f, 0.0f, 1.0f) * (0.6f + 0.4f * settings.lowProtect);
+        // Low-end protection (GRAVES knob). If the gain moves inside one cycle of a bass note it
+        // bends the waveform, so while there is bass the gain is held for part of a cycle of the
+        // lowest bass (half of FREC. GRAVES) and released no faster than ~2 cycles. Square law:
+        // 50 % (default) is a light touch, so kicks still get the short, quick dip that keeps them
+        // punchy (measured against a reference limiter on LEO's mix, 2026-12-16); 100 % = full hold.
+        const float prot = settings.lowProtect * settings.lowProtect;
+        const float bassW = std::clamp (bassRatio * 2.5f, 0.0f, 1.0f) * prot;
         const float lowest = std::max (20.0f, settings.lowFreq * 0.5f);
         const float bassSecs = bassW * 2.0f / lowest;
         const int holdSamples = (int) (bassW * 1.2f * (float) sr / lowest);
@@ -123,7 +126,11 @@ public:
                 float tau = settings.releaseSlow + (settings.releaseFast - settings.releaseSlow) * x;
                 tau = std::max (tau, bassSecs);
                 const float k = 1.0f - (float) std::exp (-1.0 / (std::max (0.0005f, tau) * sr));
-                rel[c] += k * (m - rel[c]);
+                // Spread: between peaks keep a share of the recent reduction (it fades with the
+                // sustain time), so the next peak needs a shallower, quicker dip. Only ever lowers
+                // the gain, so the ceiling guarantee is untouched.
+                const float target = std::min (m, settings.spread * sustained[c]);
+                rel[c] += k * (target - rel[c]);
             }
             sustained[c] += susK * (rel[c] - sustained[c]);
             gDb[c] = gainDelay[c].process (box2[c].process (box1[c].process (rel[c])));

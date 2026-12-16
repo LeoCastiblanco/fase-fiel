@@ -346,14 +346,20 @@ int renderFile (const juce::StringArray& args)
     setParam (p, "lowprot", args.size() > 10 ? args[10].getFloatValue() : 0.3f);
     if (args.size() > 11) setParam (p, "release", args[11].getFloatValue());
     if (args.size() > 12) setParam (p, "look", args[12].getFloatValue());
-    p.setRateAndBufferSizeDetails (reader->sampleRate, 512);
-    p.prepareToPlay (reader->sampleRate, 512);
+    const int block = juce::jmax (1, juce::SystemStats::getEnvironmentVariable ("LW_BLOCK", "512").getIntValue());
+    for (auto id : { "link", "lowfreq", "lowlat", "match" })
+    {
+        auto v = juce::SystemStats::getEnvironmentVariable ("LW_" + juce::String (id).toUpperCase(), {});
+        if (v.isNotEmpty()) setParam (p, id, v.getFloatValue());
+    }
+    p.setRateAndBufferSizeDetails (reader->sampleRate, block);
+    p.prepareToPlay (reader->sampleRate, block);
     const int lat = p.getLatencySamples();
     juce::AudioBuffer<float> out (2, n + lat);
     out.clear();
     std::vector<float> l ((size_t) (n + lat), 0.0f), r ((size_t) (n + lat), 0.0f), ol, orr;
     for (int i = 0; i < n; ++i) { l[(size_t) i] = buf.getSample (0, i); r[(size_t) i] = buf.getSample (1, i); }
-    run (p, l, r, ol, orr);
+    run (p, l, r, ol, orr, block);
     juce::AudioBuffer<float> res (2, n);
     for (int i = 0; i < n; ++i) { res.setSample (0, i, ol[(size_t) (i + lat)]); res.setSample (1, i, orr[(size_t) (i + lat)]); }
     juce::File dst (args[3]);

@@ -43,6 +43,11 @@ struct ModeShape
     float releaseScale;     // release knob multiplier
     float adaptivity;       // program-dependent release amount
     float clipKnee;         // where the clipper starts bending (fraction of its threshold)
+    float minAttackMs;      // the attack curve is never shorter than this (no latency cost: the
+                            // window is already reserved), so peaks are not chopped in 0.5 ms
+    float minFastMs;        // the fast release is never faster than this
+    float spread;           // 0..1: share of the recent reduction kept between hits (light, steady
+                            // compression) so the peaks don't carry all the work
 };
 const ModeShape& shapeOf (Mode m) noexcept;
 

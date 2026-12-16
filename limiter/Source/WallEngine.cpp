@@ -4,11 +4,11 @@ namespace lwall
 {
 const ModeShape& shapeOf (Mode m) noexcept
 {
-    //                                  attack  S-curve fast   relx  adapt knee
-    static const ModeShape shapes[] = { { 1.00f, true,  0.20f, 1.0f, 0.85f, 0.55f },   // Limpio
-                                        { 0.40f, true,  0.12f, 0.8f, 1.00f, 0.70f },   // Golpe
-                                        { 0.70f, false, 0.07f, 0.6f, 1.00f, 0.80f },   // Fuerte
-                                        { 1.00f, true,  0.45f, 1.6f, 0.50f, 0.40f } }; // Suave
+    //                                  attack  S-curve fast   relx  adapt knee   minAtt minFast spread
+    static const ModeShape shapes[] = { { 1.00f, true,  0.20f, 1.0f, 0.85f, 0.55f, 2.0f,  3.0f, 0.30f },   // Limpio
+                                        { 0.40f, true,  0.12f, 0.8f, 1.00f, 0.70f, 1.0f,  2.0f, 0.10f },   // Golpe
+                                        { 0.70f, false, 0.07f, 0.6f, 1.00f, 0.80f, 1.0f,  1.0f, 0.20f },   // Fuerte
+                                        { 1.00f, true,  0.45f, 1.6f, 0.50f, 0.40f, 4.0f,  3.0f, 0.40f } }; // Suave
     return shapes[juce::jlimit (0, 3, (int) m)];
 }
 
@@ -104,10 +104,13 @@ void WallEngine::configure (bool force)
     StageSettings s;
     s.ceilingDb = cur.ceilingDb;
     const float lookMs = juce::jlimit (0.2f, lowLatNow ? lowLatMaxLookMs : mainMaxLookMs, cur.lookaheadMs);
-    s.attackSamples = juce::jmax (2, (int) std::lround (lookMs * 0.001 * sr * sh.attackFraction));
+    const float maxAttMs = lowLatNow ? lowLatMaxLookMs : mainMaxLookMs;
+    const float attMs = juce::jmin (maxAttMs, juce::jmax (lookMs * sh.attackFraction, sh.minAttackMs));
+    s.attackSamples = juce::jmax (2, (int) std::lround (attMs * 0.001 * sr));
     s.twoBoxcars = sh.twoBoxcars;
     s.releaseSlow = juce::jmax (0.002f, cur.releaseMs * 0.001f * sh.releaseScale);
-    s.releaseFast = juce::jmax (0.001f, s.releaseSlow * sh.fastRatio);
+    s.releaseFast = juce::jmin (s.releaseSlow, juce::jmax (sh.minFastMs * 0.001f, s.releaseSlow * sh.fastRatio));
+    s.spread = sh.spread;
     s.adaptivity = sh.adaptivity;
     s.link = cur.link;
     s.lowProtect = cur.lowProtect;
