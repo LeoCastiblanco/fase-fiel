@@ -316,7 +316,7 @@ void LevelScreen::paint (juce::Graphics& g)
         g.setFont (wide (11.0f, 0.15f));
         g.setColour (textDim);
         const auto title = st == Stage::armed   ? juce::String::fromUTF8 ("LISTO · DALE PLAY A LA CANCIÓN")
-                         : st == Stage::loading ? juce::String::fromUTF8 ("CARGANDO LA VOZ...")
+                         : st == Stage::loading ? (juce::String::fromUTF8 ("CARGANDO LA VOZ... ") + juce::String (juce::roundToInt (proc.getProgress() * 100.0)) + " %")
                                                 : juce::String::fromUTF8 ("ARRASTRA AQUÍ LA VOZ DE ESTE CORO   ·   O CAPTURA CON PLAY");
         g.drawText (title, w, juce::Justification::centred, false);
         return;
@@ -326,7 +326,7 @@ void LevelScreen::paint (juce::Graphics& g)
         g.setFont (wide (15.0f, 0.2f));
         g.setColour (cream.withAlpha (0.85f));
         const auto title = st == Stage::armed   ? juce::String::fromUTF8 ("LISTO · DALE PLAY A LA CANCIÓN")
-                         : st == Stage::loading ? juce::String::fromUTF8 ("CARGANDO LA VOZ...")
+                         : st == Stage::loading ? (juce::String::fromUTF8 ("CARGANDO LA VOZ... ") + juce::String (juce::roundToInt (proc.getProgress() * 100.0)) + " %")
                                                 : juce::String::fromUTF8 ("ARRASTRA AQUÍ LA VOZ   ·   O CAPTURA CON PLAY");
         g.drawText (title, w.withTrimmedBottom (40.0f), juce::Justification::centred, false);
         if (st == Stage::empty || st == Stage::failed)
@@ -590,7 +590,7 @@ void LevelScreen::paint (juce::Graphics& g)
     {
         const bool ready = st == Stage::ready;
         const auto text = ready ? juce::String::fromUTF8 ("LISTO PARA EDITAR")
-                                : (st == Stage::locating ? juce::String::fromUTF8 ("UBICANDO LA VOZ...") : juce::String::fromUTF8 ("ANALIZANDO..."));
+                                : (st == Stage::locating ? juce::String::fromUTF8 ("UBICANDO LA VOZ...") : juce::String::fromUTF8 ("ANALIZANDO... ") + juce::String (juce::roundToInt (proc.getProgress() * 100.0)) + " %");
         const auto col = ready ? juce::Colour (0xff3ddc6a) : amber;
         // Small (LEO: the big pill covered the wave).
         g.setFont (wide (7.5f, 0.12f));
@@ -1274,7 +1274,7 @@ juce::String LevelPanel::statusText() const
     switch (proc.getStage())
     {
         case Stage::empty:     return juce::String::fromUTF8 ("CAPTURA O ARRASTRA LA VOZ");
-        case Stage::loading:   return juce::String::fromUTF8 ("CARGANDO LA VOZ...");
+        case Stage::loading:   return (juce::String::fromUTF8 ("CARGANDO LA VOZ... ") + juce::String (juce::roundToInt (proc.getProgress() * 100.0)) + " %");
         case Stage::locating:  return juce::String::fromUTF8 ("VOZ CARGADA · DALE PLAY");
         case Stage::armed:     return juce::String::fromUTF8 ("LISTO · DALE PLAY");
         case Stage::capturing: return "GRABANDO " + timeString (secs) + " · STOP AL FINAL";
