@@ -27,6 +27,7 @@ struct StageSettings
     float lowProtect = 0.0f;      // 0..1, how strongly bass slows down the gain changes
     float lowFreq = 100.0f;       // Hz, the bass the protection cares about
     float spread = 0.0f;          // 0..1, share of the sustained reduction kept between peaks
+    float bassHold = 1.2f;        // lowest-bass cycles the gain is held after a dip (scaled by GRAVES)
 };
 
 class LimiterStage
@@ -106,7 +107,7 @@ public:
         const float bassW = std::clamp (bassRatio * 2.5f, 0.0f, 1.0f) * prot;
         const float lowest = std::max (20.0f, settings.lowFreq * 0.5f);
         const float bassSecs = bassW * 2.0f / lowest;
-        const int holdSamples = (int) (bassW * 1.2f * (float) sr / lowest);
+        const int holdSamples = (int) (bassW * settings.bassHold * (float) sr / lowest);
 
         float gDb[2];
         for (int c = 0; c < 2; ++c)

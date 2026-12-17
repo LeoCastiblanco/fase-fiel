@@ -48,6 +48,7 @@ struct ModeShape
     float minFastMs;        // the fast release is never faster than this
     float spread;           // 0..1: share of the recent reduction kept between hits (light, steady
                             // compression) so the peaks don't carry all the work
+    float bassHold;         // bass cycles the gain is held after a dip (with GRAVES at 100 %)
 };
 const ModeShape& shapeOf (Mode m) noexcept;
 

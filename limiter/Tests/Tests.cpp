@@ -327,6 +327,69 @@ void testGainReductionAndLoudness()
     }
 }
 
+
+/** LEO's rule: a change must survive loading and editing while audio plays. Creates the plugin and
+    its window, then plays a song while every control is moved between blocks of random sizes,
+    switches sample rate, and checks the output stays finite and under the ceiling. */
+void testLoadAndEdit()
+{
+    std::cout << "Cargar y editar mientras suena" << std::endl;
+    std::mt19937 rng (11);
+    std::vector<float> L, R;
+    songLike (12.0, L, R);
+    bool finite = true;
+    float worst = 0.0f;
+    for (double rate : { 48000.0, 44100.0, 96000.0 })
+    {
+        WallProcessor p;
+        p.setRateAndBufferSizeDetails (rate, 1024);
+        p.prepareToPlay (rate, 1024);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        setParam (p, "ceiling", -1.0f);
+        juce::AudioBuffer<float> buf (2, 1024);
+        juce::MidiBuffer midi;
+        std::uniform_int_distribution<int> blk (1, 1024), pick (0, 9);
+        std::uniform_real_distribution<float> u (0.0f, 1.0f);
+        size_t pos = 0;
+        int blocks = 0;
+        while (pos < L.size())
+        {
+            const int n = (int) std::min ((size_t) blk (rng), L.size() - pos);
+            buf.setSize (2, n, false, false, true);
+            for (int i = 0; i < n; ++i) { buf.setSample (0, i, L[pos + (size_t) i] * 2.0f); buf.setSample (1, i, R[pos + (size_t) i] * 2.0f); }
+            if (++blocks % 7 == 0)
+            {
+                switch (pick (rng))
+                {
+                    case 0: setParam (p, "mode", (float) (int) (u (rng) * 3.99f)); break;
+                    case 1: setParam (p, "drive", u (rng) * 18.0f); break;
+                    case 2: setParam (p, "os", (float) (int) (u (rng) * 3.99f)); break;
+                    case 3: setParam (p, "release", 5.0f + u (rng) * 500.0f); break;
+                    case 4: setParam (p, "look", 0.5f + u (rng) * 9.5f); break;
+                    case 5: setParam (p, "lowprot", u (rng)); break;
+                    case 6: setParam (p, "clip", u (rng)); break;
+                    case 7: setParam (p, "lowlat", u (rng) > 0.5f ? 1.0f : 0.0f); break;
+                    case 8: setParam (p, "body", u (rng)); break;
+                    default: setParam (p, "link", u (rng)); break;
+                }
+            }
+            p.processBlock (buf, midi);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < n; ++i)
+                {
+                    const float v = buf.getSample (c, i);
+                    if (! std::isfinite (v)) finite = false;
+                    worst = std::max (worst, std::abs (v));
+                }
+            pos += (size_t) n;
+        }
+        ed.reset();
+        p.releaseResources();
+    }
+    check (finite, "Salida siempre válida (sin NaN) moviendo todos los controles, 3 frecuencias de muestreo");
+    check (worst <= lwall::dbToGain (-1.0f) * 1.0001f, "Nunca pasa el techo mientras se edita: pico " + juce::String (lwall::gainToDb (worst), 2) + " dBFS (techo -1)");
+}
+
 int renderFile (const juce::StringArray& args)
 {
     juce::AudioFormatManager fm;
@@ -411,6 +474,7 @@ int main (int argc, char** argv)
     testDeltaNull();
     testCeiling();
     testGainReductionAndLoudness();
+    testLoadAndEdit();
     testCpu();
     if (args.size() >= 2 && args[1].endsWithIgnoreCase (".png")) renderShot (juce::File::getCurrentWorkingDirectory().getChildFile (args[1]));
     std::cout << (failures == 0 ? "TODO BIEN" : juce::String (failures) + " FALLAS") << std::endl;
