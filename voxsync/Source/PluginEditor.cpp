@@ -1064,6 +1064,7 @@ void DragTile::mouseUp (const juce::MouseEvent&)
 //==============================================================================
 TrackList::TrackList (VoxSyncProcessor& p) : proc (p)
 {
+    setWantsKeyboardFocus (true);
     captureAll.setTooltip (juce::String::fromUTF8 ("Prepara TODAS las pistas DOBLE a la vez. Dale PLAY a la canción y STOP al final: "
                                                    "se graban y se alinean todas solas. La pista GUÍA graba siempre, no hay que tocarla."));
     alignAll.setTooltip (juce::String::fromUTF8 ("Vuelve a alinear todas las pistas DOBLE que ya tienen captura."));
@@ -1236,23 +1237,236 @@ void TrackList::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
 
 void TrackList::mouseMagnify (const juce::MouseEvent& e, float scale) { zoomAround (e.position.x, scale); }
 
+bool TrackList::alive (const VoxSyncProcessor* p)
+{
+    if (p == nullptr) return false;
+    for (auto* c : VoxSyncProcessor::allCopies()) if (c == p) return true;
+    return false;
+}
+
+bool TrackList::editable (const VoxSyncProcessor& p)
+{
+    return ! p.isGuideRole() && p.getStage() == Stage::ready && p.getCaptureLength() > 0 && p.getSampleRateUsed() > 0.0;
+}
+
+const TrackList::LaneHit* TrackList::laneAt (juce::Point<float> pos) const
+{
+    for (const auto& l : lanes)
+        if (l.lane.contains (pos) && alive (l.p)) return &l;
+    return nullptr;
+}
+
+bool TrackList::warpVisible() const
+{
+    return visibleLength() / juce::jmax (1.0, proc.getSampleRateUsed()) <= 30.0;
+}
+
+double TrackList::takeSecAt (const VoxSyncProcessor& p, float x) const
+{
+    const auto w = wavesArea();
+    const double song = visibleStart() + visibleLength() * (double) (x - w.getX()) / w.getWidth();
+    return (song - (double) p.getCaptureOrigin()) / p.getSampleRateUsed();
+}
+
+float TrackList::xAtTakeSec (const VoxSyncProcessor& p, double t) const
+{
+    const auto w = wavesArea();
+    const double song = (double) p.getCaptureOrigin() + t * p.getSampleRateUsed();
+    return w.getX() + (float) ((song - visibleStart()) / visibleLength()) * w.getWidth();
+}
+
+double TrackList::secondsPerPixel() const
+{
+    return visibleLength() / juce::jmax (1.0, proc.getSampleRateUsed()) / juce::jmax (1.0f, wavesArea().getWidth());
+}
+
+VoxSyncProcessor& TrackList::undoTarget() const
+{
+    return alive (lastEdited) ? *lastEdited : proc;
+}
+
+void TrackList::testMovePiece (VoxSyncProcessor& p, double a, double b, double shift)
+{
+    editP = lastEdited = &p;
+    selA = a; selB = b;
+    p.addMove (a, b, shift);
+    repaint();
+}
+
+void TrackList::testShowSeconds (double songSecStart, double seconds)
+{
+    computeSong();
+    const double sr = juce::jmax (1.0, proc.getSampleRateUsed());
+    viewStart = songSecStart * sr;
+    viewLen = seconds * sr;
+    clampView();
+    repaint();
+}
+
 void TrackList::mouseDown (const juce::MouseEvent& e)
 {
     dragAnchor = -1.0;
-    if (wavesArea().contains (e.position) && viewLen > 0.0) dragAnchor = viewStart;
+    drag = Drag::none;
+    previewShift = 0.0;
+    computeSong();
+    if (auto* hit = laneAt (e.position); hit != nullptr && editable (*hit->p))
+    {
+        auto& p = *hit->p;
+        grabKeyboardFocus();
+        const double t = takeSecAt (p, e.position.x);
+        // Warp marker handles along the top of the double.
+        if (warpVisible() && e.position.y < hit->lane.getY() + warpStripH)
+        {
+            const auto m = p.getWarpMarkers();
+            int best = -1;
+            float bestD = 7.0f;
+            for (int i = 0; i < (int) m.size(); ++i)
+            {
+                const float d = std::abs (xAtTakeSec (p, m[(size_t) i].outSec) - e.position.x);
+                if (d <= bestD) { bestD = d; best = i; }
+            }
+            if (best < 0) return;
+            if (e.mods.isPopupMenu())
+            {
+                if (m[(size_t) best].pinned) { p.removeWarpPin (m[(size_t) best].dubSec, 0.02); lastEdited = &p; }
+                repaint();
+                return;
+            }
+            editP = &p;
+            drag = Drag::warp;
+            warpDub = m[(size_t) best].dubSec;
+            warpOld = warpNew = m[(size_t) best].outSec;
+            const double secs = (double) p.getCaptureLength() / p.getSampleRateUsed();
+            warpLo = best > 0 ? m[(size_t) best - 1].outSec + 0.01 : 0.0;
+            warpHi = best + 1 < (int) m.size() ? m[(size_t) best + 1].outSec - 0.01 : secs;
+            repaint();
+            return;
+        }
+        const bool inSel = editP == &p && selA >= 0.0 && t >= selA && t <= selB;
+        if (e.mods.isPopupMenu())
+        {
+            // Right-click: the piece goes back to the automatic alignment.
+            if (inSel) p.removeMovesIn (selA, selB); else p.removeMovesIn (t - 0.01, t + 0.01);
+            lastEdited = &p;
+            repaint();
+            return;
+        }
+        if (editP != &p) { selA = selB = -1.0; }
+        editP = &p;
+        dragT0 = t;
+        drag = inSel ? Drag::move : Drag::select;
+        if (drag == Drag::select) selA = selB = t;
+        repaint();
+        return;
+    }
+    // Anywhere else (the guide, the ruler): drag moves along the song.
+    if (wavesArea().contains (e.position) && viewLen > 0.0) { drag = Drag::pan; dragAnchor = viewStart; }
 }
 
 void TrackList::mouseDrag (const juce::MouseEvent& e)
 {
+    if (drag == Drag::warp && alive (editP))
+    {
+        const double fine = e.mods.isCommandDown() ? 0.25 : 1.0;
+        warpNew = juce::jlimit (warpLo, juce::jmax (warpLo, warpHi), warpOld + (double) e.getDistanceFromDragStartX() * secondsPerPixel() * fine);
+        repaint();
+        return;
+    }
+    if (drag == Drag::select && alive (editP))
+    {
+        const double secs = (double) editP->getCaptureLength() / editP->getSampleRateUsed();
+        const double t = juce::jlimit (0.0, secs, takeSecAt (*editP, e.position.x));
+        selA = juce::jmin (dragT0, t);
+        selB = juce::jmax (dragT0, t);
+        repaint();
+        return;
+    }
+    if (drag == Drag::move)
+    {
+        const double fine = e.mods.isCommandDown() ? 0.25 : 1.0;
+        previewShift = juce::jlimit (-0.5, 0.5, (double) e.getDistanceFromDragStartX() * secondsPerPixel() * fine);
+        repaint();
+        return;
+    }
     if (dragAnchor < 0.0) return;
     viewStart = dragAnchor - (double) e.getDistanceFromDragStartX() / wavesArea().getWidth() * viewLen;
     clampView();
     repaint();
 }
 
+void TrackList::mouseUp (const juce::MouseEvent&)
+{
+    if (alive (editP))
+    {
+        if (drag == Drag::select && selB - selA < 0.02) selA = selB = -1.0;   // a click clears the selection
+        if (drag == Drag::move && std::abs (previewShift) >= 0.0005) { editP->addMove (selA, selB, previewShift); lastEdited = editP; }
+        if (drag == Drag::warp && std::abs (warpNew - warpOld) >= 0.0005)
+        {
+            editP->setWarpPin (warpDub, warpNew, juce::String::fromUTF8 ("Mover punto warp"));
+            lastEdited = editP;
+        }
+    }
+    drag = Drag::none;
+    previewShift = 0.0;
+    repaint();
+}
+
+void TrackList::mouseMove (const juce::MouseEvent& e)
+{
+    if (auto* hit = laneAt (e.position); hit != nullptr && editable (*hit->p))
+    {
+        if (warpVisible() && e.position.y < hit->lane.getY() + warpStripH)
+        {
+            bool on = false;
+            for (const auto& m : hit->p->getWarpMarkers())
+                if (std::abs (xAtTakeSec (*hit->p, m.outSec) - e.position.x) <= 7.0f) { on = true; break; }
+            setMouseCursor (on ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+            return;
+        }
+        const double t = takeSecAt (*hit->p, e.position.x);
+        const bool inSel = editP == hit->p && selA >= 0.0 && t >= selA && t <= selB;
+        setMouseCursor (inSel ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::IBeamCursor);
+        return;
+    }
+    setMouseCursor (viewLen > 0.0 && wavesArea().contains (e.position) ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+bool TrackList::keyPressed (const juce::KeyPress& k)
+{
+    if (k == juce::KeyPress::escapeKey && selA >= 0.0) { selA = selB = -1.0; repaint(); return true; }
+    if (selA >= 0.0 && alive (editP) && editable (*editP) && (k == juce::KeyPress::leftKey || k == juce::KeyPress::rightKey))
+    {
+        // Arrow keys nudge the selected piece 1 ms (Shift: 10 ms).
+        const double step = (k.getModifiers().isShiftDown() ? 0.010 : 0.001) * (k == juce::KeyPress::leftKey ? -1.0 : 1.0);
+        editP->addMove (selA, selB, step);
+        lastEdited = editP;
+        repaint();
+        return true;
+    }
+    return false;
+}
+
 void TrackList::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (! wavesArea().contains (e.position)) return;
+    if (auto* hit = laneAt (e.position); hit != nullptr && editable (*hit->p) && warpVisible())
+    {
+        // On a double, zoomed in: a warp marker (like Ableton). On one moved by hand it
+        // removes it; anywhere else it puts a new one there.
+        auto& p = *hit->p;
+        for (const auto& m : p.getWarpMarkers())
+            if (std::abs (xAtTakeSec (p, m.outSec) - e.position.x) <= 5.0f)
+            {
+                if (m.pinned) { p.removeWarpPin (m.dubSec, 0.02); lastEdited = &p; }
+                repaint();
+                return;
+            }
+        const double t = takeSecAt (p, e.position.x);
+        p.setWarpPin (p.dubSecondsAt (t), t, juce::String::fromUTF8 ("Poner punto warp"));
+        lastEdited = &p;
+        repaint();
+        return;
+    }
     if (viewLen > 0.0) { viewLen = 0.0; repaint(); }
     else zoomAround (e.position.x, 4.0);
 }
@@ -1336,6 +1550,7 @@ void TrackList::paint (juce::Graphics& g)
                     juce::Justification::centredRight, false);
     }
 
+    lanes.clear();
     for (int row = 0; row < rows; ++row)
     {
         const int i = row + scroll;
@@ -1384,6 +1599,7 @@ void TrackList::paint (juce::Graphics& g)
 
         // The lane: this track's voice on the song timeline.
         const auto lane = juce::Rectangle<float> (area.getX(), laneBox.getY() + 4.0f, W, laneBox.getHeight() - 8.0f);
+        lanes.push_back ({ lane, p });
         g.saveState();
         g.reduceClipRegion (lane.toNearestInt());
         const float mid = lane.getCentreY(), half = lane.getHeight() * 0.46f;
@@ -1402,6 +1618,37 @@ void TrackList::paint (juce::Graphics& g)
         {
             lv[(size_t) x] = levelAt (main, origin, x) * half;
             gl[(size_t) x] = p->isGuideRole() ? 0.0f : levelAt (guidePk, 0.0, x) * half;
+        }
+        const bool editing = p == editP && editable (*p);
+        if (editing && drag == Drag::move && std::abs (previewShift) > 0.0 && selA >= 0.0)
+        {
+            // While dragging a piece: show it where it will land.
+            const float x0 = xAtTakeSec (*p, selA) - area.getX(), x1 = xAtTakeSec (*p, selB) - area.getX();
+            const float dx = (float) (previewShift / secondsPerPixel());
+            auto moved = lv;
+            for (int x = juce::jmax (0, (int) x0); x <= juce::jmin ((int) W - 1, (int) x1); ++x)
+            {
+                const int src = (int) std::lround ((float) x - dx);
+                moved[(size_t) x] = src >= 0 && src < (int) W ? lv[(size_t) src] : 0.0f;
+            }
+            lv = std::move (moved);
+        }
+        if (editing && drag == Drag::warp && std::abs (warpNew - warpOld) > 0.0)
+        {
+            // While dragging a warp marker: the audio between its neighbours stretches to follow.
+            const float xl = xAtTakeSec (*p, juce::jmax (0.0, warpLo - 0.01)) - area.getX(), xr = xAtTakeSec (*p, warpHi + 0.01) - area.getX();
+            const float xo = xAtTakeSec (*p, warpOld) - area.getX(), xn = xAtTakeSec (*p, warpNew) - area.getX();
+            auto moved = lv;
+            for (int x = 0; x < (int) W; ++x)
+            {
+                const float px = (float) x;
+                if (px <= xl || px >= xr) continue;
+                const float src = px < xn ? xl + (px - xl) / juce::jmax (0.001f, xn - xl) * (xo - xl)
+                                          : xo + (px - xn) / juce::jmax (0.001f, xr - xn) * (xr - xo);
+                const int si = (int) std::lround (src);
+                moved[(size_t) x] = si >= 0 && si < (int) W ? lv[(size_t) si] : 0.0f;
+            }
+            lv = std::move (moved);
         }
         juce::Path shape, top, guideLine;
         shape.startNewSubPath (lane.getX(), mid);
@@ -1428,6 +1675,70 @@ void TrackList::paint (juce::Graphics& g)
         {
             g.setColour (guideColour.withAlpha (0.75f));
             g.strokePath (guideLine, juce::PathStrokeType (1.0f));
+        }
+        if (editable (*p))
+        {
+            const auto amber = juce::Colour (0xffffb347);
+            g.setFont (mono (9.5f));
+            // Pieces moved by hand (amber, with their ms).
+            for (const auto& mv : p->getMoves())
+            {
+                const float x0 = juce::jmax (lane.getX(), xAtTakeSec (*p, mv.start)), x1 = juce::jmin (lane.getRight(), xAtTakeSec (*p, mv.end));
+                if (x1 <= x0) continue;
+                g.setColour (amber.withAlpha (0.10f));
+                g.fillRect (x0, lane.getY(), x1 - x0, lane.getHeight());
+                g.setColour (amber.withAlpha (0.8f));
+                g.fillRect (x0, lane.getBottom() - 2.0f, x1 - x0, 2.0f);
+                const int ms = (int) std::lround (mv.shift * 1000.0);
+                g.drawText ((ms > 0 ? "+" : "") + juce::String (ms) + " ms", juce::Rectangle<float> (x0 + 3.0f, lane.getBottom() - 14.0f, 70.0f, 11.0f),
+                            juce::Justification::centredLeft, false);
+            }
+            // The selected piece (white frame).
+            if (editing && selA >= 0.0 && selB > selA)
+            {
+                const float x0 = juce::jmax (lane.getX(), xAtTakeSec (*p, selA)), x1 = juce::jmin (lane.getRight(), xAtTakeSec (*p, selB));
+                if (x1 > x0)
+                {
+                    g.setColour (juce::Colours::white.withAlpha (0.07f));
+                    g.fillRect (x0, lane.getY(), x1 - x0, lane.getHeight());
+                    g.setColour (juce::Colours::white.withAlpha (0.75f));
+                    g.drawRect (juce::Rectangle<float> (x0, lane.getY(), x1 - x0, lane.getHeight()), 1.0f);
+                    if (drag == Drag::move && std::abs (previewShift) > 0.0)
+                    {
+                        const int ms = (int) std::lround (previewShift * 1000.0);
+                        g.setColour (juce::Colours::white);
+                        g.drawText ((ms > 0 ? "+" : "") + juce::String (ms) + " ms", juce::Rectangle<float> (x0 + 3.0f, lane.getY() + warpStripH + 2.0f, 80.0f, 12.0f),
+                                    juce::Justification::centredLeft, false);
+                    }
+                }
+            }
+            // Warp markers (zoomed in): a handle on each syllable start along the top.
+            if (warpVisible())
+            {
+                const auto strip = lane.withHeight (warpStripH);
+                g.setColour (juce::Colour (0xff030a18).withAlpha (0.6f));
+                g.fillRect (strip);
+                for (const auto& m : p->getWarpMarkers())
+                {
+                    const bool active = editing && drag == Drag::warp && std::abs (m.dubSec - warpDub) < 1.0e-6;
+                    const float x = xAtTakeSec (*p, active ? warpNew : m.outSec);
+                    if (x < lane.getX() - 6.0f || x > lane.getRight() + 6.0f) continue;
+                    const auto c = active ? juce::Colours::white : m.pinned ? amber : ice.withAlpha (0.55f);
+                    g.setColour (c.withAlpha (active || m.pinned ? 0.7f : 0.22f));
+                    g.drawVerticalLine ((int) x, strip.getBottom(), lane.getBottom());
+                    juce::Path tri;
+                    tri.addTriangle (x - 4.5f, strip.getY() + 2.0f, x + 4.5f, strip.getY() + 2.0f, x, strip.getBottom() - 1.0f);
+                    g.setColour (c);
+                    if (m.pinned || active) g.fillPath (tri); else g.strokePath (tri, juce::PathStrokeType (1.0f));
+                }
+                if (editing && drag == Drag::warp)
+                {
+                    const int ms = (int) std::lround ((warpNew - warpOld) * 1000.0);
+                    g.setColour (juce::Colours::white);
+                    g.drawText ((ms > 0 ? "+" : "") + juce::String (ms) + " ms",
+                                juce::Rectangle<float> (xAtTakeSec (*p, warpNew) + 7.0f, strip.getY() + 1.0f, 70.0f, 12.0f), juce::Justification::centredLeft, false);
+                }
+            }
         }
         if (main.empty() || p->getCaptureLength() <= 0)
         {
@@ -1463,8 +1774,8 @@ void TrackList::paint (juce::Graphics& g)
 
     g.setColour (textDim);
     g.setFont (font (11.0f));
-    g.drawFittedText (juce::String::fromUTF8 ("CAPTURAR TODAS → PLAY a la canción → STOP: se alinean todas solas. La GUÍA graba sola. "
-                                              "Línea azul: la guía, para comparar. Rueda: zoom · Shift + rueda: a los lados."),
+    g.drawFittedText (juce::String::fromUTF8 ("Línea azul: la guía. Arrastra sobre un coro para elegir un pedazo y arrástralo para correrlo (clic derecho: automático). "
+                                              "Con zoom salen los puntos WARP arriba de cada coro: arrástralos; doble clic pone o quita uno. Rueda: zoom · Shift + rueda: a los lados."),
                       juce::Rectangle<int> (374, getHeight() - 44, getWidth() - 390, 38), juce::Justification::centredLeft, 2, 0.8f);
 }
 
@@ -1516,8 +1827,9 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
 
     undoButton.setTooltip (juce::String::fromUTF8 ("Deshacer (Cmd+Z): vuelve atrás el último cambio de perillas, ESCUCHAR, rol o BORRAR."));
     redoButton.setTooltip (juce::String::fromUTF8 ("Rehacer (Cmd+Shift+Z)."));
-    undoButton.onClick = [this] { proc.undoManager.undo(); proc.runBackgroundNow(); timerCallback(); repaint(); };
-    redoButton.onClick = [this] { proc.undoManager.redo(); proc.runBackgroundNow(); timerCallback(); repaint(); };
+    // In TODAS LAS PISTAS the buttons undo the last track edited there (each track keeps its own history).
+    undoButton.onClick = [this] { auto& t = undoProc(); t.undoManager.undo(); t.runBackgroundNow(); timerCallback(); repaint(); trackList.repaint(); };
+    redoButton.onClick = [this] { auto& t = undoProc(); t.undoManager.redo(); t.runBackgroundNow(); timerCallback(); repaint(); trackList.repaint(); };
     addAndMakeVisible (undoButton);
     addAndMakeVisible (redoButton);
     addMouseListener (this, true);
@@ -1657,8 +1969,8 @@ void VoxSyncEditor::timerCallback()
     clearButton.setEnabled (! guideRole && st != Stage::empty);
     captureButton.setEnabled (! guideRole);
     loadButton.setEnabled (true);
-    undoButton.setEnabled (proc.undoManager.canUndo());
-    redoButton.setEnabled (proc.undoManager.canRedo());
+    undoButton.setEnabled (undoProc().undoManager.canUndo());
+    redoButton.setEnabled (undoProc().undoManager.canRedo());
     if (loadErrorTicks > 0) --loadErrorTicks;
     roleGuide.setColour (juce::TextButton::buttonOnColourId, guideRole ? cyan : textDim);
     roleDub.setColour (juce::TextButton::buttonOnColourId, guideRole ? textDim : cyan);

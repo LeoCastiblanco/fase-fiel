@@ -126,8 +126,19 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
     void update();
     std::function<void()> onClose;
+
+    /** The copy whose edits the undo buttons should undo: the last one edited here (if it
+        still exists), otherwise this window's own copy. */
+    VoxSyncProcessor& undoTarget() const;
+
+    /** For the tests: select a piece of a copy (seconds of its take) and move it; drag a warp marker. */
+    void testMovePiece (VoxSyncProcessor& p, double a, double b, double shift);
+    void testShowSeconds (double songSecStart, double seconds);
 
     static juce::String shortStatus (VoxSyncProcessor&);
 
@@ -149,6 +160,29 @@ private:
     int visibleRows (int count) const;
 
     static constexpr int headerH = 46, rulerH = 22, footerH = 50, nameW = 214;
+
+    // Editing the doubles right here, against the guide (like the single-track screen):
+    // drag on a double to select a piece, drag the piece sideways to move it, warp markers
+    // on top of each double when zoomed in, double-click adds/removes a marker.
+    struct LaneHit { juce::Rectangle<float> lane; VoxSyncProcessor* p; };
+    std::vector<LaneHit> lanes;                 // filled by paint
+    enum class Drag { none, pan, select, move, warp };
+    Drag drag = Drag::none;
+    VoxSyncProcessor* editP = nullptr;          // the double being edited / with a selection
+    VoxSyncProcessor* lastEdited = nullptr;
+    double selA = -1.0, selB = -1.0;            // selection, seconds of editP's take
+    double dragT0 = 0.0, previewShift = 0.0;
+    double warpDub = 0.0, warpOld = 0.0, warpNew = 0.0, warpLo = 0.0, warpHi = 0.0;
+    static constexpr float warpStripH = 14.0f;
+    static bool alive (const VoxSyncProcessor*);
+    static bool editable (const VoxSyncProcessor&);
+    const LaneHit* laneAt (juce::Point<float>) const;
+    double visibleStart() const { return viewLen > 0.0 ? viewStart : songStart; }
+    double visibleLength() const { return viewLen > 0.0 ? viewLen : songEnd - songStart; }
+    bool warpVisible() const;
+    double takeSecAt (const VoxSyncProcessor&, float x) const;
+    float xAtTakeSec (const VoxSyncProcessor&, double t) const;
+    double secondsPerPixel() const;
 };
 
 //==============================================================================
@@ -185,6 +219,8 @@ public:
     float uiScale() const;
     VoxScreen& getScreen() { return screen; }
 
+    VoxSyncProcessor& undoProc() { return trackList.isVisible() ? trackList.undoTarget() : proc; }
+    TrackList& getTrackList() { return trackList; }
 private:
     void timerCallback() override;
     juce::String statusText() const;

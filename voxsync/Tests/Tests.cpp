@@ -1136,6 +1136,30 @@ namespace
             outFile.deleteFile();
             juce::PNGImageFormat png;
             if (auto os = outFile.createOutputStream()) png.writeImageToStream (img, *os);
+
+            // Editing in TODAS LAS PISTAS: from dubOne's window, move a piece of dubTwo and
+            // drag one of its warp markers; the undo button undoes dubTwo's edit.
+            if (auto* e = dynamic_cast<VoxSyncEditor*> (ed.get()))
+            {
+                auto& tl = e->getTrackList();
+                tl.testMovePiece (dubTwo, 2.0, 2.4, 0.02);
+                dubTwo.waitUntilIdle (60000);
+                check (dubTwo.getMoves().size() == 1 && dubOne.getMoves().empty(), "a piece of another track is moved from TODAS LAS PISTAS");
+                const auto m = dubTwo.getWarpMarkers();
+                if (m.size() > 3) dubTwo.setWarpPin (m[2].dubSec, m[2].outSec + 0.03, "test");
+                dubTwo.waitUntilIdle (60000);
+                tl.testShowSeconds (1.5, 4.0);
+                e->refreshNow();
+                auto im = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+                auto f2 = f.getSiblingFile (f.getFileNameWithoutExtension() + "-pistas-editar.png");
+                f2.deleteFile();
+                if (auto os = f2.createOutputStream()) png.writeImageToStream (im, *os);
+                check (&e->undoProc() == &dubTwo, "undo in TODAS LAS PISTAS targets the track edited there");
+                e->undoProc().undoManager.undo();   // the warp pin
+                e->undoProc().undoManager.undo();   // the move
+                dubTwo.waitUntilIdle (60000);
+                check (dubTwo.getMoves().empty() && dubTwo.getPins().empty(), "undo takes those edits back");
+            }
         }
 
         VoxSyncProcessor::captureAll();
