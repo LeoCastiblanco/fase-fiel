@@ -28,7 +28,9 @@ class VoxScreen : public juce::Component, public juce::SettableTooltipClient
 public:
     explicit VoxScreen (VoxSyncProcessor& p) : proc (p)
     {
-        setTooltip (juce::String::fromUTF8 ("Arriba: arrastra para elegir un pedazo y arrástralo a los lados para correrlo a mano (Cmd = fino, flechas = 1 ms, clic derecho = vuelve a lo automático). Abajo: arrastra para moverte. Zoom: rueda o + y −."));
+        setTooltip (juce::String::fromUTF8 ("Arriba está TU VOZ ALINEADA (la guía es solo la línea de referencia). Arrastra en la onda para elegir un pedazo y arrástralo a los lados para correrlo "
+                                            "(Cmd = fino, flechas = 1 ms, clic derecho = vuelve a lo automático). Puntos WARP (con zoom): arrastra un triángulo de la franja de arriba para alargar o acortar; "
+                                            "doble clic pone o quita un punto. Abajo: arrastra para moverte. Zoom: rueda o + y −."));
         setWantsKeyboardFocus (true);
     }
     void update();
@@ -64,12 +66,27 @@ private:
     // Moving pieces by hand on the top lane: drag to select a piece, drag the piece sideways
     // to move it, right-click it to give it back to the automatic alignment.
     juce::Rectangle<float> lastTopLane;
-    enum class Drag { none, pan, select, move };
+    enum class Drag { none, pan, select, move, warp };
     Drag drag = Drag::none;
     double selA = -1.0, selB = -1.0;     // selected piece (fraction of the take)
     double dragFrac = 0.0, previewShift = 0.0;
     bool canEdit() const;
     double secondsPerPixel() const;
+
+    // Warp markers: a strip at the top of the top lane holds their handles.
+    static constexpr float warpStripH = 18.0f;
+    static constexpr double warpMaxVisibleSeconds = 30.0;   // shown only when zoomed in this far
+    bool warpVisible() const;
+    juce::Rectangle<float> warpStrip() const { return lastTopLane.withHeight (warpStripH); }
+    /** Index of the marker whose line is within 'px' pixels of x, or -1. */
+    int markerAt (const std::vector<AlignEngine::WarpMarker>&, float x, float px) const;
+    float xOfSeconds (double s) const;
+    double secondsAtX (float x) const;
+    double warpDub = 0.0, warpOld = 0.0, warpNew = 0.0, warpLo = 0.0, warpHi = 0.0;
+public:
+    /** For the tests: drag the warp marker nearest to 'dubSec' to 'outSec'. */
+    void testDragWarp (double dubSec, double outSec);
+private:
 public:
     /** For the tests: select a piece (fractions of the take) and move it by 'shift' seconds. */
     void testMovePiece (double a, double b, double shift);

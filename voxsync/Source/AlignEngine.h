@@ -42,6 +42,8 @@ namespace AlignEngine
         /** Syllable anchors: (guide step, dub step) of each syllable start heard in both takes. */
         std::vector<std::pair<float, float>> anchors;
         std::vector<uint8_t> dubQuiet;    // per dub step: 1 = quiet (30 dB under the loud parts)
+        /** Every syllable start of the dub (in dub steps): where the warp markers go. */
+        std::vector<float> dubOnsets;
         int hop = 0;           // samples per step
         double sampleRate = 0.0;
         bool isValid() const noexcept { return hop > 0 && ! dubStepForGuideStep.empty(); }
@@ -68,6 +70,27 @@ namespace AlignEngine
     /** Applies the hand moves to a time map. Each move glides in and out over a short ramp
         just outside the piece, so there is no jump or click. */
     void applyMoves (std::vector<double>& mapPerStep, int hop, double sampleRate, const std::vector<ManualMove>& moves);
+
+    /** A warp marker pinned by hand (like Ableton's warp markers): the moment 'dubSec' of the
+        original take plays at 'outSec' of the song (both in seconds from the take's start). */
+    struct WarpPin { double dubSec = 0.0, outSec = 0.0; };
+
+    /** A warp marker as shown on screen: where it sits now, and whether it was set by hand. */
+    struct WarpMarker { double dubSec = 0.0, outSec = 0.0; bool pinned = false; };
+
+    /** The markers of a finished time map: one on every syllable start of the dub, plus the
+        hand pins. Sorted by time. */
+    std::vector<WarpMarker> warpMarkers (const std::vector<double>& mapPerStep, int hop, double sampleRate,
+                                         const std::vector<double>& onsetDubSecs, const std::vector<WarpPin>& pins);
+
+    /** Applies the hand pins: each pinned marker plays at its new time, and the audio
+        between it and the markers on each side is stretched or squeezed evenly to fit
+        (the markers next to it stay where they are), like dragging a warp marker in Ableton. */
+    void applyWarps (std::vector<double>& mapPerStep, int hop, double sampleRate,
+                     const std::vector<double>& onsetDubSecs, const std::vector<WarpPin>& pins);
+
+    /** Where in the song (output samples) the dub sample 'dubPos' is played. */
+    double outputAt (const std::vector<double>& mapPerStep, int hop, double dubPos) noexcept;
 
     /** Plays the dub following the time map, without changing pitch: WSOLA (VOZ), or a
         spectral stretch (SUAVE) where the speed changes. Where it only moves in time, the

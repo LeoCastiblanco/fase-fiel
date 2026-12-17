@@ -444,7 +444,10 @@ Path findPath (const float* guide, int guideLength, const float* dub, int dubLen
         const auto eg = stepLoudnessDb (guide, guideLength, hop);
         const auto ed = stepLoudnessDb (dub, dubLength, hop);
         const int maxSteps = (int) std::lround (juce::jmin (0.2, maxShiftSeconds) * sampleRate / hop);
-        path.anchors = pairRises (findRises (eg), findRises (ed), maxSteps);
+        const auto dubRises = findRises (ed);
+        path.anchors = pairRises (findRises (eg), dubRises, maxSteps);
+        path.dubOnsets.clear();
+        for (const auto& r : dubRises) path.dubOnsets.push_back ((float) r.step);
         const float top = percentile95 (ed);
         path.dubQuiet.resize (ed.size());
         for (size_t k = 0; k < ed.size(); ++k) path.dubQuiet[k] = ed[k] < top - 30.0f ? 1 : 0;
@@ -859,6 +862,96 @@ void applyMoves (std::vector<double>& map, int hop, double sr, const std::vector
         map[(size_t) k] = juce::jmax (map[(size_t) k], map[(size_t) k - 1]);   // never backwards
 }
 
+double outputAt (const std::vector<double>& map, int hop, double d) noexcept
+{
+    if (map.empty()) return d;
+    if (d <= map.front()) return d - map.front();
+    if (d >= map.back())  return (double) (map.size() - 1) * hop + (d - map.back());
+    // The map never goes backwards: find the step where it passes d.
+    const auto it = std::lower_bound (map.begin(), map.end(), d);
+    const int i = (int) (it - map.begin());
+    if (i <= 0) return 0.0;
+    const double a = map[(size_t) i - 1], b = map[(size_t) i];
+    const double mu = b > a ? (d - a) / (b - a) : 0.0;
+    return ((double) (i - 1) + mu) * hop;
+}
+
+std::vector<WarpMarker> warpMarkers (const std::vector<double>& map, int hop, double sr,
+                                     const std::vector<double>& onsets, const std::vector<WarpPin>& pins)
+{
+    std::vector<WarpMarker> out;
+    if (map.empty() || hop <= 0 || sr <= 0.0) return out;
+    for (double d : onsets)
+    {
+        // A pin replaces the syllable start it sits on (closer than 15 ms).
+        bool covered = false;
+        for (const auto& p : pins) if (std::abs (p.dubSec - d) < 0.015) { covered = true; break; }
+        if (! covered) out.push_back ({ d, outputAt (map, hop, d * sr) / sr, false });
+    }
+    for (const auto& p : pins) out.push_back ({ p.dubSec, outputAt (map, hop, p.dubSec * sr) / sr, true });
+    std::sort (out.begin(), out.end(), [] (const WarpMarker& a, const WarpMarker& b) { return a.dubSec < b.dubSec; });
+    return out;
+}
+
+void applyWarps (std::vector<double>& map, int hop, double sr, const std::vector<double>& onsets, const std::vector<WarpPin>& pins)
+{
+    if (pins.empty() || map.empty() || hop <= 0 || sr <= 0.0) return;
+    const int n = (int) map.size();
+    const double total = (double) (n - 1) * hop;
+
+    // Every marker: where it plays now (before) and where it must play (after). Markers
+    // without a pin stay put, so only the audio next to a dragged marker changes.
+    auto markers = warpMarkers (map, hop, sr, onsets, {});
+    std::vector<std::pair<double, double>> pts;   // (new output time, old output time), samples
+    {
+        std::vector<WarpMarker> all;
+        for (const auto& m : markers)
+        {
+            bool covered = false;
+            for (const auto& p : pins) if (std::abs (p.dubSec - m.dubSec) < 0.015) { covered = true; break; }
+            if (! covered) all.push_back (m);
+        }
+        for (const auto& p : pins) all.push_back ({ p.dubSec, p.outSec, true });
+        std::sort (all.begin(), all.end(), [] (const WarpMarker& a, const WarpMarker& b) { return a.dubSec < b.dubSec; });
+        const double gap = 0.005 * sr;   // markers never cross: at least 5 ms apart
+        double last = -1.0e18;
+        for (const auto& m : all)
+        {
+            const double oldOut = outputAt (map, hop, m.dubSec * sr);
+            double newOut = m.pinned ? m.outSec * sr : oldOut;
+            newOut = juce::jmax (newOut, last + gap);
+            last = newOut;
+            pts.push_back ({ newOut, oldOut });
+        }
+    }
+    if (pts.empty()) return;
+    // Ends of the take stay where they are.
+    if (pts.front().first > 0.0 && pts.front().second > 0.0) pts.insert (pts.begin(), { 0.0, 0.0 });
+    if (pts.back().first < total && pts.back().second < total) pts.push_back ({ total, total });
+
+    const auto old = map;
+    size_t j = 0;
+    for (int k = 0; k < n; ++k)
+    {
+        const double t = (double) k * hop;
+        double src;
+        if (t <= pts.front().first)      src = pts.front().second + (t - pts.front().first);
+        else if (t >= pts.back().first)  src = pts.back().second + (t - pts.back().first);
+        else
+        {
+            while (j + 1 < pts.size() && pts[j + 1].first < t) ++j;
+            const auto& a = pts[j];
+            const auto& b = pts[j + 1];
+            const double mu = b.first > a.first ? (t - a.first) / (b.first - a.first) : 0.0;
+            src = a.second + mu * (b.second - a.second);
+        }
+        map[(size_t) k] = mapAt (old, hop, src);
+    }
+    map[0] = juce::jmax (0.0, map[0]);
+    for (int k = 1; k < n; ++k)
+        map[(size_t) k] = juce::jmax (map[(size_t) k], map[(size_t) k - 1]);
+}
+
 double mapAt (const std::vector<double>& map, int hop, double t) noexcept
 {
     if (map.empty()) return t;
@@ -934,19 +1027,58 @@ std::vector<float> renderSpectral (const float* dub, int dubLength, const std::v
         }
     }
 
+    // Syllable attacks are never stretched: a phase vocoder smears an attack (it starts up
+    // to ~30 ms early and soft). So around every syllable start of the double, the original
+    // audio is played at its own speed, pinned so the syllable start lands exactly where the
+    // map puts it; the stretch takes over again 40 ms after it (12 ms cross-fades).
+    std::vector<float> attackW ((size_t) n, 0.0f);
+    std::vector<double> attackPos ((size_t) n, 0.0);
+    {
+        const int h = hopFor (sr);
+        const auto rises = findRises (stepLoudnessDb (dub, dubLength, h));
+        const int pre = (int) std::lround (sr * 0.015), post = (int) std::lround (sr * 0.040);
+        const int xf = juce::jmax (8, (int) std::lround (sr * 0.012));
+        for (const auto& r : rises)
+        {
+            const double d = r.step * h;
+            const double oOn = outputAt (map, hop, d);
+            const int a = (int) std::floor (oOn) - pre - xf, b = (int) std::ceil (oOn) + post + xf;
+            for (int o = juce::jmax (0, a); o < juce::jmin (n, b); ++o)
+            {
+                float w = 1.0f;
+                if (o < a + xf)      w = (float) (o - a) / (float) xf;
+                else if (o > b - xf) w = (float) (b - o) / (float) xf;
+                w = juce::jlimit (0.0f, 1.0f, w);
+                if (w > attackW[(size_t) o]) { attackW[(size_t) o] = w; attackPos[(size_t) o] = d + ((double) o - oOn); }
+            }
+        }
+    }
+
     signalsmith::stretch::SignalsmithStretch<float> stretch (12345);
     // 60 ms blocks (half the library's default): consonants smear less.
     stretch.configure (1, (int) std::lround (sr * 0.06), (int) std::lround (sr * 0.015));
     // Input is fed this far ahead of where the stretcher should be centred. (Measured: feeding
     // only inputLatency() ahead came out one inputLatency() late.)
-    const int inLat = 2 * stretch.inputLatency(), outLat = stretch.outputLatency();
+    // Timing (measured with tone bursts): the sound coming out at output time o was taken
+    // from input position fed - inputLatency - speed * outputLatency, where 'fed' is how
+    // much input had been given when o came out (outputLatency samples later) and 'speed'
+    // is how fast the map runs there. So the input is fed up to
+    // map(o) + inputLatency + speed * outputLatency. (A fixed 2 * inputLatency was exact
+    // only at speed 1: about 3 ms off when stretching 10 %.)
+    const int inLat = stretch.inputLatency(), outLat = stretch.outputLatency();
+    auto feedTarget = [&] (double o)
+    {
+        const double span = juce::jmax (1, outLat);
+        const double speed = (mapAt (map, hop, o + span) - mapAt (map, hop, o - span)) / (2.0 * span);
+        return mapAt (map, hop, o) + inLat + juce::jlimit (0.25, 4.0, speed) * outLat;
+    };
     const int block = 256;
 
     // Processing time of stretcher output sample k is k - outLat (output comes out late);
     // at processing time t the stretcher must be centred on the dub at map(t), so it is
     // fed input up to map(t) + inLat.
     std::vector<float> inBuf, outBuf ((size_t) block);
-    long long fed = (long long) std::llround (mapAt (map, hop, (double) -outLat)) + inLat;
+    long long fed = (long long) std::llround (feedTarget ((double) -outLat));
     {
         const int len = stretch.seekLength();
         inBuf.resize ((size_t) len);
@@ -958,7 +1090,7 @@ std::vector<float> renderSpectral (const float* dub, int dubLength, const std::v
     for (long long k0 = 0; k0 < (long long) n + outLat; k0 += block)
     {
         if (((k0 / block) & 255) == 0 && cancelled (cancel)) return {};
-        const long long want = (long long) std::llround (mapAt (map, hop, (double) (k0 - outLat + block))) + inLat;
+        const long long want = (long long) std::llround (feedTarget ((double) (k0 - outLat + block)));
         const int len = (int) juce::jmax (0LL, want - fed);
         inBuf.resize ((size_t) juce::jmax (1, len));
         for (int k = 0; k < len; ++k) inBuf[(size_t) k] = at (fed + k);
@@ -978,6 +1110,16 @@ std::vector<float> renderSpectral (const float* dub, int dubLength, const std::v
         const float w = keep[(size_t) o];
         if (w <= 0.0f) continue;
         const double pos = mapAt (map, hop, (double) o);
+        const auto i = (long long) std::floor (pos);
+        const float mu = (float) (pos - (double) i);
+        const float copy = at (i) + mu * (at (i + 1) - at (i));
+        out[(size_t) o] = w * copy + (1.0f - w) * out[(size_t) o];
+    }
+    for (int o = 0; o < n; ++o)
+    {
+        const float w = attackW[(size_t) o] * (1.0f - keep[(size_t) o]);   // where it is already a plain copy, nothing to do
+        if (w <= 0.0f) continue;
+        const double pos = attackPos[(size_t) o];
         const auto i = (long long) std::floor (pos);
         const float mu = (float) (pos - (double) i);
         const float copy = at (i) + mu * (at (i + 1) - at (i));

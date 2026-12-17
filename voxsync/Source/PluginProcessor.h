@@ -141,6 +141,19 @@ public:
     void setMovesUndoable (std::vector<AlignEngine::ManualMove> newMoves, const juce::String& name);
 
     //==============================================================================
+    // Warp markers (like Ableton's): one on each syllable start of the aligned voice.
+    // Dragging one stretches the audio on both sides of it. Message thread only.
+    std::vector<AlignEngine::WarpPin> getPins() const;
+    /** The markers of the last render (seconds of the take). */
+    std::vector<AlignEngine::WarpMarker> getWarpMarkers() const;
+    /** Which moment of the original take plays at 'outSec' now (seconds of the take). */
+    double dubSecondsAt (double outSec) const;
+    /** Pins the marker at 'dubSec' (of the original take) to 'outSec' of the song (undoable). */
+    void setWarpPin (double dubSec, double outSec, const juce::String& undoName);
+    /** Removes the pin nearest to 'dubSec' (within 'tolerance' seconds). Returns false if none. */
+    bool removeWarpPin (double dubSec, double tolerance);
+
+    //==============================================================================
     // Playlist: every copy of LACH Background in the song (copies share one process).
     /** All copies, in the order they were added. Message thread only. */
     static std::vector<VoxSyncProcessor*> allCopies();
@@ -218,6 +231,15 @@ private:
     int lastMovesVersion = 0;
     struct MovesAction;
     void setMoves (std::vector<AlignEngine::ManualMove>);
+    std::vector<AlignEngine::WarpPin> pins;       // guarded by movesLock, like moves
+    void setPins (std::vector<AlignEngine::WarpPin>);
+    void setEditsUndoable (std::vector<AlignEngine::ManualMove> newMoves, std::vector<AlignEngine::WarpPin> newPins, const juce::String& name);
+    // Last render's time map and markers, for the screen.
+    std::vector<double> shownMap;
+    std::vector<AlignEngine::WarpMarker> shownMarkers;
+    int shownHop = 0;
+    double shownRate = 0.0;
+    mutable juce::SpinLock shownLock;
     juce::String captureId;
 
     std::atomic<float>* strengthParam = nullptr;

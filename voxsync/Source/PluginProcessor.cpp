@@ -591,6 +591,7 @@ void VoxSyncProcessor::clearAll()
     path = {};
     captureId = {};
     setMoves ({});
+    setPins ({});
     ++renderGeneration;
 }
 
@@ -625,22 +626,80 @@ double VoxSyncProcessor::manualShiftAt (double t) const
     return total;
 }
 
-/** A hand move (or removing moves) as an undoable step. */
+void VoxSyncProcessor::setPins (std::vector<AlignEngine::WarpPin> p)
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (movesLock);
+        pins = std::move (p);
+    }
+    ++movesVersion;
+}
+
+std::vector<AlignEngine::WarpPin> VoxSyncProcessor::getPins() const
+{
+    const juce::SpinLock::ScopedLockType sl (movesLock);
+    return pins;
+}
+
+std::vector<AlignEngine::WarpMarker> VoxSyncProcessor::getWarpMarkers() const
+{
+    const juce::SpinLock::ScopedLockType sl (shownLock);
+    return shownMarkers;
+}
+
+double VoxSyncProcessor::dubSecondsAt (double outSec) const
+{
+    const juce::SpinLock::ScopedLockType sl (shownLock);
+    if (shownMap.empty() || shownRate <= 0.0) return outSec;
+    return AlignEngine::mapAt (shownMap, shownHop, outSec * shownRate) / shownRate;
+}
+
+/** Hand moves and warp pins as one undoable step. */
 struct VoxSyncProcessor::MovesAction : public juce::UndoableAction
 {
-    MovesAction (VoxSyncProcessor& p, std::vector<AlignEngine::ManualMove> next)
-        : proc (p), before (p.getMoves()), after (std::move (next)) {}
-    bool perform() override { proc.setMoves (after); return true; }
-    bool undo() override    { proc.setMoves (before); return true; }
+    MovesAction (VoxSyncProcessor& p, std::vector<AlignEngine::ManualMove> nextMoves, std::vector<AlignEngine::WarpPin> nextPins)
+        : proc (p), before (p.getMoves()), after (std::move (nextMoves)), pinsBefore (p.getPins()), pinsAfter (std::move (nextPins)) {}
+    bool perform() override { proc.setMoves (after); proc.setPins (pinsAfter); return true; }
+    bool undo() override    { proc.setMoves (before); proc.setPins (pinsBefore); return true; }
     int getSizeInUnits() override { return 1; }
     VoxSyncProcessor& proc;
     std::vector<AlignEngine::ManualMove> before, after;
+    std::vector<AlignEngine::WarpPin> pinsBefore, pinsAfter;
 };
+
+void VoxSyncProcessor::setEditsUndoable (std::vector<AlignEngine::ManualMove> nextMoves, std::vector<AlignEngine::WarpPin> nextPins, const juce::String& name)
+{
+    undoManager.beginNewTransaction (name);
+    undoManager.perform (new MovesAction (*this, std::move (nextMoves), std::move (nextPins)));
+}
 
 void VoxSyncProcessor::setMovesUndoable (std::vector<AlignEngine::ManualMove> next, const juce::String& name)
 {
-    undoManager.beginNewTransaction (name);
-    undoManager.perform (new MovesAction (*this, std::move (next)));
+    setEditsUndoable (std::move (next), getPins(), name);
+}
+
+void VoxSyncProcessor::setWarpPin (double dubSec, double outSec, const juce::String& undoName)
+{
+    auto p = getPins();
+    bool found = false;
+    for (auto& pin : p)
+        if (std::abs (pin.dubSec - dubSec) < 0.015) { pin.outSec = outSec; found = true; break; }
+    if (! found) p.push_back ({ dubSec, outSec });
+    setEditsUndoable (getMoves(), std::move (p), undoName);
+}
+
+bool VoxSyncProcessor::removeWarpPin (double dubSec, double tolerance)
+{
+    auto p = getPins();
+    int best = -1;
+    for (int i = 0; i < (int) p.size(); ++i)
+        if (std::abs (p[(size_t) i].dubSec - dubSec) <= tolerance
+            && (best < 0 || std::abs (p[(size_t) i].dubSec - dubSec) < std::abs (p[(size_t) best].dubSec - dubSec)))
+            best = i;
+    if (best < 0) return false;
+    p.erase (p.begin() + best);
+    setEditsUndoable (getMoves(), std::move (p), juce::String::fromUTF8 ("Quitar punto warp"));
+    return true;
 }
 
 void VoxSyncProcessor::addMove (double start, double end, double shift)
@@ -672,7 +731,7 @@ struct VoxSyncProcessor::ClearAction : public juce::UndoableAction
 {
     ClearAction (VoxSyncProcessor& p) : proc (p),
         id (p.captureId), origin (p.captureOrigin.load()), length (p.captureLength.load()), rate (p.captureRate),
-        handMoves (p.getMoves()) {}
+        handMoves (p.getMoves()), warpPins (p.getPins()) {}
 
     bool perform() override { proc.clearAll(); return true; }
     bool undo() override
@@ -681,10 +740,12 @@ struct VoxSyncProcessor::ClearAction : public juce::UndoableAction
         proc.captureOrigin = origin;
         proc.loadCapturesFromDisk (id, rate, length);
         proc.setMoves (handMoves);
+        proc.setPins (warpPins);
         return true;
     }
     int getSizeInUnits() override { return 10; }
     std::vector<AlignEngine::ManualMove> handMoves;
+    std::vector<AlignEngine::WarpPin> warpPins;
 
     VoxSyncProcessor& proc;
     juce::String id;
@@ -736,7 +797,6 @@ void VoxSyncProcessor::timerCallback()
     if (st == Stage::ready && path.isValid()
         && (! juce::approximatelyEqual (strengthParam->load(), lastStrength)
             || ! juce::approximatelyEqual (flexParam->load(), lastFlex)
-            || ! juce::approximatelyEqual (modeParam->load(), lastMode)
             || movesVersion.load() != lastMovesVersion))
         launchJob (false);
 }
@@ -750,15 +810,16 @@ void VoxSyncProcessor::launchJob (bool analyse)
     s.maxShiftSeconds = maxShiftSeconds;
     lastStrength = strengthParam->load();
     lastFlex = flexParam->load();
-    lastMode = modeParam->load();
-    s.smoothStretch = lastMode > 0.5f;
+    // LEO: always the smooth (spectral, Complex Pro style) stretch; no option to choose.
+    s.smoothStretch = true;
     lastMovesVersion = movesVersion.load();
     const auto handMoves = getMoves();
+    const auto handPins = getPins();
     const auto length = (int) captureLength.load();
     const double sr = captureRate;
     const bool saveInputs = analyse;
 
-    pool.addJob ([this, analyse, s, length, sr, saveInputs, handMoves]
+    pool.addJob ([this, analyse, s, length, sr, saveInputs, handMoves, handPins]
     {
         if (analyse)
         {
@@ -787,6 +848,17 @@ void VoxSyncProcessor::launchJob (bool analyse)
         progress = 0.7;
         auto map = AlignEngine::buildTimeMap (path, s);
         AlignEngine::applyMoves (map, path.hop, sr, handMoves);
+        std::vector<double> onsets;
+        for (float st : path.dubOnsets) onsets.push_back ((double) st * path.hop / sr);
+        AlignEngine::applyWarps (map, path.hop, sr, onsets, handPins);
+        {
+            auto markers = AlignEngine::warpMarkers (map, path.hop, sr, onsets, handPins);
+            const juce::SpinLock::ScopedLockType sl (shownLock);
+            shownMap = map;
+            shownMarkers = std::move (markers);
+            shownHop = path.hop;
+            shownRate = sr;
+        }
         auto audio = AlignEngine::render (dubCap.data(), length, map, path.hop, length, sr, &cancelFlag, s.smoothStretch);
         if (cancelFlag.load() || audio.empty()) { busy = false; return; }
 
@@ -1132,6 +1204,10 @@ void VoxSyncProcessor::getStateInformation (juce::MemoryBlock& dest)
             for (const auto& m : getMoves())
                 mv.add (juce::String (m.start, 4) + ":" + juce::String (m.end, 4) + ":" + juce::String (m.shift, 5));
             if (! mv.isEmpty()) xml->setAttribute ("handMoves", mv.joinIntoString (";"));
+            juce::StringArray wp;
+            for (const auto& p : getPins())
+                wp.add (juce::String (p.dubSec, 5) + ":" + juce::String (p.outSec, 5));
+            if (! wp.isEmpty()) xml->setAttribute ("warpPins", wp.joinIntoString (";"));
         }
         copyXmlToBinary (*xml, dest);
     }
@@ -1152,6 +1228,13 @@ void VoxSyncProcessor::setStateInformation (const void* data, int size)
         const auto parts = juce::StringArray::fromTokens (item, ":", {});
         if (parts.size() == 3) restored.push_back ({ parts[0].getDoubleValue(), parts[1].getDoubleValue(), parts[2].getDoubleValue() });
     }
+    std::vector<AlignEngine::WarpPin> restoredPins;
+    for (const auto& item : juce::StringArray::fromTokens (xml->getStringAttribute ("warpPins"), ";", {}))
+    {
+        const auto parts = juce::StringArray::fromTokens (item, ":", {});
+        if (parts.size() == 2) restoredPins.push_back ({ parts[0].getDoubleValue(), parts[1].getDoubleValue() });
+    }
+    xml->removeAttribute ("warpPins");
     xml->removeAttribute ("handMoves");
     xml->removeAttribute ("captureId");
     xml->removeAttribute ("captureOrigin");
@@ -1165,6 +1248,7 @@ void VoxSyncProcessor::setStateInformation (const void* data, int size)
         captureOrigin = origin;
         loadCapturesFromDisk (id, rate, length);
         setMoves (std::move (restored));
+        setPins (std::move (restoredPins));
     }
 }
 

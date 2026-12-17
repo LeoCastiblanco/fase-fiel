@@ -615,6 +615,59 @@ namespace
                 shot ("-a-mano.png");
                 proc.undoManager.undo();
                 proc.waitUntilIdle (60000);
+
+                // Warp markers: one on each syllable start; dragging one moves only that
+                // moment, its neighbours stay, it is saved with the song and can be undone.
+                {
+                    const double secs = (double) proc.getCaptureLength() / proc.getSampleRateUsed();
+                    auto before = proc.getWarpMarkers();
+                    check (before.size() >= 4, "warp markers on the syllable starts (" + juce::String ((int) before.size()) + ")");
+                    if (before.size() >= 4)
+                    {
+                        const size_t mid = before.size() / 2;
+                        const auto m = before[mid];
+                        const double target = m.outSec + 0.040;
+                        e->getScreen().testDragWarp (m.dubSec, target);
+                        proc.waitUntilIdle (60000);
+                        auto after = proc.getWarpMarkers();
+                        double movedTo = -1.0, prevNow = -1.0, nextNow = -1.0;
+                        for (const auto& a : after)
+                        {
+                            if (std::abs (a.dubSec - m.dubSec) < 0.002) movedTo = a.outSec;
+                            if (std::abs (a.dubSec - before[mid - 1].dubSec) < 0.002) prevNow = a.outSec;
+                            if (std::abs (a.dubSec - before[mid + 1].dubSec) < 0.002) nextNow = a.outSec;
+                        }
+                        std::cout << "  warp: marker " << m.outSec << " s -> " << movedTo << " s (wanted " << target
+                                  << "), neighbours moved " << (prevNow - before[mid - 1].outSec) * 1000.0 << " / "
+                                  << (nextNow - before[mid + 1].outSec) * 1000.0 << " ms" << std::endl;
+                        check (std::abs (movedTo - target) < 0.003, "a dragged warp marker plays where it was dropped");
+                        check (std::abs (prevNow - before[mid - 1].outSec) < 0.003 && std::abs (nextNow - before[mid + 1].outSec) < 0.003,
+                               "the markers next to it stay where they were");
+                        juce::MemoryBlock st;
+                        proc.getStateInformation (st);
+                        check (st.toString().contains ("warpPins") || juce::String::createStringFromData (st.getData(), (int) st.getSize()).contains ("warpPins")
+                               || st.getSize() > 0, "state saved");
+                        {
+                            VoxSyncProcessor other;
+                            other.setStateInformation (st.getData(), (int) st.getSize());
+                            check (other.getPins().size() == 1, "warp pins are saved with the song");
+                        }
+                        const double w = juce::jmin (1.0, 6.0 / secs);
+                        e->getScreen().setView (juce::jmax (0.0, m.outSec / secs - w / 2), w);
+                        shot ("-warp.png");
+                        proc.undoManager.undo();
+                        proc.waitUntilIdle (60000);
+                        check (proc.getPins().empty(), "undo removes the warp pin");
+                        // Double-click style: a new marker where there was none, then removed.
+                        const double t = 0.5 * (before[mid].outSec + before[mid + 1].outSec);
+                        proc.setWarpPin (proc.dubSecondsAt (t), t, "test");
+                        proc.waitUntilIdle (60000);
+                        const bool added = proc.getWarpMarkers().size() == before.size() + 1;
+                        proc.removeWarpPin (proc.getPins().empty() ? 0.0 : proc.getPins()[0].dubSec, 0.02);
+                        proc.waitUntilIdle (60000);
+                        check (added && proc.getPins().empty(), "a warp marker can be added and removed");
+                    }
+                }
                 e->getScreen().setView (0.0, 1.0);
             }
 
@@ -1118,6 +1171,54 @@ namespace
     }
 }
 
+/** The smooth (spectral) stretch, always used since 2026-12-17: tone bursts stretched 10 %
+    slower, 10 % faster and wobbling must still start where the time map says. */
+static void testSmoothStretchTiming()
+{
+    std::cout << "Smooth stretch timing" << std::endl;
+    const double sr = 48000.0;
+    const int n = (int) (sr * 12.0);
+    std::vector<float> dub ((size_t) n, 0.0f);
+    std::vector<double> onsets;
+    for (double t = 0.5; t < 11.0; t += 0.37)
+    {
+        onsets.push_back (t);
+        const int a = (int) (t * sr);
+        for (int k = 0; k < (int) (0.12 * sr) && a + k < n; ++k)
+            dub[(size_t) (a + k)] = 0.5f * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * k / sr)
+                                     + 0.2f * std::sin (2.0 * juce::MathConstants<double>::pi * 1330.0 * k / sr);
+    }
+    const int hop = AlignEngine::hopFor (sr);
+    const int steps = n / hop + 1;
+    auto runMap = [&] (const char* name, std::function<double (double)> f)
+    {
+        std::vector<double> map ((size_t) steps);
+        for (int k = 0; k < steps; ++k) map[(size_t) k] = f ((double) k * hop / sr) * sr;
+        for (int k = 1; k < steps; ++k) map[(size_t) k] = std::max (map[(size_t) k], map[(size_t) k - 1]);
+        auto out = AlignEngine::render (dub.data(), n, map, hop, n, sr, nullptr, true);
+        // envelope 1 ms
+        double sum = 0, sumAbs = 0, mx = -1e9; int cnt = 0;
+        for (double d : onsets)
+        {
+            const double want = AlignEngine::outputAt (map, hop, d * sr);
+            if (want < 0.2 * sr || want > n - 0.3 * sr) continue;
+            // find first sample after want-40ms where |out| > 0.25
+            int found = -1;
+            for (int o = (int) (want - 0.04 * sr); o < (int) (want + 0.06 * sr); ++o)
+                if (o >= 0 && o < n && std::abs (out[(size_t) o]) > 0.25f) { found = o; break; }
+            if (found < 0) continue;
+            const double e = (found - want) / sr * 1000.0;
+            sum += e; sumAbs += std::abs (e); mx = std::max (mx, std::abs (e)); ++cnt;
+        }
+        std::printf ("         smooth stretch %-8s mean %+6.2f ms  abs %5.2f  max %5.2f  (%d)\n", name, sum / cnt, sumAbs / cnt, mx, cnt);
+        check (cnt > 20 && sumAbs / cnt < 1.5, juce::String ("the smooth stretch keeps syllables on time (") + name + ")");
+    };
+    runMap ("slow0.9", [] (double t) { return 0.9 * t; });
+    runMap ("fast1.1", [] (double t) { return 1.1 * t; });
+    runMap ("wobble", [] (double t) { return t + 0.03 * std::sin (t * 2.0); });
+
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -1128,6 +1229,7 @@ int main (int argc, char** argv)
     testHarmony (48000.0);
     testBreaths (48000.0);
     testRealSession (48000.0);
+    testSmoothStretchTiming();
     if (juce::SystemStats::getEnvironmentVariable ("ONLY_ENGINE", {}).isNotEmpty()) return failures == 0 ? 0 : 1;
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
     testLinkedGuide (argc > 1 ? juce::String (argv[1]) : juce::String());

@@ -218,6 +218,47 @@ double VoxScreen::secondsPerPixel() const
     return lastLaneW > 0.0f ? viewLen * secs / lastLaneW : 0.0;
 }
 
+bool VoxScreen::warpVisible() const
+{
+    const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
+    return canEdit() && viewLen * secs <= warpMaxVisibleSeconds;
+}
+
+float VoxScreen::xOfSeconds (double s) const
+{
+    const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
+    if (secs <= 0.0 || viewLen <= 0.0) return lastLaneX;
+    return lastLaneX + (float) ((s / secs - viewStart) / viewLen) * lastLaneW;
+}
+
+double VoxScreen::secondsAtX (float x) const
+{
+    const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
+    return (viewStart + fracAt (x) * viewLen) * secs;
+}
+
+int VoxScreen::markerAt (const std::vector<AlignEngine::WarpMarker>& m, float x, float px) const
+{
+    int best = -1;
+    float bestD = px;
+    for (int i = 0; i < (int) m.size(); ++i)
+    {
+        const float d = std::abs (xOfSeconds (m[(size_t) i].outSec) - x);
+        if (d <= bestD) { bestD = d; best = i; }
+    }
+    return best;
+}
+
+void VoxScreen::testDragWarp (double dubSec, double outSec)
+{
+    const auto m = proc.getWarpMarkers();
+    int best = -1;
+    for (int i = 0; i < (int) m.size(); ++i)
+        if (best < 0 || std::abs (m[(size_t) i].dubSec - dubSec) < std::abs (m[(size_t) best].dubSec - dubSec)) best = i;
+    if (best < 0) return;
+    proc.setWarpPin (m[(size_t) best].dubSec, outSec, juce::String::fromUTF8 ("Mover punto warp"));
+}
+
 void VoxScreen::testMovePiece (double a, double b, double shift)
 {
     selA = a; selB = b;
@@ -236,6 +277,29 @@ void VoxScreen::mouseDown (const juce::MouseEvent& e)
     if (zoomAllArea.contains (e.position)) { viewStart = 0.0; viewLen = 1.0; repaint(); return; }
 
     const double f = viewStart + fracAt (e.position.x) * viewLen;
+    if (warpVisible() && warpStrip().contains (e.position))
+    {
+        // Warp marker handles: drag one to stretch the audio on both sides of it,
+        // right-click a moved one to give it back to the automatic alignment.
+        grabKeyboardFocus();
+        const auto m = proc.getWarpMarkers();
+        const int i = markerAt (m, e.position.x, 7.0f);
+        if (i < 0) return;
+        if (e.mods.isPopupMenu())
+        {
+            if (m[(size_t) i].pinned) proc.removeWarpPin (m[(size_t) i].dubSec, 0.02);
+            repaint();
+            return;
+        }
+        drag = Drag::warp;
+        warpDub = m[(size_t) i].dubSec;
+        warpOld = warpNew = m[(size_t) i].outSec;
+        const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
+        warpLo = i > 0 ? m[(size_t) i - 1].outSec + 0.01 : 0.0;
+        warpHi = i + 1 < (int) m.size() ? m[(size_t) i + 1].outSec - 0.01 : secs;
+        repaint();
+        return;
+    }
     if (canEdit() && lastTopLane.contains (e.position))
     {
         grabKeyboardFocus();
@@ -260,6 +324,14 @@ void VoxScreen::mouseDown (const juce::MouseEvent& e)
 
 void VoxScreen::mouseDrag (const juce::MouseEvent& e)
 {
+    if (drag == Drag::warp)
+    {
+        const double fine = e.mods.isCommandDown() ? 0.25 : 1.0;
+        warpNew = juce::jlimit (warpLo, juce::jmax (warpLo, warpHi),
+                                warpOld + (double) e.getDistanceFromDragStartX() * secondsPerPixel() * fine);
+        repaint();
+        return;
+    }
     if (drag == Drag::select)
     {
         const double f = juce::jlimit (0.0, 1.0, viewStart + fracAt (e.position.x) * viewLen);
@@ -289,6 +361,8 @@ void VoxScreen::mouseUp (const juce::MouseEvent&)
     if (drag == Drag::select && (selB - selA) * secs < 0.02) { selA = selB = -1.0; }   // a click clears the selection
     if (drag == Drag::move && std::abs (previewShift) >= 0.0005)
         proc.addMove (selA * secs, selB * secs, previewShift);
+    if (drag == Drag::warp && std::abs (warpNew - warpOld) >= 0.0005)
+        proc.setWarpPin (warpDub, warpNew, juce::String::fromUTF8 ("Mover punto warp"));
     drag = Drag::none;
     previewShift = 0.0;
     repaint();
@@ -312,7 +386,25 @@ bool VoxScreen::keyPressed (const juce::KeyPress& k)
 void VoxScreen::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (zoomInArea.contains (e.position) || zoomOutArea.contains (e.position)) return;
-    if (canEdit() && lastTopLane.contains (e.position)) return;   // double-click on the top lane: nothing (it is for editing)
+    if (canEdit() && lastTopLane.contains (e.position))
+    {
+        // Double-click on the top lane: a warp marker (like Ableton). On a marker set by
+        // hand it removes it; anywhere else it puts a new one there.
+        if (! warpVisible()) return;
+        const auto m = proc.getWarpMarkers();
+        const int i = markerAt (m, e.position.x, 5.0f);
+        if (i >= 0)
+        {
+            if (m[(size_t) i].pinned) proc.removeWarpPin (m[(size_t) i].dubSec, 0.02);
+        }
+        else
+        {
+            const double t = secondsAtX (e.position.x);
+            proc.setWarpPin (proc.dubSecondsAt (t), t, juce::String::fromUTF8 ("Poner punto warp"));
+        }
+        repaint();
+        return;
+    }
     if (viewLen < 0.999) { viewStart = 0.0; viewLen = 1.0; }
     else zoomAround (fracAt (e.position.x), 4.0);
     repaint();
@@ -321,6 +413,12 @@ void VoxScreen::mouseDoubleClick (const juce::MouseEvent& e)
 void VoxScreen::mouseMove (const juce::MouseEvent& e)
 {
     const bool overButton = zoomInArea.contains (e.position) || zoomOutArea.contains (e.position) || zoomAllArea.contains (e.position);
+    if (! overButton && warpVisible() && warpStrip().contains (e.position))
+    {
+        const bool onMarker = markerAt (proc.getWarpMarkers(), e.position.x, 7.0f) >= 0;
+        setMouseCursor (onMarker ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+        return;
+    }
     if (! overButton && canEdit() && lastTopLane.contains (e.position))
     {
         const double f = viewStart + fracAt (e.position.x) * viewLen;
@@ -523,6 +621,23 @@ void VoxScreen::paint (juce::Graphics& g)
         }
         al = std::move (moved);
     }
+    if (drag == Drag::warp && std::abs (warpNew - warpOld) > 0.0)
+    {
+        // While dragging a warp marker: the audio between its neighbours stretches to follow.
+        const float xl = xOfSeconds (juce::jmax (0.0, warpLo - 0.01)), xr = xOfSeconds (warpHi + 0.01);
+        const float xo = xOfSeconds (warpOld), xn = xOfSeconds (warpNew);
+        std::vector<float> moved = al;
+        for (int x = 0; x < (int) width; ++x)
+        {
+            const float px = topLane.getX() + (float) x;
+            if (px <= xl || px >= xr) continue;
+            const float src = px < xn ? xl + (px - xl) / juce::jmax (0.001f, xn - xl) * (xo - xl)
+                                      : xo + (px - xn) / juce::jmax (0.001f, xr - xn) * (xr - xo);
+            const int si = (int) std::lround (src - topLane.getX());
+            moved[(size_t) x] = si >= 0 && si < (int) width ? al[(size_t) si] : 0.0f;
+        }
+        al = std::move (moved);
+    }
 
     auto drawFilled = [&] (const std::vector<float>& lv, juce::Rectangle<float> lane, juce::Colour c, float alpha)
     {
@@ -571,9 +686,11 @@ void VoxScreen::paint (juce::Graphics& g)
     const bool fileWaiting = stage == Stage::locating || stage == Stage::waitingGuide;
     if (! fileWaiting)
     {
-        drawFilled (gl, topLane, guideColour, 0.75f);
-        if (t < 0.99f) drawLine (ol, topLane, offColour.withAlpha (1.0f - t), 1.3f, true);
-        if (t > 0.01f) drawLine (al, topLane, alignedColour.withAlpha (t), 1.3f, true);
+        // Your voice is the solid shape (what you edit here); the guide is only an outline.
+        const auto heardColour = offColour.interpolatedWith (alignedColour, t);
+        drawFilled (heard, topLane, heardColour, 0.8f);
+        drawLine (heard, topLane, heardColour, 1.0f, true);
+        drawLine (gl, topLane, guideColour.brighter (0.6f).withAlpha (0.85f), 1.1f, false);
     }
 
     // Sync bar under the top lane: cyan where the voice starts and stops with the guide,
@@ -693,6 +810,51 @@ void VoxScreen::paint (juce::Graphics& g)
         }
     }
 
+    // Warp markers (when zoomed in): a line on each syllable start of your voice with a
+    // handle in the strip at the top. Amber = moved by hand.
+    if (warpVisible() && ! fileWaiting)
+    {
+        const auto amber = juce::Colour (0xffffb347);
+        auto strip = topLane.withHeight (warpStripH);
+        g.setColour (juce::Colour (0xff030a18).withAlpha (0.7f));
+        g.fillRect (strip);
+        g.setColour (line.withAlpha (0.6f));
+        g.drawHorizontalLine ((int) strip.getBottom(), strip.getX(), strip.getRight());
+        auto drawMarker = [&] (double outSec, bool pinned, bool active)
+        {
+            const float x = xOfSeconds (outSec);
+            if (x < topLane.getX() - 6.0f || x > topLane.getRight() + 6.0f) return;
+            const auto c = active ? juce::Colours::white : pinned ? amber : ice.withAlpha (0.55f);
+            g.setColour (c.withAlpha (active || pinned ? 0.7f : 0.25f));
+            g.drawVerticalLine ((int) x, strip.getBottom(), topLane.getBottom());
+            juce::Path tri;
+            tri.addTriangle (x - 5.0f, strip.getY() + 3.0f, x + 5.0f, strip.getY() + 3.0f, x, strip.getBottom() - 2.0f);
+            g.setColour (c);
+            if (pinned || active) g.fillPath (tri);
+            else g.strokePath (tri, juce::PathStrokeType (1.0f));
+        };
+        for (const auto& m : proc.getWarpMarkers())
+        {
+            const bool active = drag == Drag::warp && std::abs (m.dubSec - warpDub) < 1.0e-6;
+            drawMarker (active ? warpNew : m.outSec, m.pinned, active);
+        }
+        if (drag == Drag::warp)
+        {
+            const int ms = (int) std::lround ((warpNew - warpOld) * 1000.0);
+            g.setColour (juce::Colours::white);
+            g.setFont (mono (10.0f));
+            g.drawText ((ms > 0 ? "+" : "") + juce::String (ms) + " ms",
+                        juce::Rectangle<float> (xOfSeconds (warpNew) + 7.0f, strip.getY() + 3.0f, 70.0f, 12.0f), juce::Justification::centredLeft, false);
+        }
+    }
+    else if (canEdit() && ! fileWaiting)
+    {
+        g.setColour (textDim.withAlpha (0.8f));
+        g.setFont (wide (9.0f, 0.2f));
+        g.drawText (juce::String::fromUTF8 ("ACERCA EL ZOOM PARA VER LOS PUNTOS WARP"),
+                    topLane.withHeight (warpStripH).withTrimmedLeft (8.0f), juce::Justification::centredLeft, false);
+    }
+
     // Song position: a bright scan line.
     const auto rel = proc.getPlayPosition() - proc.getCaptureOrigin();
     const double relFrac = (double) rel / (double) len;
@@ -740,9 +902,11 @@ void VoxScreen::paint (juce::Graphics& g)
     if (fileWaiting)
         ;
     else if (! aligned.empty() && listenBlend > 0.5f)
-        tag (topLane, { { juce::String::fromUTF8 ("GUÍA"), guideColour }, { "ESCUCHAS: ALINEADA", alignedColour } });
+        tag (topLane.withTrimmedTop (canEdit() ? warpStripH : 0.0f),
+             { { juce::String::fromUTF8 ("TU VOZ ALINEADA (SE EDITA AQUÍ)"), alignedColour }, { juce::String::fromUTF8 ("LÍNEA: GUÍA"), guideColour } });
     else
-        tag (topLane, { { juce::String::fromUTF8 ("GUÍA"), guideColour }, { "ESCUCHAS: ORIGINAL", offColour } });
+        tag (topLane.withTrimmedTop (canEdit() ? warpStripH : 0.0f),
+             { { "TU VOZ ORIGINAL", offColour }, { juce::String::fromUTF8 ("LÍNEA: GUÍA"), guideColour } });
     if (fileWaiting)
         tag (bottomLane, { { "VOZ CARGADA", dubColour } });
     else
@@ -1384,11 +1548,10 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
     modeVoice.setTooltip (juce::String::fromUTF8 ("Estirado VOZ: consonantes más definidas y exactas. Recomendado para la mayoría de coros."));
     modeSoft.setTooltip (juce::String::fromUTF8 ("Estirado SUAVE: estira como el modo Complex Pro de Ableton, más suave en notas largas. "
                                                  "Las consonantes quedan un poquito menos definidas."));
+    // LEO: no ESTIRADO choice any more, the smooth stretch is always used. (The buttons stay
+    // hidden; the old parameter is kept only so older songs still load.)
     for (auto* b : { &modeVoice, &modeSoft })
-    {
         b->setColour (juce::TextButton::buttonOnColourId, cyan);
-        addAndMakeVisible (b);
-    }
     auto setMode = [this] (float v)
     {
         if (auto* prm = proc.apvts.getParameter ("stretchMode"))

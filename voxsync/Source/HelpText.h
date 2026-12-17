@@ -22,7 +22,7 @@ inline lach::HelpContent backgroundHelp()
                 { u8 ("Nombre del plugin"), u8 ("Abre esta ayuda.") },
             } },
             { u8 ("Pantalla"), {
-                { u8 ("Carril de arriba"), u8 ("La guía y lo que estás escuchando: ESCUCHAS: ALINEADA (la voz ya movida) o ESCUCHAS: ORIGINAL.") },
+                { u8 ("Carril de arriba"), u8 ("TU VOZ ALINEADA en relleno (es lo que editas aquí). La guía es solo la línea de referencia encima; nunca se mueve.") },
                 { u8 ("Carril de abajo"), u8 ("Tu voz original comparada con la guía, para que veas cuánto se movió.") },
                 { u8 ("COMPÁS"), u8 ("El número de compás de Ableton donde estás mirando.") },
                 { u8 ("−  /  +"), u8 ("Alejan o acercan el zoom.") },
@@ -31,9 +31,11 @@ inline lach::HelpContent backgroundHelp()
                 { u8 ("Shift + rueda"), u8 ("Te mueves hacia los lados.") },
                 { u8 ("Arrastrar en el carril de abajo"), u8 ("Te mueves por la canción.") },
                 { u8 ("Doble clic (carril de abajo)"), u8 ("Hace zoom ahí, o vuelve a ver todo.") },
-                { u8 ("Arrastrar en el carril de arriba"), u8 ("Eliges un pedazo (queda con marco blanco). Un clic fuera lo suelta; Esc también.") },
+                { u8 ("Arrastrar en el carril de arriba"), u8 ("Eliges un pedazo de tu voz alineada (queda con marco blanco). Un clic fuera lo suelta; Esc también.") },
                 { u8 ("Arrastrar el pedazo elegido"), u8 ("Lo corres a mano hacia antes o después; mientras arrastras ves dónde va a caer y cuántos ms. Con Cmd se mueve más fino.") },
                 { u8 ("Flechas ← →"), u8 ("Corren el pedazo elegido 1 ms (con Shift, 10 ms).") },
+                { u8 ("Puntos WARP"), u8 ("Con zoom (30 segundos o menos en pantalla) aparece la franja WARP arriba, con un triángulo en el inicio de cada sílaba de tu voz. Arrastra un triángulo y el audio a cada lado se alarga o se acorta, como en Ableton (Cmd = fino). Los movidos se ven en ámbar.") },
+                { u8 ("Doble clic en el carril de arriba"), u8 ("Pone un punto WARP nuevo ahí. Doble clic sobre uno movido a mano, o clic derecho en su triángulo, lo quita y vuelve a lo automático. Todo se puede deshacer.") },
                 { u8 ("Clic derecho en un pedazo"), u8 ("Le quita el ajuste a mano: vuelve a lo automático. Los pedazos movidos a mano se ven en ámbar con sus ms. Todo se puede deshacer.") },
             } },
             { u8 ("CAPTURA"), {
@@ -53,9 +55,7 @@ inline lach::HelpContent backgroundHelp()
                 { u8 ("ESTADO"), u8 ("La pantallita te dice qué está pasando y qué hacer después.") },
             } },
             { u8 ("ALINEACIÓN"), {
-                { u8 ("ESTIRADO: VOZ / SUAVE"), u8 ("Cómo se alarga o se acorta el doble. VOZ: consonantes más definidas y exactas (recomendado). "
-                                                    "SUAVE: estira como el modo Complex Pro de Ableton, más suave en notas largas, con consonantes un poquito menos definidas. "
-                                                    "Donde el doble solo se corre en el tiempo, suena igual que la toma original en los dos modos.") },
+                { u8 ("Estirado"), u8 ("Siempre suave: cuando el plugin alarga o acorta tu voz usa un estirado espectral de alta calidad (la misma familia de método que Complex Pro de Ableton), para que no suene digital. No hay que elegir nada.") },
                 { u8 ("FUERZA"), u8 ("Cuánto se acerca tu voz a la guía. 100 %: igualita. 70 a 90 %: más natural, conserva un poco de tu interpretación.") },
                 { u8 ("FLEXIBILIDAD"), u8 ("Alto: sigue cada detalle de la guía (sílabas, consonantes). Bajo: solo mueve las palabras enteras, suena más natural.") },
                 { u8 ("ESCUCHAR ALINEADA"), u8 ("Encendido: escuchas la voz alineada. Apagado: escuchas tu voz original, para comparar.") },
