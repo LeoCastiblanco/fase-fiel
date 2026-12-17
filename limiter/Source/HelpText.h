@@ -36,7 +36,7 @@ inline lach::HelpContent wallHelp()
             { u8 ("Modo y botones"), {
                 { u8 ("LIMPIO"), u8 ("Limpio y natural. El punto de partida para casi todo.") },
                 { u8 ("GOLPE"), u8 ("Ataque más corto: deja respirar el golpe del bombo y la caja. Ideal para funk, rock, urbano.") },
-                { u8 ("FUERTE"), u8 ("Lo más fuerte: release rápido y clipper más duro. Para música moderna y densa. Escucha que no bombee.") },
+                { u8 ("FUERTE"), u8 ("Lo más fuerte: release más rápido. Para música moderna y densa. Escucha que no bombee.") },
                 { u8 ("SUAVE"), u8 ("Lo más suave y sin artefactos, release lento. Para acústico, jazz, clásica, o cuando solo quieres proteger los picos.") },
                 { u8 ("1x / 2x / 4x / 8x"), u8 ("Oversampling del clipper: lo hace a mayor resolución para que no ensucie los agudos. 4x es lo ideal; 8x lo más limpio (más CPU).") },
                 { u8 ("GAIN MATCH"), u8 ("Baja la salida al mismo volumen que entra para comparar con el bypass sin que lo fuerte te engañe. Solo para escuchar: apágalo antes de exportar.") },
@@ -49,8 +49,6 @@ inline lach::HelpContent wallHelp()
                 { u8 ("Release"), u8 ("Qué tan rápido suelta después de un pico. Corto: más volumen, puede bombear. Largo: más limpio. "
                                       "Ya es adaptativo: suelta rápido tras golpes sueltos y lento cuando la mezcla está siempre arriba.") },
                 { u8 ("Lookahead"), u8 ("Cuánto mira hacia adelante para bajar antes del golpe. Largo: más suave. Corto: más ataque (punch). No cambia la latencia.") },
-                { u8 ("Clip"), u8 ("Cuánto del trabajo hace un clipper suave antes del limitador. 0 %: apagado. Más: recorta las puntas de los golpes para que el limitador "
-                                   "no aplaste el punch. A 100 % casi todo lo hace el clipper.") },
                 { u8 ("Cuerpo"), u8 ("Compresión hacia arriba: sube hasta 6 dB las partes suaves (colas, versos, reverbs) sin tocar los golpes. 0 %: apagado.") },
                 { u8 ("Graves"), u8 ("Protección de graves: el muro no se mueve dentro de una onda del bajo, que es lo que suena a distorsión. Siempre hay una base encendida; más: graves aún más limpios, a cambio de un poco menos de volumen.") },
                 { u8 ("Frec. Graves"), u8 ("Hasta dónde son graves para la protección. 100 Hz va bien casi siempre.") },

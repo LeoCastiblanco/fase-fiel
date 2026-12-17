@@ -50,7 +50,7 @@ lwall::Params WallProcessor::readParams() const
 {
     lwall::Params p;
     p.driveDb = drive.get(); p.ceilingDb = ceiling.get(); p.releaseMs = release.get(); p.lookaheadMs = look.get();
-    p.clip = clip.get(); p.body = body.get(); p.lowProtect = lowProt.get(); p.lowFreq = lowFreq.get(); p.link = link.get();
+    p.clip = 0.0f; // CLIP removed (LEO 2026-12-17) p.body = body.get(); p.lowProtect = lowProt.get(); p.lowFreq = lowFreq.get(); p.link = link.get();
     p.mode = (lwall::Mode) juce::jlimit (0, 3, (int) mode.get());
     p.oversampling = juce::jlimit (0, 3, (int) osf.get());
     p.gainMatch = match.get() > 0.5f; p.delta = delta.get() > 0.5f; p.lowLatency = lowLat.get() > 0.5f;

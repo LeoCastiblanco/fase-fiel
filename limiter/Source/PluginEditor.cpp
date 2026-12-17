@@ -5,9 +5,11 @@
 namespace
 {
 using C = juce::Colour;
-const C bgTop (0xff1d2025), bgBottom (0xff101215), edge (0xff2a2b2f), text (0xffe9eaec), textDim (0xff7d7f86),
+const C bgTop (0xff1d2025), bgBottom (0xff101215), edge (0xff2a2b2f), text (0xffe9eaec), textDim (0xff9a7fd1),
         accent (0xff4aa3ff), card (0xff1c1d20), screenBg (0xff101114), btnTop (0xff26272a), btnBottom (0xff1f2023);
-const C green (0xff3ddc6a), yellow (0xffffd23f), red (0xffff4d4d), inGrey (0xff4a4d55);
+const C green (0xff3ddc6a), yellow (0xffffd23f), red (0xffff4d4d), inGrey (0xff5b3f8f);
+// Everything that was grey is purple (LEO 2026-12-17): input waveform, ceiling line, small knobs, dim labels.
+const C purple (0xffb36bff);
 // Gain reduction is drawn in green (LEO 2026-12-15: red lines -> green, orange -> blue).
 const C grCol (0xff3ddc6a);
 
@@ -122,7 +124,7 @@ void WallLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, 
     g.strokePath (groove, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     arc.addCentredArc (c.x, c.y, rad - 5.0f, rad - 5.0f, 0.0f, a0, angle, true);
     const bool big = s.getProperties().getWithDefault ("big", false);
-    g.setColour (big ? accent : juce::Colours::white.withAlpha (0.92f));
+    g.setColour (big ? accent : purple);
     g.strokePath (arc, juce::PathStrokeType (big ? 4.0f : 3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
@@ -361,7 +363,7 @@ void WallDisplay::paint (juce::Graphics& g)
     juce::Path dashed;
     const float pattern[] = { 6.0f, 4.0f };
     juce::PathStrokeType (1.2f).createDashedStroke (dashed, dash, pattern, 2);
-    g.setColour (text.withAlpha (0.8f));
+    g.setColour (purple);
     g.fillPath (dashed);
     g.restoreState();
 
@@ -589,7 +591,8 @@ WallPanel::WallPanel (WallProcessor& p)
     matchAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "match", matchButton);
     deltaAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "delta", deltaButton);
     lowLatAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "lowlat", lowLatButton);
-    for (auto* k : { &drive, &ceiling, &release, &look, &clip, &body, &lowProt, &lowFreq, &link }) addAndMakeVisible (*k);
+    for (auto* k : { &drive, &ceiling, &release, &look, &body, &lowProt, &lowFreq, &link }) addAndMakeVisible (*k);
+    // CLIP was removed from the panel (LEO uses a separate clipper); its parameter stays for old sessions but does nothing.
     setSize (WallEditor::baseWidth, WallEditor::baseHeight);
     refreshNow();
     startTimerHz (30);
@@ -611,8 +614,8 @@ void WallPanel::resized()
     lowLatButton.setBounds (884, 432, 186, 28);
     drive.setBounds (34, 484, 170, 196);
     ceiling.setBounds (214, 484, 170, 196);
-    int x = 404;
-    for (auto* k : { &release, &look, &clip, &body, &lowProt, &lowFreq, &link })
+    int x = 404 + 47;
+    for (auto* k : { &release, &look, &body, &lowProt, &lowFreq, &link })
     {
         k->setBounds (x, 516, 94, 132);
         x += 95;
