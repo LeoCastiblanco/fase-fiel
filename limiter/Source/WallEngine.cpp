@@ -5,10 +5,13 @@ namespace lwall
 const ModeShape& shapeOf (Mode m) noexcept
 {
     //                                  attack  S-curve fast   relx  adapt knee   minAtt minFast spread  bassHold
-    static const ModeShape shapes[] = { { 1.00f, true,  0.20f, 1.0f, 0.85f, 0.55f, 2.0f,  3.0f, 0.30f, 1.2f },   // Limpio
-                                        { 0.40f, true,  0.12f, 0.8f, 1.00f, 0.70f, 1.0f,  2.0f, 0.10f, 1.2f },   // Golpe
-                                        { 0.70f, false, 0.07f, 0.6f, 1.00f, 0.80f, 1.0f,  1.0f, 0.20f, 1.2f },   // Fuerte
-                                        { 1.00f, true,  0.45f, 1.6f, 0.50f, 0.40f, 2.0f,  3.0f, 0.60f, 0.4f } }; // Suave
+    // Every mode honours the RELEASE and LOOKAHEAD knobs and moves the gain down and back up at
+    // about the same speed (no fast-drop / slow-recover "saw"), like the reference LEO compared
+    // against (2026-12-17). The modes differ only in the attack curve, release scale and clip knee.
+    static const ModeShape shapes[] = { { 1.00f, true,  0.50f, 1.0f, 0.50f, 0.55f, 0.5f,  1.0f, 0.00f, 0.4f },   // Limpio
+                                        { 0.40f, true,  0.50f, 0.9f, 0.50f, 0.70f, 0.5f,  1.0f, 0.00f, 0.4f },   // Golpe
+                                        { 0.70f, true,  0.50f, 0.8f, 0.50f, 0.80f, 0.5f,  1.0f, 0.00f, 0.4f },   // Fuerte
+                                        { 1.00f, true,  0.60f, 1.3f, 0.50f, 0.40f, 0.5f,  1.0f, 0.00f, 0.4f } }; // Suave
     return shapes[juce::jlimit (0, 3, (int) m)];
 }
 
@@ -126,7 +129,9 @@ void WallEngine::configure (bool force)
     g.ceilingDb = cur.ceilingDb - (osIndexNow > 0 ? 0.15f : (cur.clip > 0.001f ? 0.6f : 0.4f));
     g.attackSamples = juce::jmax (2, (int) std::lround (guardLookMs * 0.001 * sr));
     g.twoBoxcars = true;
-    g.releaseSlow = 0.060f; g.releaseFast = 0.010f; g.adaptivity = 1.0f; g.link = 1.0f;
+    // The guard only shaves what slips past the main stage: tiny, quick dips that come straight back
+    // (a slow guard release left long dents after every peak = the rough "saw" feel).
+    g.releaseSlow = 0.005f; g.releaseFast = 0.005f; g.adaptivity = 1.0f; g.link = 1.0f;
     guardStage.apply (g);
     guardStage.setSustainTime (0.3f);
 
