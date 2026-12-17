@@ -1036,7 +1036,7 @@ std::vector<float> renderSpectral (const float* dub, int dubLength, const std::v
     {
         const int h = hopFor (sr);
         const auto rises = findRises (stepLoudnessDb (dub, dubLength, h));
-        const int pre = (int) std::lround (sr * 0.015), post = (int) std::lround (sr * 0.040);
+        const int pre = (int) std::lround (sr * 0.045), post = (int) std::lround (sr * 0.040);
         const int xf = juce::jmax (8, (int) std::lround (sr * 0.012));
         for (const auto& r : rises)
         {

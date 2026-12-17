@@ -976,7 +976,10 @@ namespace
                 }
                 return best * 1000.0 / sr;
             };
-            const double onAfter = onBefore + shiftOf (out, moved);
+            // Where the syllable now starts (the same onset measure as everywhere else; the
+            // cross-correlation can lock one pitch period off on a sung vowel, so it is only printed).
+            const double onAfter = onsetErrors (moved, one, sr)[0];
+            std::cout << "         (cross-correlation says " << shiftOf (out, moved) << " ms)" << std::endl;
             const auto othersAfter = onsetErrors (moved, others, sr);
             double othersChange = 0.0;
             for (size_t i = 0; i < othersAfter.size(); ++i) othersChange = juce::jmax (othersChange, std::abs (othersAfter[i] - othersBefore[i]));
