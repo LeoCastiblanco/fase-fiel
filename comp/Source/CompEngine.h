@@ -35,17 +35,31 @@ namespace optico
     constexpr float ratio = 3.0f, attackMs = 10.0f, releaseMs = 300.0f, kneeDb = 12.0f;
 }
 
+/** VINTAGE works like a classic FET compressor (fast, aggressive, colours the sound): threshold/input,
+    ratio, attack and release are yours; knee, lookahead, detector filter, PEAK/RMS and sidechain are
+    fixed by the circuit. */
+namespace vintage
+{
+    constexpr float kneeDb = 3.0f;
+}
+
 /** True when this control does nothing in the chosen style (shown greyed, locked). */
 inline bool isLocked (int style, const char* key)
 {
-    if (style != Optico) return false;
-    for (auto* k : { "ratio", "attack", "release", "autorel", "knee", "look", "schpf", "detect", "scext" })
-        if (std::string_view (key) == k) return true;
+    const std::string_view k (key);
+    if (style == Optico)
+        for (auto* l : { "ratio", "attack", "release", "autorel", "knee", "look", "schpf", "detect", "scext" })
+            if (k == l) return true;
+    if (style == Vintage)
+        for (auto* l : { "knee", "look", "schpf", "detect", "scext" })
+            if (k == l) return true;
     return false;
 }
 inline bool isListenLocked (int style, int listen)
 {
-    return style == Optico && (listen == Ratio || listen == Attack || listen == Release || listen == Knee || listen == Look || listen == Sc);
+    if (style == Optico) return listen == Ratio || listen == Attack || listen == Release || listen == Knee || listen == Look || listen == Sc;
+    if (style == Vintage) return listen == Knee || listen == Look || listen == Sc;
+    return false;
 }
 
 /** The values the engine really uses (locks applied). */
@@ -55,8 +69,12 @@ inline Params effectiveParams (Params p)
     {
         p.ratio = optico::ratio; p.attackMs = optico::attackMs; p.releaseMs = optico::releaseMs; p.kneeDb = optico::kneeDb;
         p.autoRelease = false; p.lookMs = 0.0f; p.rms = true; p.scHpf = 20.0f; p.scExternal = false;
-        if (isListenLocked (p.style, p.listen)) p.listen = Off;
     }
+    if (p.style == Vintage)
+    {
+        p.kneeDb = vintage::kneeDb; p.lookMs = 0.0f; p.rms = false; p.scHpf = 20.0f; p.scExternal = false;
+    }
+    if (isListenLocked (p.style, p.listen)) p.listen = Off;
     return p;
 }
 
@@ -78,19 +96,26 @@ inline float autoMakeupDb (const Params& p) { return -0.5f * staticGr (0.0f, p.t
 /** Settings one gain computer needs (already turned into per-sample coefficients). */
 struct PathCfg
 {
-    float thr = -18, ratio = 4, knee = 6, attCoef = 0, relMs = 120, sr = 48000, rmsCoef = 0, susCoef = 0;
-    bool autoRel = false, rms = false, feedback = false, linearRelease = false, optical = false;
+    float thr = -18, ratio = 4, knee = 6, attCoef = 0, relMs = 120, sr = 48000, rmsCoef = 0, susCoef = 0, peakFall = 0;
+    int holdN = 0;
+    bool autoRel = false, rms = false, fet = false, linearRelease = false, optical = false;
 };
 
 /** One gain computer: detector + curve + attack/release. Its state can be copied to another. */
 struct Path
 {
-    float env = 0.0f, rmsState = 0.0f, prevGain = 1.0f, sustained = 0.0f, lastDb = -120.0f;
+    float env = 0.0f, rmsState = 0.0f, prevGain = 1.0f, sustained = 0.0f, lastDb = -120.0f, peak = 0.0f;
+    int holdLeft = 0;
 
     float tick (float sc, const PathCfg& c)
     {
-        const float s = c.feedback ? sc * prevGain : sc;
-        float det = s;
+        const float s = sc;
+        // PEAK detector: holds each peak ~20 ms (covers one cycle of a 50 Hz note) before falling, so the
+        // gain doesn't wobble between waveform peaks and the ratio you set is the ratio you get.
+        if (s >= peak) { peak = s; holdLeft = c.holdN; }
+        else if (holdLeft > 0) --holdLeft;
+        else peak = s + c.peakFall * (peak - s);
+        float det = peak;
         if (c.rms)
         {
             rmsState += (1.0f - c.rmsCoef) * (s * s - rmsState);
@@ -106,12 +131,10 @@ struct Path
             const float held = std::min (1.0f, std::max (0.0f, -sustained / 10.0f));
             if (c.autoRel) rel *= 0.3f + 2.4f * held;       // quick after a lone hit, slow when it stays down
             if (c.optical) rel *= 0.4f + 4.6f * held;       // like a light cell: ~120 ms after a short hit, ~1.5 s after a long squeeze
+            if (c.fet) rel *= 0.6f + 1.4f * held;           // FET: lets go quicker after short peaks, a bit slower after long ones
             const float coef = std::exp (-1.0f / (std::max (0.5f, rel) * 0.001f * c.sr));
             if (c.linearRelease)
-            {
-                const float g = dbToGain (env), gt = dbToGain (target);
-                env = gainToDb (gt + coef * (g - gt));
-            }
+                env = std::min (target, env + 10.0f / (std::max (0.5f, rel) * 0.001f * c.sr)); // constant dB/s: 10 dB per release time -> audible swell (pump)
             else
                 env = target + coef * (env - target);
         }
@@ -234,7 +257,9 @@ public:
 
             mixS += smooth * (p.mix - mixS);
             outS += smooth * (outTarget - outS);
-            auto wet = [&] (float d, float g) { float w = d * g; return vintage ? std::tanh (w * 1.4f) / 1.4f : w; };
+            // VINTAGE colour: harmonics grow with how hard it is compressing (like a pushed FET/transformer stage).
+            const float drive = vintage ? std::min (2.6f, 1.15f + 0.06f * -grA) : 1.0f;
+            auto wet = [&] (float d, float g) { float w = d * g; return vintage ? std::tanh (w * drive) / drive : w; };
             const float wL = wet (dL, gA), wR = wet (dR, gA);
             float oL = (dL * (1.0f - mixS) + wL * mixS) * outS;
             float oR = (dR * (1.0f - mixS) + wR * mixS) * outS;
@@ -328,10 +353,12 @@ private:
         c.autoRel = q.autoRelease; c.rms = q.rms;
         float att = q.attackMs;
         if (q.style == Optico) c.optical = true;
-        if (q.style == Vintage) c.feedback = true;
+        if (q.style == Vintage) c.fet = true;
         if (q.style == Pump) c.linearRelease = true;
         c.attCoef = att < 0.02f ? 0.0f : std::exp (-1.0f / (att * 0.001f * sr));
         c.rmsCoef = std::exp (-1.0f / (0.010f * sr));
+        c.holdN = (int) (0.020f * sr);
+        c.peakFall = std::exp (-1.0f / (0.010f * sr));
         c.susCoef = std::exp (-1.0f / (0.4f * sr));
         return c;
     }

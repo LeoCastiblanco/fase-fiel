@@ -364,9 +364,47 @@ void testOpticoLocks()
     check ((int) p->apvts.getRawParameterValue ("listen")->load() == 0, u8 ("audífonos de ATTACK se apagan solos al pasar a ÓPTICO"));
     bool reasons = true;
     for (auto* k : { "ratio", "attack", "release", "knee", "look", "schpf", "detect", "scext" })
-        if (! lcomp::isLocked (lcomp::Optico, k) || lcomp::lockReason (k) == nullptr) reasons = false;
+        if (! lcomp::isLocked (lcomp::Optico, k) || lcomp::lockReason (lcomp::Optico, k) == nullptr) reasons = false;
     check (reasons && ! lcomp::isLocked (lcomp::Optico, "thr") && ! lcomp::isLocked (lcomp::Optico, "mix") && ! lcomp::isLocked (lcomp::Optico, "out"),
            u8 ("cada control bloqueado explica por qué; THRESHOLD, MIX y OUTPUT quedan libres"));
+}
+
+void testStyles()
+{
+    std::cout << u8 ("Estilos: la ratio que pones es la que sale (tono de 1 kHz, threshold -30)") << std::endl;
+    auto out = [] (int style, float ratio, float inDb)
+    {
+        auto p = fresh();
+        setParam (*p, "style", (float) style); setParam (*p, "thr", -30.0f); setParam (*p, "ratio", ratio); setParam (*p, "knee", 0.0f);
+        std::vector<float> L, R, oL, oR;
+        sine (2.0, 1000.0, lcomp::dbToGain (inDb), L, R);
+        run (*p, L, R, oL, oR);
+        return peakDb (oL, (size_t) (sr * 1.8));
+    };
+    const char* names[] { "LIMPIO", "VINTAGE", "PUMP" };
+    int i = 0;
+    for (int st : { (int) lcomp::Limpio, (int) lcomp::Vintage, (int) lcomp::Pump })
+    {
+        for (float r : { 2.0f, 4.0f, 20.0f })
+        {
+            const double eff = 10.0 / (out (st, r, -10.0f) - out (st, r, -20.0f));
+            check (std::abs (eff - r) < r * 0.1, juce::String (names[i]) + " " + juce::String ((int) r) + ":1 -> " + f2 (eff) + ":1");
+        }
+        ++i;
+    }
+    const double opt = 10.0 / (out (lcomp::Optico, 20.0f, -10.0f) - out (lcomp::Optico, 20.0f, -20.0f));
+    check (std::abs (opt - 3.0) < 0.3, u8 ("ÓPTICO usa la ratio de la celda, ~3:1 (") + f2 (opt) + ")");
+    // VINTAGE: locked like a FET (no knee, lookahead or detector filter).
+    auto p = fresh();
+    setParam (*p, "style", (float) lcomp::Vintage); setParam (*p, "knee", 18.0f); setParam (*p, "look", 10.0f); setParam (*p, "ratio", 8.0f);
+    auto q = p->readParams();
+    check (q.kneeDb == lcomp::vintage::kneeDb && q.lookMs == 0.0f && ! q.rms && std::abs (q.ratio - 8.0f) < 1e-3f,
+           u8 ("VINTAGE: knee, lookahead y detección fijos; la ratio sigue siendo tuya"));
+    bool reasons = true;
+    for (auto* k : { "knee", "look", "schpf", "detect", "scext" })
+        if (! lcomp::isLocked (lcomp::Vintage, k) || lcomp::lockReason (lcomp::Vintage, k) == nullptr) reasons = false;
+    check (reasons && ! lcomp::isLocked (lcomp::Vintage, "ratio") && ! lcomp::isLocked (lcomp::Limpio, "knee") && ! lcomp::isLocked (lcomp::Pump, "knee"),
+           u8 ("VINTAGE explica sus candados; LIMPIO y PUMP tienen todo libre"));
 }
 
 void renderShot (const juce::File& file)
@@ -425,6 +463,7 @@ int main (int argc, char** argv)
     testLookahead();
     testLoadAndEdit();
     testOpticoLocks();
+    testStyles();
     testCpu();
     if (argc >= 2 && juce::String (argv[1]).endsWithIgnoreCase (".png"))
         renderShot (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));

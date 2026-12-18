@@ -42,7 +42,7 @@ inline const std::vector<Teach>& teachTexts()
           "Escuchas todo lo que el compresor le QUITA al sonido. Sirve para saber si te estás pasando.",
           "Escuchas todo lo que el compresor le QUITA al sonido. Si oyes la música completa y clara, estás comprimiendo demasiado." },
         { "style", "ESTILO",
-          "LIMPIO: moderno y transparente. ÓPTICO: como los clásicos de celda de luz: solo eliges cuánto comprime (THRESHOLD), OUTPUT y MIX; ratio, attack, release y knee los pone la celda (suave y musical, voces y bajo). VINTAGE: detecta después de comprimir y satura un poco, más color y pegue. PUMP: suelta de forma que bombea (efecto, EDM).",
+          "LIMPIO: compresor moderno de estudio (tipo VCA): transparente, todas las perillas libres. ÓPTICO: como los clásicos de celda de luz: solo eliges cuánto comprime (THRESHOLD), OUTPUT y MIX; ratio, attack, release y knee los pone la celda (suave y musical, voces y bajo). VINTAGE: como un FET clásico de transistor: rápido y agresivo, release que se adapta y color que crece mientras más comprime; knee, lookahead y filtro quedan fijos. PUMP: el release sube el volumen a ritmo constante (10 dB por cada tiempo de release), así se oye cómo respira y bombea (efecto, EDM).",
           "" },
         { "detect", "DETECCIÓN",
           "PICO: reacciona a cada pico (bueno para controlar golpes). RMS: reacciona al volumen promedio, como el oído (más suave y natural, bueno para nivelar).",
@@ -61,9 +61,21 @@ inline const std::vector<Teach>& teachTexts()
     return t;
 }
 
-/** Why a control is locked in ÓPTICO (shown in the bar when you hover it). */
-inline const char* lockReason (const juce::String& key)
+/** Why a control is locked in VINTAGE / ÓPTICO (shown in the bar when you hover it). */
+inline const char* lockReason (int style, const juce::String& key)
 {
+    static const std::pair<const char*, const char*> v[] {
+        { "knee",    "Un compresor FET clásico (de transistor, rápido y agresivo) no tiene perilla de knee: entra casi duro (3 dB), por eso suena con ataque y carácter." },
+        { "look",    "Un FET clásico es tan rápido que no necesita mirar hacia adelante: sin lookahead y sin latencia." },
+        { "schpf",   "El FET clásico no tiene filtro en el detector: reacciona a toda la señal, graves incluidos (por eso respira con el bombo)." },
+        { "detect",  "El circuito FET reacciona a cada pico, no al promedio: queda fijo en PICO." },
+        { "scext",   "El FET clásico no tiene entrada de sidechain: siempre se escucha a sí mismo (INTERNO)." },
+    };
+    if (style == Vintage)
+    {
+        for (auto& e : v) if (key == e.first) return e.second;
+        return nullptr;
+    }
     static const std::pair<const char*, const char*> r[] {
         { "ratio",   "Un compresor óptico real no tiene perilla de ratio: la celda de luz comprime suave, cerca de 3:1, y se pone más firme cuanto más fuerte le llega." },
         { "attack",  "La celda de luz tarda unos 10 ms en reaccionar y no se puede cambiar. Por eso deja pasar un poquito del golpe y suena natural." },
@@ -102,6 +114,7 @@ inline lach::HelpContent compHelp()
     knobs.items.push_back ({ u8 ("Doble clic"), u8 ("En cualquier perilla vuelve al valor de fábrica.") });
     rest.items.push_back ({ u8 ("Audífonos"), u8 ("Solo uno a la vez. Toca otra vez el mismo para volver al sonido normal. Cada uno tiene su propio auto-gain: lo que escuchas suena al mismo volumen que el sonido normal, aunque exageres la perilla, y al quitarlos no salta el volumen. Apágalos antes de exportar.") });
     rest.items.push_back ({ u8 ("Estilo ÓPTICO"), u8 ("Funciona como un compresor óptico clásico (celda de luz): RATIO, ATTACK, RELEASE, KNEE, LOOKAHEAD, SC FILTRO, DETECCIÓN y SIDECHAIN quedan bloqueados (en gris, con candado) porque ese aparato no los tiene. Pasa el mouse por encima de cada uno y te digo por qué. Tus ajustes se guardan y vuelven al cambiar de estilo.") });
+    rest.items.push_back ({ u8 ("Estilo VINTAGE"), u8 ("Funciona como un compresor FET clásico: KNEE (fijo en 3 dB), LOOKAHEAD, SC FILTRO, DETECCIÓN (PICO) y SIDECHAIN quedan bloqueados porque ese aparato no los tiene. THRESHOLD, RATIO, ATTACK, RELEASE, MIX y OUTPUT siguen libres.") });
     rest.items.push_back ({ u8 ("Tamaño"), u8 ("Arrastra la esquina de abajo a la derecha para agrandar o achicar el plugin.") });
     h.sections = { knobs, rest };
     return h;

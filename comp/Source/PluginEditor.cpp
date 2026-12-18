@@ -793,13 +793,15 @@ void CompPanel::paint (juce::Graphics& g)
     auto inner = bar.reduced (18.0f, 6.0f);
     juce::String name, line1, line2;
     const int curStyle = (int) proc.apvts.getRawParameterValue ("style")->load();
-    const auto* lockWhy = lcomp::isLocked (curStyle, key.toRawUTF8()) ? lcomp::lockReason (key) : nullptr;
+    const auto* lockWhy = lcomp::isLocked (curStyle, key.toRawUTF8()) ? lcomp::lockReason (curStyle, key) : nullptr;
     if (lockWhy != nullptr)
     {
         auto* t = lcomp::findTeach (key);
-        name = u8 (t != nullptr ? t->name : "") + u8 ("\nFIJO EN \xc3\x93PTICO");
+        const bool vin = curStyle == lcomp::Vintage;
+        name = u8 (t != nullptr ? t->name : "") + (vin ? u8 ("\nFIJO EN VINTAGE") : u8 ("\nFIJO EN \xc3\x93PTICO"));
         line1 = u8 (lockWhy);
-        line2 = u8 ("En \xc3\x93PTICO solo mandas THRESHOLD (cu\xc3\xa1nto comprime), OUTPUT y MIX. Tu ajuste se guarda y vuelve al cambiar a LIMPIO, VINTAGE o PUMP.");
+        line2 = vin ? u8 ("En VINTAGE mandas THRESHOLD, RATIO, ATTACK, RELEASE, MIX y OUTPUT. Tu ajuste se guarda y vuelve al cambiar a LIMPIO o PUMP.")
+                    : u8 ("En \xc3\x93PTICO solo mandas THRESHOLD (cu\xc3\xa1nto comprime), OUTPUT y MIX. Tu ajuste se guarda y vuelve al cambiar a LIMPIO, VINTAGE o PUMP.");
     }
     else if (auto* t = lcomp::findTeach (key))
     {
@@ -884,16 +886,15 @@ void CompPanel::refreshNow()
 
 void CompPanel::applyStyleLocks (int st)
 {
-    const bool o = st == lcomp::Optico;
-    using namespace lcomp::optico;
+    const bool o = st == lcomp::Optico, v = st == lcomp::Vintage;
     ratio.setLocked (o, juce::String ((int) lcomp::optico::ratio) + ":1");
-    attack.setLocked (o, juce::String ((int) attackMs) + " ms");
+    attack.setLocked (o, juce::String ((int) lcomp::optico::attackMs) + " ms");
     release.setLocked (o, u8 ("C\xc3\x89LULA"));
-    knee.setLocked (o, juce::String ((int) kneeDb) + " dB");
-    look.setLocked (o, "0 ms");
-    schpf.setLocked (o, "OFF");
-    detect.setLocked (o, 1);
-    scSource.setLocked (o, 0);
+    knee.setLocked (o || v, juce::String ((int) (o ? lcomp::optico::kneeDb : lcomp::vintage::kneeDb)) + " dB");
+    look.setLocked (o || v, "0 ms");
+    schpf.setLocked (o || v, "OFF");
+    detect.setLocked (o || v, o ? 1 : 0);
+    scSource.setLocked (o || v, 0);
     repaint (barArea);
 }
 
