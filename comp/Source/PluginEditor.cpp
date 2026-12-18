@@ -808,6 +808,7 @@ void CompPanel::paint (juce::Graphics& g)
         if (! listening && juce::String (t->listen).isNotEmpty() && key != "todo")
             line2 = u8 ("Toca sus audífonos para escuchar solo lo que hace.");
         if (listening && key != "todo") line2 = u8 (t->what);
+        if (listening && key != "out") line2 = u8 ("Volumen igualado solo (auto-gain de estos aud\xc3\xadfonos). ") + line2;
     }
     else
     {

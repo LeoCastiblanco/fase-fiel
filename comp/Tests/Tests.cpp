@@ -125,9 +125,10 @@ void testTransparent()
     check (d < 1.0e-5f, "sale idéntico a lo que entra (diferencia " + juce::String (d, 7) + ")");
 }
 
-double listenLevel (int mode, std::function<void (CompProcessor&)> setup, unsigned seed = 1)
+double listenLevel (int mode, std::function<void (CompProcessor&)> setup, unsigned seed = 1, bool autoGain = false)
 {
     auto p = fresh();
+    p->engine.listenAutoGain = autoGain;
     setParam (*p, "thr", -24.0f); setParam (*p, "ratio", 4.0f); setParam (*p, "attack", 10.0f); setParam (*p, "release", 120.0f);
     if (setup) setup (*p);
     setParam (*p, "listen", (float) mode);
@@ -165,6 +166,19 @@ void testListen()
     check (mix1 < -100.0 && mix50 > -40.0, "MIX: a 100 % no devuelve original, a 50 % sí (" + f2 (mix50) + ")");
     const double look0 = listenLevel (lcomp::Look, nullptr);
     check (look0 < -100.0, "LOOKAHEAD: en 0 ms no hay diferencia (" + f2 (look0) + ")");
+    // Auto-gain per knob: even an extreme setting plays near the normal volume, never louder.
+    {
+        const double fastRaw = attFast;
+        const double fastAg = listenLevel (lcomp::Attack, [] (CompProcessor& p) { setParam (p, "attack", 0.05f); }, 1, true);
+        const double r20Ag = listenLevel (lcomp::Ratio, [] (CompProcessor& p) { setParam (p, "ratio", 20.0f); }, 1, true);
+        const double todoAg = listenLevel (lcomp::Todo, nullptr, 1, true);
+        check (fastAg > fastRaw + 20.0 && fastAg < normal + 3.0 && fastAg > normal - 10.0,
+               u8 ("AUTO-GAIN audífonos: ATTACK exagerado se sube solo (") + f2 (fastRaw) + " -> " + f2 (fastAg) + ", normal " + f2 (normal) + ")");
+        check (std::abs (r20Ag - normal) < 6.0 && std::abs (todoAg - normal) < 6.0,
+               u8 ("AUTO-GAIN audífonos: RATIO 20:1 y TODO suenan cerca del volumen normal (") + f2 (r20Ag) + ", " + f2 (todoAg) + ")");
+        const double noneAg = listenLevel (lcomp::Todo, [] (CompProcessor& p) { setParam (p, "ratio", 1.0f); }, 1, true);
+        check (noneAg < -100.0, u8 ("AUTO-GAIN no sube ruido cuando no hay nada que escuchar (") + f2 (noneAg) + ")");
+    }
     // OUTPUT: level matched to the input.
     {
         auto p = fresh();

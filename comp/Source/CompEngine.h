@@ -171,6 +171,7 @@ public:
         mixS = p.mix; outS = dbToGain (p.outDb + (p.autoGain ? autoMakeupDb (p) : 0.0f));
         mask = 0.0f; inMs = outMs = 1.0e-6f;
         curListen = p.listen; fade = 1.0f;
+        lisMs.fill (1.0e-6f); lisGain.fill (1.0f);
         histAcc = 0; hIn = hOut = 0.0f; hGr = 0.0f;
         hop = std::max (1, (int) (sr * 8.0f / 480.0f));
         latency = lookSamples();
@@ -208,6 +209,8 @@ public:
         const float maskCoef = 1.0f - std::exp (-1.0f / (0.003f * sr));
         const float matchCoef = 1.0f - std::exp (-1.0f / (1.5f * sr));
         const float fadeStep = 1.0f / (0.008f * sr);
+        const float lisCoef = 1.0f - std::exp (-1.0f / (0.4f * sr));
+        const float gainCoef = 1.0f - std::exp (-1.0f / (0.15f * sr));
         const bool vintage = p.style == Vintage;
         float peak[2] { 0.0f, 0.0f };
         bool clip = false;
@@ -262,6 +265,20 @@ public:
                     case Sc: lL = lR = dlScAudio[(size_t) rp]; break;
                     default: break;
                 }
+                if (listenAutoGain && curListen != Output)
+                {
+                    // Auto-gain of the audífonos, kept separately for each knob: what you hear plays as loud as
+                    // the normal sound, so an extreme setting stays audible and taking the audífonos off never jumps.
+                    float& ms = lisMs[(size_t) curListen];
+                    float& gS = lisGain[(size_t) curListen];
+                    ms += lisCoef * (0.5f * (lL * lL + lR * lR) - ms);
+                    if (ms > 1.0e-8f) // below -80 dBFS: nothing to bring up (only noise), hold the gain
+                    {
+                        const float target = std::clamp (std::sqrt (outMs / ms), 0.25f, maxListenGain);
+                        gS += gainCoef * (target - gS);
+                    }
+                    lL *= gS; lR *= gS;
+                }
                 oL = lL; oR = lR;
             }
             if (fade < 1.0f) { fade = std::min (1.0f, fade + fadeStep); }
@@ -299,6 +316,9 @@ public:
     }
 
     Meters meters;
+    /** Audífonos play as loud as the normal sound (tests can turn it off to measure raw levels). */
+    bool listenAutoGain = true;
+    static constexpr float maxListenGain = 63.1f; // +36 dB
 
 private:
     PathCfg makeCfg (const Params& q) const
@@ -325,6 +345,7 @@ private:
     float lastHpf = -1.0f;
     float mixS = 1.0f, outS = 1.0f, mask = 0.0f, inMs = 1.0e-6f, outMs = 1.0e-6f, fade = 1.0f;
     int curListen = Off;
+    std::array<float, numListen> lisMs {}, lisGain {};
     int histAcc = 0, hop = 800;
     float hIn = 0, hOut = 0, hGr = 0;
 };

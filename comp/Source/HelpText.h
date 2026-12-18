@@ -100,7 +100,7 @@ inline lach::HelpContent compHelp()
         (juce::String (t.listen).isNotEmpty() ? knobs : rest).items.push_back ({ u8 (t.name), text });
     }
     knobs.items.push_back ({ u8 ("Doble clic"), u8 ("En cualquier perilla vuelve al valor de fábrica.") });
-    rest.items.push_back ({ u8 ("Audífonos"), u8 ("Solo uno a la vez. Toca otra vez el mismo para volver al sonido normal. Apágalos antes de exportar.") });
+    rest.items.push_back ({ u8 ("Audífonos"), u8 ("Solo uno a la vez. Toca otra vez el mismo para volver al sonido normal. Cada uno tiene su propio auto-gain: lo que escuchas suena al mismo volumen que el sonido normal, aunque exageres la perilla, y al quitarlos no salta el volumen. Apágalos antes de exportar.") });
     rest.items.push_back ({ u8 ("Estilo ÓPTICO"), u8 ("Funciona como un compresor óptico clásico (celda de luz): RATIO, ATTACK, RELEASE, KNEE, LOOKAHEAD, SC FILTRO, DETECCIÓN y SIDECHAIN quedan bloqueados (en gris, con candado) porque ese aparato no los tiene. Pasa el mouse por encima de cada uno y te digo por qué. Tus ajustes se guardan y vuelven al cambiar de estilo.") });
     rest.items.push_back ({ u8 ("Tamaño"), u8 ("Arrastra la esquina de abajo a la derecha para agrandar o achicar el plugin.") });
     h.sections = { knobs, rest };
