@@ -53,7 +53,7 @@ inline const std::vector<Teach>& teachTexts()
         { "undo", "DESHACER / REHACER", "Deshacen o rehacen el último cambio. Con el teclado: Cmd+Z deshace, Cmd+Shift+Z rehace.", "" },
         { "meter", "NIVEL DE SALIDA", "Lo que sale del plugin. Verde: bien. Amarillo: cerca del tope. Rojo: se pasa de 0 dB. La luz CLIP queda prendida si se pasó; haz clic para apagarla.", "" },
         { "display", "LO QUE HACE EL COMPRESOR",
-          "Los últimos 8 segundos. Gris: lo que entra. Azul: lo que sale. Rojo desde arriba: cuántos dB está bajando el compresor. Línea naranja: el threshold.", "" },
+          "Los últimos 8 segundos. Gris: lo que entra. Azul: lo que sale. Rojo desde arriba: cuántos dB está bajando el compresor. Línea naranja: el threshold. Barra GR a la derecha: cuántos dB está bajando AHORA (la rayita blanca marca el máximo reciente).", "" },
         { "curve", "CURVA",
           "Cómo responde el compresor: abajo a la izquierda lo suave, arriba a la derecha lo fuerte. Debajo del threshold la línea sigue recta; arriba se dobla según la ratio. La bolita naranja es tu sonido ahora mismo.", "" },
         { "help", "AYUDA", "Abre la explicación completa de todo el plugin.", "" },

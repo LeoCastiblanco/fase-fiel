@@ -96,6 +96,8 @@ private:
     CompProcessor& proc;
     static constexpr int points = 480;
     std::array<float, points> in {}, out {}, gr {};
+    float meterGr = 0.0f, holdGr = 0.0f, shownGr = 0.0f;
+    int holdTicks = 0;
     int head = 0, readPos = -1;
 };
 

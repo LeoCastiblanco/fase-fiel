@@ -362,7 +362,12 @@ void CompDisplay::update()
         readPos = (readPos + 1) % lcomp::Meters::historySize;
         any = true;
     }
-    if (any) repaint();
+    // Bar: falls fast with the compressor, comes back a bit slower so the eye can follow; peak hold 1.5 s.
+    const float now = juce::jmin (0.0f, proc.engine.meters.grDb.load());
+    meterGr = now < meterGr ? now : meterGr + 0.35f * (now - meterGr);
+    if (meterGr <= holdGr) { holdGr = meterGr; holdTicks = 45; }
+    else if (--holdTicks <= 0) holdGr = meterGr;
+    if (any || std::abs (meterGr - shownGr) > 0.05f || holdTicks == 0) { shownGr = meterGr; repaint(); }
 }
 
 void CompDisplay::paint (juce::Graphics& g)
@@ -384,6 +389,7 @@ void CompDisplay::paint (juce::Graphics& g)
         }
     }
     auto plot = r.reduced (30.0f, 0.0f).withTrimmedTop (36.0f).withTrimmedBottom (30.0f);
+    auto grStrip = plot.removeFromRight (48.0f);
     const float mid = plot.getCentreY(), half = plot.getHeight() * 0.5f;
     auto amp = [&] (float lin) { return half * juce::jlimit (0.0f, 1.0f, (lcomp::gainToDb (lin, -100.0f) + 48.0f) / 48.0f); };
     auto yGr = [&] (float db) { return plot.getY() + plot.getHeight() * 0.42f * juce::jlimit (0.0f, 1.0f, -db / 24.0f); };
@@ -451,6 +457,35 @@ void CompDisplay::paint (juce::Graphics& g)
     g.setFont (font (9.5f, 0.15f));
     g.drawText ("THRESHOLD " + niceValue (juce::String (thr, 1)), tag, juce::Justification::centred, false);
     const float grNow = proc.engine.meters.grDb.load();
+    {
+        // Vertical gain-reduction meter (like the needle/LEDs of a hardware compressor): 0 dB on top, -24 dB at the bottom.
+        auto bar = juce::Rectangle<float> (grStrip.getX() + 10.0f, grStrip.getY() + 14.0f, 12.0f, grStrip.getHeight() - 14.0f);
+        auto yOf = [&] (float db) { return bar.getY() + bar.getHeight() * juce::jlimit (0.0f, 1.0f, -db / 24.0f); };
+        g.setFont (font (9.0f, 0.2f, true));
+        g.setColour (red);
+        g.drawText ("GR", juce::Rectangle<float> (bar.getX() - 6.0f, grStrip.getY(), 24.0f, 12.0f), juce::Justification::centred, false);
+        g.setColour (C (0xff0a1626));
+        g.fillRect (bar);
+        g.setColour (C (0xff1d3a5c));
+        g.drawRect (bar, 1.0f);
+        const float yNow = yOf (meterGr);
+        g.setGradientFill (juce::ColourGradient (red.withAlpha (0.95f), 0, bar.getY(), red.withAlpha (0.55f), 0, bar.getBottom(), false));
+        g.fillRect (bar.withBottom (yNow).reduced (1.5f, 0.0f).withTrimmedTop (1.0f));
+        if (holdGr < -0.1f)
+        {
+            g.setColour (C (0xfff2e6d0));
+            g.fillRect (bar.getX() + 1.0f, yOf (holdGr) - 1.0f, bar.getWidth() - 2.0f, 2.0f);
+        }
+        g.setFont (font (8.5f));
+        for (int db : { 0, 3, 6, 10, 15, 20, 24 })
+        {
+            const float y = yOf ((float) -db);
+            g.setColour (C (0xff2a4a70));
+            g.fillRect (bar.getRight() + 1.0f, y - 0.5f, 3.0f, 1.0f);
+            g.setColour (dimmer);
+            g.drawText (juce::String (db), juce::Rectangle<float> (bar.getRight() + 5.0f, y - 6.0f, 20.0f, 12.0f), juce::Justification::centredLeft, false);
+        }
+    }
     {
         auto pill = juce::Rectangle<float> (plot.getX() + 6.0f, plot.getBottom() - 24.0f, 116.0f, 18.0f);
         g.setColour (C (0xe0061224));
