@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "AlignEngine.h"
+#include <mutex>
 
 /** LACH Background (ex Pimp My Background): lines up a vocal double (the "dub", on the track's own input) with a
     guide vocal.
@@ -69,6 +70,12 @@ public:
     juce::String getLoadedFileName() const { return loadedFileName; }
     /** GUIA mode: the loaded guide file was found in the song. */
     bool isGuideFileLocated() const noexcept { return guideFileLocated.load(); }
+    /** GUIA mode: a dropped guide is shown at the start of the song until PLAY finds its place. */
+    bool isGuideProvisional() const noexcept { return provisionalOrigin.load() >= 0; }
+    /** GUIA mode, CAPTURAR: forget the guide and record it again from the next PLAY. */
+    void restartGuide();
+    /** GUIA mode: the guide was saved to disk and comes back with the song (no new capture). */
+    bool isGuideSaved() const noexcept { return guideFileId.isNotEmpty() && ! guideDirty.load(); }
     /** Fraction (0..1) of a timeline range that a GUIA copy has recorded. With 'mask'
         (peaks of the double, relative to start), only the parts where the double sings count. */
     static double sharedGuideCoverage (juce::int64 start, juce::int64 length, double rate,
@@ -173,6 +180,8 @@ public:
     /** For the tests: wait until background work has finished. */
     bool waitUntilIdle (int timeoutMs);
     void runBackgroundNow() { timerCallback(); }
+    /** For the tests: one sample of the recorded guide (GUIA mode). */
+    float testGuideSample (juce::int64 i) const { return i >= 0 && i < (juce::int64) guideCap.size() ? guideCap[(size_t) i] : 0.0f; }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -219,7 +228,15 @@ private:
     mutable juce::SpinLock renderLock;
 
     // Background work.
-    juce::ThreadPool pool { 1 };
+    /** Waits until fewer than two alignments run in the whole process (or cancelled). */
+    struct HeavySlot
+    {
+        explicit HeavySlot (const std::atomic<bool>& cancel);
+        ~HeavySlot();
+        bool held = false;
+    };
+    // Background work at low priority so Ableton and the Mac stay smooth while it aligns.
+    juce::ThreadPool pool { 1, juce::Thread::osDefaultStackSize, juce::Thread::Priority::low };
     AlignEngine::CancelFlag cancelFlag { false };
     std::atomic<bool> busy { false }, wantAnalyse { false }, exportReady { false };
     std::atomic<int> renderGeneration { 0 };
@@ -254,6 +271,21 @@ private:
     juce::LinearSmoothedValue<float> outGain;
 
     // Loaded file (drag and drop) and finding it in the song.
+    // GUIA: the guide is saved next to the captures and restored with the song, so it does not
+    // have to be played again every time the song is opened.
+    juce::String guideFileId, pendingGuideId, pendingGuideCovered;
+    std::atomic<bool> guideDirty { false };
+    std::atomic<juce::int64> provisionalOrigin { -1 };   // dropped guide not yet confirmed by PLAY
+    int stoppedTicks = 0;
+    std::mutex guideFileLock;
+    juce::File guideFileFor (const juce::String& id) const;
+    bool writeGuideFile();                 // any thread; false if there was nothing to write
+    void saveGuideSoon();
+    void restoreGuideFromDisk();
+    juce::String coveredRanges() const;
+    void placeGuideFile (juce::int64 origin, bool confirmed);
+    void findGuideFileInRecording();
+    void rebuildGuidePeaks (juce::int64 from, juce::int64 to);
     std::vector<float> fileClip, fileEnv;         // mono, at currentRate
     juce::String loadedFileName;
     std::vector<float> listenBuf;                 // what the track played, contiguous

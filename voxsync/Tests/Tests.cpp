@@ -885,6 +885,10 @@ namespace
         check (guideCopy.loadAudioFile (guideWav).isEmpty() && dubCopy.loadAudioFile (dubWav).isEmpty(), "both clips load");
         check (dubCopy.getStage() == VoxSyncProcessor::Stage::locating && guideCopy.isLocatingFile(),
                "after loading, both wait for PLAY to find their place");
+        guideCopy.waitUntilIdle (20000);
+        check (guideCopy.getGuideRecordedSeconds() > 1.0 && guideCopy.isGuideProvisional()
+                   && std::abs (guideCopy.testGuideSample (1000) - guide[1000]) < 1.0e-6f,
+               "the dropped guide shows at once (at the start of the song) before any PLAY");
 
         auto trackSample = [&] (const std::vector<float>& clip, juce::int64 at, juce::int64 pos)
         {
@@ -937,6 +941,13 @@ namespace
                   << dubCopy.getCaptureOrigin() << " (expected " << dubAt << "), "
                   << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 2) << " s" << std::endl;
         check (guideCopy.isGuideFileLocated(), "the GUIA copy finds where its clip sits in the song");
+        {
+            bool moved = ! guideCopy.isGuideProvisional();
+            float early = 0.0f;
+            for (juce::int64 i = 0; i < guideAt - 10; i += 7) early = juce::jmax (early, std::abs (guideCopy.testGuideSample (i)));
+            for (int i = 0; i < t.length; i += 13) moved = moved && std::abs (guideCopy.testGuideSample (guideAt + i) - guide[(size_t) i]) < 1.0e-6f;
+            check (moved && early < 1.0e-6f, "PLAY moves the dropped guide from the start to its real place");
+        }
         check (dubCopy.getCaptureOrigin() == dubAt, "the DOBLE copy finds its clip to the exact sample");
         check (dubCopy.getStage() == VoxSyncProcessor::Stage::ready, "then it aligns, without a capture");
 
@@ -1031,6 +1042,32 @@ namespace
                    "undo after BORRAR brings the aligned take back");
         }
 
+        // CPU of the screen while the song plays: a frame where only the song position moved
+        // must reuse the cached picture and cost a small part of a full redraw.
+        for (bool tracks : { false, true })
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> ed (dubCopy.createEditor());
+            auto* e = dynamic_cast<VoxSyncEditor*> (ed.get());
+            e->testShowTracks (tracks);
+            e->refreshNow();
+            ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+            auto timeFrames = [&] (bool full)
+            {
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                for (int i = 0; i < 20; ++i)
+                {
+                    if (full) e->testForceRedraw();
+                    auto& v = e->testWaveView (tracks);
+                    v.createComponentSnapshot (v.getLocalBounds(), true, 2.0f);
+                }
+                return (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0;
+            };
+            const double fullMs = timeFrames (true), posMs = timeFrames (false);
+            std::cout << "         " << (tracks ? "TODAS LAS PISTAS" : "main screen") << ": full redraw " << fullMs
+                      << " ms, position-only frame " << posMs << " ms" << std::endl;
+            check (posMs < fullMs * 0.3, "while playing, a frame reuses the cached waveforms");
+        }
+
         if (screenshot.isNotEmpty())
         {
             dubCopy.loadAudioFile (dubWav);   // show the "waiting for PLAY" screen
@@ -1048,6 +1085,210 @@ namespace
         guideCopy.runBackgroundNow();
         guideWav.deleteFile();
         dubWav.deleteFile();
+    }
+
+    /** The guide comes back with the song (no new capture), a dropped guide is found at once in a
+        guide that already sounded, and CAPTURAR on the guide starts it again. */
+    void testGuideSaved()
+    {
+        std::cout << "Plugin: the guide is saved with the song" << std::endl;
+        const double sr = 48000.0;
+        const int block = 512;
+        const auto t = makeTakes (sr, 55);
+        const auto guide = sing (t.guide, sr, t.length, 21, 1.0f);
+        const auto dub = sing (t.dub, sr, t.length, 22, 0.6f);
+        struct Head : juce::AudioPlayHead
+        {
+            juce::int64 pos = 0; bool playing = false;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (pos); p.setBpm (120.0); return p;
+            }
+        } head;
+        const juce::int64 at = (juce::int64) (7.0 * sr);
+        juce::MemoryBlock state;
+        juce::File savedFile;
+        juce::AudioBuffer<float> buf (4, block);
+        juce::MidiBuffer midi;
+        {
+            VoxSyncProcessor g;
+            g.setPlayHead (&head);
+            g.setRateAndBufferSizeDetails (sr, block);
+            g.prepareToPlay (sr, block);
+            g.apvts.getParameter ("role")->setValueNotifyingHost (1.0f);
+            g.runBackgroundNow();
+            head.playing = true;
+            for (juce::int64 p = 0; p < at + t.length; p += block)
+            {
+                head.pos = p;
+                const int n = (int) juce::jmin<juce::int64> (block, at + t.length - p);
+                buf.setSize (4, n, false, false, true); buf.clear();
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto k = p + i - at;
+                    const float v = (k >= 0 && k < t.length) ? guide[(size_t) k] : 0.0f;
+                    buf.setSample (0, i, v); buf.setSample (1, i, v);
+                }
+                g.processBlock (buf, midi);
+            }
+            head.playing = false;
+            buf.setSize (4, block, false, false, true); buf.clear();
+            g.processBlock (buf, midi);
+            for (int i = 0; i < 15; ++i) { g.runBackgroundNow(); g.waitUntilIdle (10000); }
+            check (g.isGuideSaved(), "after STOP the recorded guide is saved to disk");
+            g.getStateInformation (state);
+            if (auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize()))
+                savedFile = VoxSyncProcessor::dataFolder().getChildFile ("Capturas").getChildFile ("GUIA " + xml->getStringAttribute ("guideFile") + ".wav");
+            check (savedFile.existsAsFile(), "the song remembers the saved guide");
+        }
+        // Open the song again: the guide is there without playing it.
+        VoxSyncProcessor g2, d2;
+        for (auto* p : { &g2, &d2 })
+        {
+            p->setPlayHead (&head);
+            p->setRateAndBufferSizeDetails (sr, block);
+            p->prepareToPlay (sr, block);
+        }
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        g2.setStateInformation (state.getData(), (int) state.getSize());
+        g2.runBackgroundNow();
+        g2.runBackgroundNow();
+        g2.waitUntilIdle (20000);
+        double err = 0.0;
+        for (int i = 0; i < t.length; i += 11) err = juce::jmax (err, (double) std::abs (g2.testGuideSample (at + i) - guide[(size_t) i]));
+        std::cout << "         restored " << g2.getGuideRecordedSeconds() << " s of guide in "
+                  << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 2) << " s, max error " << err << std::endl;
+        check (g2.isGuideRole() && err < 1.0e-4 && g2.getGuideRecordedSeconds() > 7.0, "reopening the song brings the guide back, no capture");
+        check (VoxSyncProcessor::sharedGuideCoverage (at, t.length, sr, nullptr) > 0.98, "the doubles can use the restored guide at once");
+
+        // Dropping the guide file onto a guide that already sounded: found right away, no PLAY.
+        {
+            std::vector<float> clip ((size_t) t.length);
+            std::copy (guide.begin(), guide.end(), clip.begin());
+            auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("lach-test-guia-2.wav");
+            f.deleteFile();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
+            if (std::unique_ptr<juce::AudioFormatWriter> w { wav.createWriterFor (os.get(), sr, 1, 24, {}, 0) })
+            {
+                os.release();
+                const float* ch[] = { clip.data() };
+                w->writeFromFloatArrays (ch, 1, (int) clip.size());
+            }
+            check (g2.loadAudioFile (f).isEmpty(), "the guide file loads");
+            g2.waitUntilIdle (20000);
+            check (g2.isGuideFileLocated() && ! g2.isLocatingFile(), "a dropped guide is placed at once where the guide already sounded");
+            f.deleteFile();
+        }
+
+        // CAPTURAR on the guide: start again.
+        g2.restartGuide();
+        check (g2.getGuideRecordedSeconds() == 0.0 && std::abs (g2.testGuideSample (at + 1000)) == 0.0f,
+               "CAPTURAR on the GUIA copy starts the guide again from zero");
+        g2.apvts.getParameter ("role")->setValueNotifyingHost (0.0f);
+        g2.runBackgroundNow();
+        savedFile.deleteFile();
+        juce::ignoreUnused (dub);
+    }
+
+    /** REAL_GUIDE=guide.wav REAL_DUB=dub.wav: the whole plugin with real 5-minute vocals: drop both
+        files, PLAY a little, align, move a piece by hand, and make sure no call on the message
+        thread (where Ableton draws) ever blocks for long. */
+    void testRealFilesInPlugin()
+    {
+        const auto gPath = juce::SystemStats::getEnvironmentVariable ("REAL_GUIDE", {});
+        const auto dPath = juce::SystemStats::getEnvironmentVariable ("REAL_DUB", {});
+        if (gPath.isEmpty() || dPath.isEmpty()) return;
+        std::cout << "Plugin: real vocals, load + align + edit" << std::endl;
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        auto readMono = [&] (const juce::String& path, double& rate)
+        {
+            std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (juce::File (path)));
+            std::vector<float> x;
+            if (r == nullptr) return x;
+            rate = r->sampleRate;
+            juce::AudioBuffer<float> b ((int) r->numChannels, (int) r->lengthInSamples);
+            r->read (&b, 0, (int) r->lengthInSamples, 0, true, true);
+            x.resize ((size_t) b.getNumSamples());
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                float v = 0.0f;
+                for (int c = 0; c < b.getNumChannels(); ++c) v += b.getSample (c, i);
+                x[(size_t) i] = v / (float) b.getNumChannels();
+            }
+            return x;
+        };
+        double sr = 48000.0;
+        const auto guide = readMono (gPath, sr);
+        const auto dub = readMono (dPath, sr);
+        const int block = 512;
+        struct Head : juce::AudioPlayHead
+        {
+            juce::int64 pos = 0; bool playing = false;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (pos); p.setBpm (120.0); return p;
+            }
+        } head;
+        VoxSyncProcessor g, d;
+        for (auto* p : { &g, &d }) { p->setPlayHead (&head); p->setRateAndBufferSizeDetails (sr, block); p->prepareToPlay (sr, block); }
+        g.apvts.getParameter ("role")->setValueNotifyingHost (1.0f);
+        g.runBackgroundNow();
+        double worst = 0.0;
+        auto timed = [&] (auto&& fn)
+        {
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            fn();
+            worst = juce::jmax (worst, juce::Time::getMillisecondCounterHiRes() - t0);
+        };
+        timed ([&] { g.loadAudioFile (juce::File (gPath)); });
+        // The coro sings the same chorus twice, so it is captured (CAPTURAR + PLAY), as LEO does.
+        timed ([&] { d.startCapture(); });
+        juce::AudioBuffer<float> gb (4, block), db (4, block);
+        juce::MidiBuffer midi;
+        head.playing = true;
+        int since = 0;
+        for (juce::int64 p = (juce::int64) (80.0 * sr); p < (juce::int64) (140.0 * sr); p += block)
+        {
+            head.pos = p;
+            gb.clear(); db.clear();
+            for (int i = 0; i < block; ++i)
+            {
+                const auto k = (size_t) (p + i);
+                const float a = k < guide.size() ? guide[k] : 0.0f, b = k < dub.size() ? dub[k] : 0.0f;
+                gb.setSample (0, i, a); gb.setSample (1, i, a); db.setSample (0, i, b); db.setSample (1, i, b);
+            }
+            g.processBlock (gb, midi);
+            d.processBlock (db, midi);
+            if ((since += block) >= (int) (sr * 0.1)) { since = 0; timed ([&] { g.runBackgroundNow(); d.runBackgroundNow(); }); g.waitUntilIdle (5000); }
+        }
+        head.playing = false;
+        gb.clear(); db.clear();
+        g.processBlock (gb, midi);
+        d.processBlock (db, midi);   // STOP: the capture ends and the alignment starts
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        while (juce::Time::getMillisecondCounterHiRes() - t0 < 120000.0 && d.getStage() != VoxSyncProcessor::Stage::ready)
+        {
+            timed ([&] { g.runBackgroundNow(); d.runBackgroundNow(); });
+            juce::Thread::sleep (30);
+        }
+        std::cout << "         guide located " << g.isGuideFileLocated() << " provisional " << g.isGuideProvisional()
+                  << " dub stage " << (int) d.getStage() << " origin " << d.getCaptureOrigin() << " heard " << d.getLocateHeardSeconds() << std::endl;
+        std::cout << "         aligned in " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 1) << " s" << std::endl;
+        check (g.isGuideFileLocated() && d.getStage() == VoxSyncProcessor::Stage::ready, "real guide and coro load, are found and align");
+        timed ([&] { d.addMove (100.0, 100.5, 0.02); });
+        timed ([&] { d.undoManager.undo(); });
+        d.waitUntilIdle (60000);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (d.createEditor());
+        auto* e = dynamic_cast<VoxSyncEditor*> (ed.get());
+        e->testShowTracks (true);
+        timed ([&] { e->refreshNow(); ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f); });
+        std::cout << "         longest message-thread call: " << worst << " ms" << std::endl;
+        check (d.getStage() == VoxSyncProcessor::Stage::ready, "after a hand move and undo it is aligned again");
+        check (worst < 500.0, "no call on Ableton's message thread blocks for long");
+        g.apvts.getParameter ("role")->setValueNotifyingHost (0.0f);
+        g.runBackgroundNow();
     }
 
     /** Playlist: every copy in the song, CAPTURAR TODAS and ALINEAR TODAS. */
@@ -1261,6 +1502,8 @@ int main (int argc, char** argv)
     testPlugin (argc > 1 ? juce::String (argv[1]) : juce::String());
     testLinkedGuide (argc > 1 ? juce::String (argv[1]) : juce::String());
     testDroppedFiles (argc > 1 ? juce::String (argv[1]) : juce::String());
+    testGuideSaved();
+    testRealFilesInPlugin();
     testPlaylist (argc > 1 ? juce::String (argv[1]) : juce::String());
     testWholeSong();
 

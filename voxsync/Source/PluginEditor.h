@@ -20,6 +20,28 @@ struct LabelledKnob : public juce::Component
 };
 
 //==============================================================================
+/** Draws 'content' into 'layer' (at the screen's real pixel density) only when 'dirty' or the
+    size changed, then puts the picture on screen. */
+template <typename Content>
+inline void paintCached (juce::Graphics& g, juce::Component& c, juce::Image& layer, bool& dirty, Content&& content)
+{
+    const float scale = juce::jmax (1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    const int w = juce::jmax (1, juce::roundToInt ((float) c.getWidth() * scale));
+    const int h = juce::jmax (1, juce::roundToInt ((float) c.getHeight() * scale));
+    if (c.getWidth() <= 0 || c.getHeight() <= 0) return;
+    if (dirty || layer.getWidth() != w || layer.getHeight() != h)
+    {
+        if (layer.getWidth() != w || layer.getHeight() != h) layer = juce::Image (juce::Image::ARGB, w, h, true);
+        else layer.clear (layer.getBounds());
+        juce::Graphics lg (layer);
+        lg.addTransform (juce::AffineTransform::scale ((float) w / (float) c.getWidth(), (float) h / (float) c.getHeight()));
+        content (lg);
+        dirty = false;
+    }
+    g.drawImageTransformed (layer, juce::AffineTransform::scale ((float) c.getWidth() / (float) w, (float) c.getHeight() / (float) h));
+}
+
+//==============================================================================
 /** The big screen. Top: the guide against what you hear (aligned voice, or your original
     take when ESCUCHAR ALINEADA is off) with a sync bar. Bottom: the original take.
     Zoom with the mouse wheel / trackpad pinch or the + and - buttons, drag to move. */
@@ -45,13 +67,23 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
 
     /** For the tests: show a zoomed-in part. */
-    void setView (double start, double length) { viewStart = start; viewLen = length; clampView(); repaint(); }
-    void setListenBlendNow (float b) { listenBlend = b; }
+    void setView (double start, double length) { viewStart = start; viewLen = length; clampView(); redraw(); }
+    void setListenBlendNow (float b) { listenBlend = b; redraw(); }
+    /** Something on the screen changed: draw the whole picture again (not just the song position). */
+    void redraw() { layerDirty = true; repaint(); }
 
 private:
     VoxSyncProcessor& proc;
     std::vector<float> guide, dub, aligned;
     int generation = -1;
+    // The waveforms are drawn once into a picture; while the song plays only the position line
+    // and the bar counter are drawn on top of it (much lighter on the CPU).
+    juce::Image layer;
+    bool layerDirty = true, shownGuideRole = false;
+    juce::Rectangle<float> counterRect, playhead;
+    int ticks = 0, lastFullTick = 0;
+    void paintContent (juce::Graphics&);
+    void paintOverlay (juce::Graphics&);
     juce::int64 shownLength = -1, shownPos = -1;
     VoxSyncProcessor::Stage shownStage = VoxSyncProcessor::Stage::empty;
     bool blink = false;
@@ -130,6 +162,7 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
     void update();
+    void redraw() { layerDirty = true; repaint(); }
     std::function<void()> onClose;
 
     /** The copy whose edits the undo buttons should undo: the last one edited here (if it
@@ -146,8 +179,13 @@ private:
     VoxSyncProcessor& proc;
     juce::TextButton captureAll { "CAPTURAR TODAS" }, alignAll { "ALINEAR TODAS" }, close { "VOLVER A ESTA PISTA" };
     juce::TextButton zoomOut { juce::String::fromUTF8 ("\xe2\x88\x92") }, zoomIn { "+" }, zoomAll { "TODO" };
-    int scroll = 0, ticks = 0;
+    int scroll = 0, ticks = 0, lastFullTick = 0;
     juce::String shownKey;
+    juce::Image layer;
+    bool layerDirty = true;
+    juce::Rectangle<float> playhead;
+    double phStart = 0.0, phLen = 0.0;
+    void paintContent (juce::Graphics&);
 
     // Song timeline shown, in samples (all lanes share it). viewLen 0 = everything.
     double viewStart = 0.0, viewLen = 0.0, dragAnchor = -1.0;
@@ -215,6 +253,10 @@ public:
     void loadFile (const juce::File&);
 
     void refreshNow() { timerCallback(); }
+    /** For the tests: draw everything again from scratch (as when something changed). */
+    void testForceRedraw() { screen.redraw(); trackList.redraw(); }
+    void testShowTracks (bool show) { showTrackList (show); }
+    juce::Component& testWaveView (bool tracks) { return tracks ? (juce::Component&) trackList : (juce::Component&) screen; }
     static constexpr int baseWidth = 940, baseHeight = 620;
     float uiScale() const;
     VoxScreen& getScreen() { return screen; }
@@ -243,6 +285,7 @@ private:
     bool dragHover = false;
     UndoButton undoButton { false }, redoButton { true };
     TrackList trackList;
+    bool screenWasHidden = false, tooltipGuideRole = false;
     juce::TextButton tracksButton { "PISTAS" };
 public:
     /** The playlist of every track with LACH Background (over the screen). */

@@ -408,6 +408,7 @@ void VoxSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 // Anything skipped over (the song started later than 0:00) counts as silence.
                 guideRecorded = furthest;
                 captureLength = furthest;
+                guideDirty = true;
             }
         }
         for (int c = numOut; c < buffer.getNumChannels(); ++c)
@@ -772,7 +773,18 @@ void VoxSyncProcessor::timerCallback()
         launchLocate();
         if (busy.load()) return;
     }
-    if (isGuideRole()) return;
+    if (isGuideRole())
+    {
+        if (pendingGuideId.isNotEmpty() && guideBuffersReady.load() && ! hostPlaying.load())
+        {
+            restoreGuideFromDisk();
+            return;
+        }
+        // Save the guide a second after the song stops, so it comes back with the song.
+        stoppedTicks = hostPlaying.load() ? 0 : stoppedTicks + 1;
+        if (guideDirty.load() && stoppedTicks >= 10 && ! locatingActive.load()) saveGuideSoon();
+        return;
+    }
 
     const auto st = stage.load();
     // A dragged-in voice was found in the song: align as soon as the guide covers it.
@@ -801,6 +813,28 @@ void VoxSyncProcessor::timerCallback()
         launchJob (false);
 }
 
+namespace
+{
+    std::atomic<int> heavyJobsRunning { 0 };
+    constexpr int maxHeavyJobs = 2;
+}
+
+VoxSyncProcessor::HeavySlot::HeavySlot (const std::atomic<bool>& cancel)
+{
+    for (;;)
+    {
+        int n = heavyJobsRunning.load();
+        if (n < maxHeavyJobs && heavyJobsRunning.compare_exchange_weak (n, n + 1)) { held = true; return; }
+        if (cancel.load()) return;
+        juce::Thread::sleep (20);
+    }
+}
+
+VoxSyncProcessor::HeavySlot::~HeavySlot()
+{
+    if (held) --heavyJobsRunning;
+}
+
 void VoxSyncProcessor::launchJob (bool analyse)
 {
     busy = true;
@@ -821,6 +855,9 @@ void VoxSyncProcessor::launchJob (bool analyse)
 
     pool.addJob ([this, analyse, s, length, sr, saveInputs, handMoves, handPins]
     {
+        // ALINEAR TODAS starts every copy at once: only two align at the same time,
+        // the rest wait their turn, so the computer is never flooded.
+        const HeavySlot slot (cancelFlag);
         if (analyse)
         {
             progress = 0.1;
@@ -973,6 +1010,14 @@ juce::String VoxSyncProcessor::loadAudioFile (const juce::File& file)
     if (isGuideRole())
     {
         guideFileLocated = false;
+        // Show it right away: where the guide already sounded here it is found now, otherwise it
+        // goes at the start of the song until PLAY finds its place.
+        if (guideBuffersReady.load())
+        {
+            provisionalOrigin = -1;
+            busy = true;
+            pool.addJob ([this] { findGuideFileInRecording(); busy = false; });
+        }
     }
     else
     {
@@ -1061,25 +1106,7 @@ void VoxSyncProcessor::applyLocatedFile (juce::int64 origin)
     const auto len = (juce::int64) fileClip.size();
     if (isGuideRole())
     {
-        if (! guideBuffersReady.load()) return;
-        const auto capacity = (juce::int64) guideCap.size();
-        for (juce::int64 i = 0; i < len; ++i)
-        {
-            const auto idx = origin + i;
-            if (idx < 0) continue;
-            if (idx >= capacity) break;
-            const float v = fileClip[(size_t) i];
-            guideCap[(size_t) idx] = v;
-            const auto p = (size_t) (idx / peakResolution);
-            guidePeaks[p] = juce::jmax (guidePeaks[p], std::abs (v));
-            guideCovered[p] = 1;
-        }
-        const auto end = juce::jmin (origin + len, capacity);
-        if (end > guideRecorded.load()) guideRecorded = end;
-        captureLength = guideRecorded.load();
-        guideFileLocated = true;
-        locatingActive = false;
-        ++renderGeneration;
+        placeGuideFile (origin, true);
         return;
     }
 
@@ -1096,6 +1123,225 @@ void VoxSyncProcessor::applyLocatedFile (juce::int64 origin)
     locatingActive = false;
     ++renderGeneration;
     stage = Stage::waitingGuide;   // the timer starts the alignment once the guide covers it
+}
+
+//==============================================================================
+void VoxSyncProcessor::rebuildGuidePeaks (juce::int64 from, juce::int64 to)
+{
+    const auto capacity = (juce::int64) guideCap.size();
+    from = juce::jlimit ((juce::int64) 0, capacity, (from / peakResolution) * peakResolution);
+    to = juce::jlimit ((juce::int64) 0, capacity, to);
+    for (auto b = from; b < to; b += peakResolution)
+    {
+        float pk = 0.0f;
+        for (auto i = b; i < juce::jmin (b + peakResolution, capacity); ++i) pk = juce::jmax (pk, std::abs (guideCap[(size_t) i]));
+        guidePeaks[(size_t) (b / peakResolution)] = pk;
+    }
+}
+
+void VoxSyncProcessor::placeGuideFile (juce::int64 origin, bool confirmed)
+{
+    if (! guideBuffersReady.load() || fileClip.empty()) return;
+    const auto len = (juce::int64) fileClip.size();
+    const auto capacity = (juce::int64) guideCap.size();
+
+    // Shown at the start before PLAY and now found elsewhere: take it away from there first.
+    const auto old = provisionalOrigin.load();
+    if (old >= 0 && old != origin)
+    {
+        const auto a = juce::jmax ((juce::int64) 0, old), b = juce::jmin (old + len, capacity);
+        for (auto i = a; i < b; ++i) guideCap[(size_t) i] = 0.0f;
+        rebuildGuidePeaks (a, b);
+    }
+    for (juce::int64 i = 0; i < len; ++i)
+    {
+        const auto idx = origin + i;
+        if (idx < 0) continue;
+        if (idx >= capacity) break;
+        guideCap[(size_t) idx] = fileClip[(size_t) i];
+    }
+    const auto a = juce::jmax ((juce::int64) 0, origin), end = juce::jmin (origin + len, capacity);
+    rebuildGuidePeaks (a, end);
+    if (confirmed)
+        for (auto p = a / peakResolution; p * peakResolution < end; ++p) guideCovered[(size_t) p] = 1;
+    if (end > guideRecorded.load()) guideRecorded = end;
+    captureLength = guideRecorded.load();
+    if (confirmed)
+    {
+        provisionalOrigin = -1;
+        guideFileLocated = true;
+        locatingActive = false;
+    }
+    else
+    {
+        provisionalOrigin = origin;   // PLAY keeps listening to confirm or move it
+    }
+    guideDirty = true;
+    ++renderGeneration;
+}
+
+void VoxSyncProcessor::findGuideFileInRecording()
+{
+    // The guide already sounded on this track (recorded or restored): find the file in it now.
+    const auto rec = guideRecorded.load();
+    const auto win = (juce::int64) (currentRate * 10.0);
+    if (rec >= win && ! fileClip.empty())
+    {
+        // The loudest 10 seconds that were really heard.
+        const auto blocksPerWin = win / peakResolution;
+        double best = -1.0;
+        juce::int64 bestStart = -1;
+        for (juce::int64 b = 0; (b + blocksPerWin) * peakResolution <= rec; b += blocksPerWin / 4)
+        {
+            double e = 0.0;
+            bool heard = true;
+            for (juce::int64 k = b; k < b + blocksPerWin; ++k)
+            {
+                heard = heard && guideCovered[(size_t) k] != 0;
+                e += (double) guidePeaks[(size_t) k] * guidePeaks[(size_t) k];
+            }
+            if (heard && e > best) { best = e; bestStart = b * peakResolution; }
+        }
+        if (bestStart >= 0 && best > 1.0e-6)
+        {
+            const int hop = juce::jmax (1, juce::roundToInt (currentRate * ClipLocator::hopSeconds));
+            const auto r = ClipLocator::locate (guideCap.data() + bestStart, win, fileClip.data(), (juce::int64) fileClip.size(),
+                                                fileEnv, hop);
+            if (r.found)
+            {
+                placeGuideFile (bestStart - r.offset, true);
+                return;
+            }
+        }
+    }
+    placeGuideFile (0, false);
+}
+
+void VoxSyncProcessor::restartGuide()
+{
+    if (! isGuideRole()) return;
+    locatingActive = false;
+    cancelBackgroundWork();
+    if (guideBuffersReady.load())
+    {
+        std::fill (guideCap.begin(), guideCap.end(), 0.0f);
+        std::fill (guidePeaks.begin(), guidePeaks.end(), 0.0f);
+        std::fill (guideCovered.begin(), guideCovered.end(), (uint8_t) 0);
+    }
+    guideRecorded = 0;
+    captureLength = 0;
+    provisionalOrigin = -1;
+    guideFileLocated = false;
+    loadedFileName = {};
+    guideFileId = {};     // the next recording is saved as a new file
+    pendingGuideId = {};
+    guideDirty = false;
+    ++renderGeneration;
+}
+
+juce::File VoxSyncProcessor::guideFileFor (const juce::String& id) const
+{
+    return dataFolder().getChildFile ("Capturas").getChildFile ("GUIA " + id + ".wav");
+}
+
+juce::String VoxSyncProcessor::coveredRanges() const
+{
+    // Which parts of the timeline really were heard, in seconds: "from-to;from-to".
+    juce::StringArray runs;
+    const auto blocks = (juce::int64) juce::jmin (guideCovered.size(),
+                                                  (size_t) ((guideRecorded.load() + peakResolution - 1) / peakResolution));
+    const double secPerBlock = peakResolution / currentRate;
+    for (juce::int64 b = 0; b < blocks;)
+    {
+        if (guideCovered[(size_t) b] == 0) { ++b; continue; }
+        auto e = b;
+        while (e < blocks && guideCovered[(size_t) e] != 0) ++e;
+        runs.add (juce::String (b * secPerBlock, 3) + "-" + juce::String (e * secPerBlock, 3));
+        b = e;
+    }
+    return runs.joinIntoString (";");
+}
+
+bool VoxSyncProcessor::writeGuideFile()
+{
+    const std::lock_guard<std::mutex> l (guideFileLock);
+    const auto len = guideRecorded.load();
+    if (! guideBuffersReady.load() || len <= 0 || (juce::int64) guideCap.size() < len) return false;
+    guideDirty = false;   // anything recorded from now on marks it again
+    if (guideFileId.isEmpty())
+        guideFileId = juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S") + "-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt());
+    auto file = guideFileFor (guideFileId);
+    file.getParentDirectory().createDirectory();
+    auto temp = file.getSiblingFile (file.getFileNameWithoutExtension() + " (guardando).wav");
+    temp.deleteFile();
+    bool ok = false;
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> os (temp.createOutputStream().release());
+        if (os != nullptr)
+            if (std::unique_ptr<juce::AudioFormatWriter> w { wav.createWriterFor (os.get(), currentRate, 1, 24, {}, 0) })
+            {
+                os.release();
+                const float* ch[] = { guideCap.data() };
+                ok = w->writeFromFloatArrays (ch, 1, (int) len);
+            }
+    }
+    ok = ok && temp.moveFileTo (file);
+    if (! ok) { temp.deleteFile(); guideDirty = true; }
+    return ok;
+}
+
+void VoxSyncProcessor::saveGuideSoon()
+{
+    busy = true;
+    pool.addJob ([this] { writeGuideFile(); busy = false; });
+}
+
+void VoxSyncProcessor::restoreGuideFromDisk()
+{
+    const auto id = pendingGuideId;
+    const auto covered = pendingGuideCovered;
+    pendingGuideId = {};
+    busy = true;
+    pool.addJob ([this, id, covered]
+    {
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (guideFileFor (id)));
+        if (r != nullptr && r->lengthInSamples > 0 && guideBuffersReady.load())
+        {
+            const auto fileLen = (int) juce::jmin (r->lengthInSamples, (juce::int64) (r->sampleRate * maxCaptureSeconds));
+            std::vector<float> mono ((size_t) fileLen);
+            float* dst[] = { mono.data() };
+            r->read (dst, 1, 0, fileLen);
+            if (! juce::approximatelyEqual (r->sampleRate, currentRate))
+            {
+                const auto outLen = (int) std::floor ((double) fileLen * currentRate / r->sampleRate);
+                std::vector<float> out ((size_t) outLen, 0.0f);
+                juce::LagrangeInterpolator interp;
+                interp.process (r->sampleRate / currentRate, mono.data(), out.data(), outLen, fileLen, 0);
+                mono = std::move (out);
+            }
+            const auto len = (juce::int64) juce::jmin (mono.size(), guideCap.size());
+            std::copy (mono.begin(), mono.begin() + (std::ptrdiff_t) len, guideCap.begin());
+            rebuildGuidePeaks (0, len);
+            std::fill (guideCovered.begin(), guideCovered.end(), (uint8_t) 0);
+            for (const auto& run : juce::StringArray::fromTokens (covered, ";", {}))
+            {
+                const auto a = (juce::int64) (run.upToFirstOccurrenceOf ("-", false, false).getDoubleValue() * currentRate);
+                const auto b = (juce::int64) (run.fromFirstOccurrenceOf ("-", false, false).getDoubleValue() * currentRate);
+                for (auto p = juce::jmax ((juce::int64) 0, a) / peakResolution;
+                     p * peakResolution < juce::jmin (b, len) && p < (juce::int64) guideCovered.size(); ++p)
+                    guideCovered[(size_t) p] = 1;
+            }
+            guideRecorded = len;
+            captureLength = len;
+            guideFileId = id;
+            guideDirty = false;
+            ++renderGeneration;
+        }
+        busy = false;
+    });
 }
 
 //==============================================================================
@@ -1209,6 +1455,20 @@ void VoxSyncProcessor::getStateInformation (juce::MemoryBlock& dest)
                 wp.add (juce::String (p.dubSec, 5) + ":" + juce::String (p.outSec, 5));
             if (! wp.isEmpty()) xml->setAttribute ("warpPins", wp.joinIntoString (";"));
         }
+        if (isGuideRole() && guideRecorded.load() > 0)
+        {
+            if (guideDirty.load() && ! hostPlaying.load()) writeGuideFile();
+            if (guideFileId.isNotEmpty() && guideFileFor (guideFileId).existsAsFile())
+            {
+                xml->setAttribute ("guideFile", guideFileId);
+                xml->setAttribute ("guideHeard", coveredRanges());
+            }
+        }
+        else if (isGuideRole() && pendingGuideId.isNotEmpty())   // not restored yet: keep it
+        {
+            xml->setAttribute ("guideFile", pendingGuideId);
+            xml->setAttribute ("guideHeard", pendingGuideCovered);
+        }
         copyXmlToBinary (*xml, dest);
     }
 }
@@ -1234,6 +1494,10 @@ void VoxSyncProcessor::setStateInformation (const void* data, int size)
         const auto parts = juce::StringArray::fromTokens (item, ":", {});
         if (parts.size() == 2) restoredPins.push_back ({ parts[0].getDoubleValue(), parts[1].getDoubleValue() });
     }
+    pendingGuideId = xml->getStringAttribute ("guideFile");
+    pendingGuideCovered = xml->getStringAttribute ("guideHeard");
+    xml->removeAttribute ("guideFile");
+    xml->removeAttribute ("guideHeard");
     xml->removeAttribute ("warpPins");
     xml->removeAttribute ("handMoves");
     xml->removeAttribute ("captureId");

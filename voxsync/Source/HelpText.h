@@ -42,11 +42,13 @@ inline lach::HelpContent backgroundHelp()
                 { u8 ("Luces GUÍA y TU VOZ"), u8 ("Se mueven cuando llega audio: GUÍA dice si la voz principal está conectada (o \"falta pista GUÍA\"), "
                                                    "TU VOZ muestra el audio de esta pista.") },
                 { u8 ("CAPTURAR / DETENER"), u8 ("Prepara la grabación: al darle PLAY el plugin graba la guía y tu voz; al darle STOP las alinea. "
-                                                 "Mientras graba dice DETENER: púlsalo para terminar.") },
+                                                 "Mientras graba dice DETENER: púlsalo para terminar. En la pista GUÍA: empieza la guía de cero "
+                                                 "(la borra y la graba otra vez al darle PLAY).") },
                 { u8 ("ALINEAR"), u8 ("Vuelve a analizar lo que ya está grabado (por ejemplo, después de mover FUERZA o FLEXIBILIDAD).") },
                 { u8 ("BORRAR"), u8 ("Borra la captura. La pista vuelve a sonar como siempre.") },
                 { u8 ("CARGAR"), u8 ("En vez de capturar: eliges el audio de esta pista ya consolidado (Cmd+J en Ableton). "
-                                     "También puedes arrastrar el archivo encima del plugin. Al darle PLAY el plugin encuentra solo dónde va.") },
+                                     "También puedes arrastrar el archivo encima del plugin. Al darle PLAY el plugin encuentra solo dónde va. "
+                                     "En la pista GUÍA la guía aparece enseguida, y se guarda con la canción: al abrirla otra vez ya está.") },
                 { u8 ("PISTAS"), u8 ("Abre TODAS LAS PISTAS: cada pista de la canción que tiene LACH Background, una debajo de otra, "
                                      "con su onda sobre los compases de Ableton, su rol y su estado. En los dobles, la línea azul es la guía, para comparar. "
                                      "CAPTURAR TODAS prepara todos los DOBLES a la vez: PLAY a la canción y STOP al final, y se alinean todos solos. "

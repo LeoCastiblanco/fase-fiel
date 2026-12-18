@@ -125,10 +125,16 @@ void VoxScreen::update()
     const auto gen = proc.getRenderGeneration();
     const bool b = blinkPhase();
 
-    if (gen != generation || len != shownLength || st == Stage::capturing)
+    // Growing waveforms (guide recording, capturing) are redrawn 6 times a second, not 30.
+    ++ticks;
+    const bool growing = st == Stage::capturing || (proc.isGuideRole() && len != shownLength);
+    const bool growTick = ticks - lastFullTick >= 5;
+    bool full = gen != generation || proc.isGuideRole() != shownGuideRole;
+    if (full || (len != shownLength && ! growing) || (growing && growTick))
     {
         proc.copyPeaks (guide, dub, aligned);
         generation = gen;
+        full = true;
     }
     const float target = proc.apvts.getRawParameterValue ("listen")->load() > 0.5f ? 1.0f : 0.0f;
     bool animating = false;
@@ -151,10 +157,19 @@ void VoxScreen::update()
         }
     }
 
-    if (animating || len != shownLength || pos != shownPos || st != shownStage || b != blink || st == Stage::capturing)
+    const bool busyAnim = (st == Stage::analysing || st == Stage::locating) && growTick;   // spinner, seconds heard
+    const bool blinkChanged = b != blink && (st == Stage::armed || st == Stage::capturing);
+    const bool beatTick = proc.isHostPlaying() && ticks - lastFullTick >= 15;             // ruler, other copies
+    if (full || animating || st != shownStage || blinkChanged || busyAnim || beatTick)
     {
-        shownLength = len; shownPos = pos; shownStage = st; blink = b;
-        repaint();
+        shownLength = len; shownPos = pos; shownStage = st; blink = b; shownGuideRole = proc.isGuideRole();
+        lastFullTick = ticks;
+        redraw();
+    }
+    else if (pos != shownPos)
+    {
+        shownPos = pos;
+        repaint();   // only the song position moved: the cached picture is reused
     }
 }
 
@@ -178,7 +193,7 @@ void VoxScreen::zoomAround (double frac, double factor)
     viewStart = anchor - frac * newLen;
     viewLen = newLen;
     clampView();
-    repaint();
+    redraw();
 }
 
 double VoxScreen::fracAt (float x) const
@@ -194,7 +209,7 @@ void VoxScreen::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
         // Sideways. Shift + mouse wheel goes the opposite way to before: LEO found it backwards.
         viewStart -= (e.mods.isShiftDown() ? -1.0 : 1.0) * wheelPanAmount (w) * viewLen;
         clampView();
-        repaint();
+        redraw();
         return;
     }
     // Plain wheel or Cmd + wheel, the same way as LACH Level: wheel forward zooms out.
@@ -264,7 +279,7 @@ void VoxScreen::testMovePiece (double a, double b, double shift)
     selA = a; selB = b;
     const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
     proc.addMove (a * secs, b * secs, shift);
-    repaint();
+    redraw();
 }
 
 void VoxScreen::mouseDown (const juce::MouseEvent& e)
@@ -274,7 +289,7 @@ void VoxScreen::mouseDown (const juce::MouseEvent& e)
     previewShift = 0.0;
     if (zoomInArea.contains (e.position))  { zoomAround (0.5, 2.0); return; }
     if (zoomOutArea.contains (e.position)) { zoomAround (0.5, 0.5); return; }
-    if (zoomAllArea.contains (e.position)) { viewStart = 0.0; viewLen = 1.0; repaint(); return; }
+    if (zoomAllArea.contains (e.position)) { viewStart = 0.0; viewLen = 1.0; redraw(); return; }
 
     const double f = viewStart + fracAt (e.position.x) * viewLen;
     if (warpVisible() && warpStrip().contains (e.position))
@@ -288,7 +303,7 @@ void VoxScreen::mouseDown (const juce::MouseEvent& e)
         if (e.mods.isPopupMenu())
         {
             if (m[(size_t) i].pinned) proc.removeWarpPin (m[(size_t) i].dubSec, 0.02);
-            repaint();
+            redraw();
             return;
         }
         drag = Drag::warp;
@@ -297,7 +312,7 @@ void VoxScreen::mouseDown (const juce::MouseEvent& e)
         const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
         warpLo = i > 0 ? m[(size_t) i - 1].outSec + 0.01 : 0.0;
         warpHi = i + 1 < (int) m.size() ? m[(size_t) i + 1].outSec - 0.01 : secs;
-        repaint();
+        redraw();
         return;
     }
     if (canEdit() && lastTopLane.contains (e.position))
@@ -309,13 +324,13 @@ void VoxScreen::mouseDown (const juce::MouseEvent& e)
             // Right-click: the piece under the mouse goes back to the automatic alignment.
             if (selA >= 0.0 && f >= selA && f <= selB) proc.removeMovesIn (selA * secs, selB * secs);
             else proc.removeMovesIn (f * secs - 0.01, f * secs + 0.01);
-            repaint();
+            redraw();
             return;
         }
         dragFrac = f;
         drag = (selA >= 0.0 && f >= selA && f <= selB) ? Drag::move : Drag::select;
         if (drag == Drag::select) { selA = selB = f; }
-        repaint();
+        redraw();
         return;
     }
     drag = Drag::pan;
@@ -329,7 +344,7 @@ void VoxScreen::mouseDrag (const juce::MouseEvent& e)
         const double fine = e.mods.isCommandDown() ? 0.25 : 1.0;
         warpNew = juce::jlimit (warpLo, juce::jmax (warpLo, warpHi),
                                 warpOld + (double) e.getDistanceFromDragStartX() * secondsPerPixel() * fine);
-        repaint();
+        redraw();
         return;
     }
     if (drag == Drag::select)
@@ -337,7 +352,7 @@ void VoxScreen::mouseDrag (const juce::MouseEvent& e)
         const double f = juce::jlimit (0.0, 1.0, viewStart + fracAt (e.position.x) * viewLen);
         selA = juce::jmin (dragFrac, f);
         selB = juce::jmax (dragFrac, f);
-        repaint();
+        redraw();
         return;
     }
     if (drag == Drag::move)
@@ -346,13 +361,13 @@ void VoxScreen::mouseDrag (const juce::MouseEvent& e)
         const double fine = e.mods.isCommandDown() ? 0.25 : 1.0;
         previewShift = (double) e.getDistanceFromDragStartX() * secondsPerPixel() * fine;
         previewShift = juce::jlimit (-0.5, 0.5, previewShift);
-        repaint();
+        redraw();
         return;
     }
     if (dragAnchor < 0.0 || lastLaneW <= 0.0f) return;
     viewStart = dragAnchor - (double) e.getDistanceFromDragStartX() / lastLaneW * viewLen;
     clampView();
-    repaint();
+    redraw();
 }
 
 void VoxScreen::mouseUp (const juce::MouseEvent&)
@@ -365,19 +380,19 @@ void VoxScreen::mouseUp (const juce::MouseEvent&)
         proc.setWarpPin (warpDub, warpNew, juce::String::fromUTF8 ("Mover punto warp"));
     drag = Drag::none;
     previewShift = 0.0;
-    repaint();
+    redraw();
 }
 
 bool VoxScreen::keyPressed (const juce::KeyPress& k)
 {
-    if (k == juce::KeyPress::escapeKey && selA >= 0.0) { selA = selB = -1.0; repaint(); return true; }
+    if (k == juce::KeyPress::escapeKey && selA >= 0.0) { selA = selB = -1.0; redraw(); return true; }
     if (selA >= 0.0 && canEdit() && (k == juce::KeyPress::leftKey || k == juce::KeyPress::rightKey))
     {
         // Arrow keys nudge the selected piece 1 ms (Shift: 10 ms).
         const double step = (k.getModifiers().isShiftDown() ? 0.010 : 0.001) * (k == juce::KeyPress::leftKey ? -1.0 : 1.0);
         const double secs = (double) proc.getCaptureLength() / juce::jmax (1.0, proc.getSampleRateUsed());
         proc.addMove (selA * secs, selB * secs, step);
-        repaint();
+        redraw();
         return true;
     }
     return false;
@@ -402,12 +417,12 @@ void VoxScreen::mouseDoubleClick (const juce::MouseEvent& e)
             const double t = secondsAtX (e.position.x);
             proc.setWarpPin (proc.dubSecondsAt (t), t, juce::String::fromUTF8 ("Poner punto warp"));
         }
-        repaint();
+        redraw();
         return;
     }
     if (viewLen < 0.999) { viewStart = 0.0; viewLen = 1.0; }
     else zoomAround (fracAt (e.position.x), 4.0);
-    repaint();
+    redraw();
 }
 
 void VoxScreen::mouseMove (const juce::MouseEvent& e)
@@ -430,6 +445,34 @@ void VoxScreen::mouseMove (const juce::MouseEvent& e)
 }
 
 void VoxScreen::paint (juce::Graphics& g)
+{
+    paintCached (g, *this, layer, layerDirty, [this] (juce::Graphics& cg)
+    {
+        counterRect = {};
+        playhead = {};
+        paintContent (cg);
+    });
+    paintOverlay (g);
+}
+
+void VoxScreen::paintOverlay (juce::Graphics& g)
+{
+    if (! counterRect.isEmpty()) drawBarCounter (g, proc, counterRect);
+    const auto len = proc.getCaptureLength();
+    if (playhead.isEmpty() || len <= 0) return;
+    const auto rel = proc.getPlayPosition() - proc.getCaptureOrigin();
+    const double relFrac = (double) rel / (double) len;
+    if (rel >= 0 && rel <= len && relFrac >= viewStart && relFrac <= viewStart + viewLen)
+    {
+        const float x = playhead.getX() + (float) ((relFrac - viewStart) / viewLen) * playhead.getWidth();
+        g.setGradientFill (juce::ColourGradient (ice.withAlpha (0.0f), x - 18.0f, 0, ice.withAlpha (0.12f), x, 0, false));
+        g.fillRect (x - 18.0f, playhead.getY(), 18.0f, playhead.getHeight());
+        g.setColour (ice);
+        g.fillRect (x - 0.75f, playhead.getY(), 1.5f, playhead.getHeight());
+    }
+}
+
+void VoxScreen::paintContent (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
     auto frame = chamfered (bounds.reduced (1.0f), 20.0f);
@@ -523,7 +566,7 @@ void VoxScreen::paint (juce::Graphics& g)
         g.setFont (wide (10.0f, 0.2f));
         g.drawText (juce::String::fromUTF8 ("GUÍA GRABADA  ") + timeString (proc.getGuideRecordedSeconds()),
                     topLane.withHeight (16.0f).translated (6.0f, 2.0f), juce::Justification::centredLeft, false);
-        drawBarCounter (g, proc, { bounds.getRight() - 356.0f, bounds.getY() + 12.0f, 140.0f, 20.0f });
+        counterRect = juce::Rectangle<float> { bounds.getRight() - 356.0f, bounds.getY() + 12.0f, 140.0f, 20.0f };
         return;
     }
 
@@ -567,7 +610,7 @@ void VoxScreen::paint (juce::Graphics& g)
             g.drawText ("ESPERANDO PLAY", bounds.withTrimmedTop (bounds.getHeight() - 40.0f),
                         juce::Justification::centred, false);
         }
-        drawBarCounter (g, proc, { bounds.getRight() - 356.0f, bounds.getY() + 12.0f, 140.0f, 20.0f });
+        counterRect = juce::Rectangle<float> { bounds.getRight() - 356.0f, bounds.getY() + 12.0f, 140.0f, 20.0f };
         return;
     }
 
@@ -856,16 +899,8 @@ void VoxScreen::paint (juce::Graphics& g)
     }
 
     // Song position: a bright scan line.
-    const auto rel = proc.getPlayPosition() - proc.getCaptureOrigin();
-    const double relFrac = (double) rel / (double) len;
-    if (rel >= 0 && rel <= len && relFrac >= viewStart && relFrac <= viewStart + viewLen)
-    {
-        const float x = topLane.getX() + (float) ((relFrac - viewStart) / viewLen) * width;
-        g.setGradientFill (juce::ColourGradient (ice.withAlpha (0.0f), x - 18.0f, 0, ice.withAlpha (0.12f), x, 0, false));
-        g.fillRect (x - 18.0f, topLane.getY(), 18.0f, bottomLane.getBottom() - topLane.getY());
-        g.setColour (ice);
-        g.fillRect (x - 0.75f, topLane.getY(), 1.5f, bottomLane.getBottom() - topLane.getY());
-    }
+    // (drawn over the cached picture by paintOverlay, so playing only redraws this line)
+    playhead = { topLane.getX(), topLane.getY(), width, bottomLane.getBottom() - topLane.getY() };
 
     // Overview strip when zoomed: where the visible window is in the whole take.
     if (viewLen < 0.999)
@@ -930,7 +965,7 @@ void VoxScreen::paint (juce::Graphics& g)
         drawBtn (zoomOutArea, juce::String::fromUTF8 ("−"));
         drawBtn (zoomInArea, "+");
         drawBtn (zoomAllArea, "TODO");
-        drawBarCounter (g, proc, { zoomOutArea.getX() - 206.0f, zoomOutArea.getY(), 140.0f, 20.0f });
+        counterRect = juce::Rectangle<float> { zoomOutArea.getX() - 206.0f, zoomOutArea.getY(), 140.0f, 20.0f };
         if (viewLen < 0.999)
         {
             g.setColour (textDim);
@@ -1078,7 +1113,7 @@ TrackList::TrackList (VoxSyncProcessor& p) : proc (p)
     close.onClick = [this] { if (onClose) onClose(); };
     zoomIn.onClick = [this] { zoomAround (wavesArea().getCentreX(), 2.0); };
     zoomOut.onClick = [this] { zoomAround (wavesArea().getCentreX(), 0.5); };
-    zoomAll.onClick = [this] { viewLen = 0.0; repaint(); };
+    zoomAll.onClick = [this] { viewLen = 0.0; redraw(); };
     for (auto* b : { &zoomOut, &zoomIn, &zoomAll }) b->setColour (juce::TextButton::buttonOnColourId, cyan);
     for (auto* b : { &captureAll, &alignAll, &close, &zoomOut, &zoomIn, &zoomAll }) addAndMakeVisible (b);
 }
@@ -1183,7 +1218,7 @@ void TrackList::zoomAround (float x, double factor)
     viewStart = at - (at - start) * (newLen / len);
     viewLen = newLen;
     clampView();
-    repaint();
+    redraw();
 }
 
 void TrackList::update()
@@ -1207,8 +1242,18 @@ void TrackList::update()
     captureAll.setEnabled (anyDub);
     alignAll.setEnabled (anyTake);
     scroll = juce::jlimit (0, juce::jmax (0, (int) copies.size() - visibleRows ((int) copies.size())), scroll);
-    // Redraw when something changed, and while the song plays (the position line moves).
-    if (key != shownKey || recording || proc.isHostPlaying()) { shownKey = key; repaint(); }
+    // Redraw everything when something changed (twice a second at most while the song plays or
+    // records); otherwise only the position line moves over the cached picture.
+    ++ticks;
+    const bool playing = proc.isHostPlaying() || recording;
+    if ((key != shownKey && (! playing || ticks - lastFullTick >= 8)) || (playing && ticks - lastFullTick >= 15))
+    {
+        shownKey = key;
+        lastFullTick = ticks;
+        redraw();
+    }
+    else if (playing)
+        repaint();
 }
 
 void TrackList::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
@@ -1219,7 +1264,7 @@ void TrackList::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
         // Over the names: scroll the list of tracks.
         const int total = (int) VoxSyncProcessor::allCopies().size();
         scroll = juce::jlimit (0, juce::jmax (0, total - visibleRows (total)), scroll + (w.deltaY < 0 ? 1 : (w.deltaY > 0 ? -1 : 0)));
-        repaint();
+        redraw();
         return;
     }
     computeSong();
@@ -1229,7 +1274,7 @@ void TrackList::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
         if (viewLen <= 0.0) { viewStart = songStart; viewLen = len; }
         viewStart -= (e.mods.isShiftDown() ? -1.0 : 1.0) * wheelPanAmount (w) * len;   // same way as the main screen
         clampView();
-        repaint();
+        redraw();
         return;
     }
     zoomAround (e.position.x, 1.0 / wheelZoomFactor (w));   // wheel forward zooms out, like LACH Level
@@ -1290,7 +1335,7 @@ void TrackList::testMovePiece (VoxSyncProcessor& p, double a, double b, double s
     editP = lastEdited = &p;
     selA = a; selB = b;
     p.addMove (a, b, shift);
-    repaint();
+    redraw();
 }
 
 void TrackList::testShowSeconds (double songSecStart, double seconds)
@@ -1300,7 +1345,7 @@ void TrackList::testShowSeconds (double songSecStart, double seconds)
     viewStart = songSecStart * sr;
     viewLen = seconds * sr;
     clampView();
-    repaint();
+    redraw();
 }
 
 void TrackList::mouseDown (const juce::MouseEvent& e)
@@ -1329,7 +1374,7 @@ void TrackList::mouseDown (const juce::MouseEvent& e)
             if (e.mods.isPopupMenu())
             {
                 if (m[(size_t) best].pinned) { p.removeWarpPin (m[(size_t) best].dubSec, 0.02); lastEdited = &p; }
-                repaint();
+                redraw();
                 return;
             }
             editP = &p;
@@ -1339,7 +1384,7 @@ void TrackList::mouseDown (const juce::MouseEvent& e)
             const double secs = (double) p.getCaptureLength() / p.getSampleRateUsed();
             warpLo = best > 0 ? m[(size_t) best - 1].outSec + 0.01 : 0.0;
             warpHi = best + 1 < (int) m.size() ? m[(size_t) best + 1].outSec - 0.01 : secs;
-            repaint();
+            redraw();
             return;
         }
         const bool inSel = editP == &p && selA >= 0.0 && t >= selA && t <= selB;
@@ -1348,7 +1393,7 @@ void TrackList::mouseDown (const juce::MouseEvent& e)
             // Right-click: the piece goes back to the automatic alignment.
             if (inSel) p.removeMovesIn (selA, selB); else p.removeMovesIn (t - 0.01, t + 0.01);
             lastEdited = &p;
-            repaint();
+            redraw();
             return;
         }
         if (editP != &p) { selA = selB = -1.0; }
@@ -1356,7 +1401,7 @@ void TrackList::mouseDown (const juce::MouseEvent& e)
         dragT0 = t;
         drag = inSel ? Drag::move : Drag::select;
         if (drag == Drag::select) selA = selB = t;
-        repaint();
+        redraw();
         return;
     }
     // Anywhere else (the guide, the ruler): drag moves along the song.
@@ -1369,7 +1414,7 @@ void TrackList::mouseDrag (const juce::MouseEvent& e)
     {
         const double fine = e.mods.isCommandDown() ? 0.25 : 1.0;
         warpNew = juce::jlimit (warpLo, juce::jmax (warpLo, warpHi), warpOld + (double) e.getDistanceFromDragStartX() * secondsPerPixel() * fine);
-        repaint();
+        redraw();
         return;
     }
     if (drag == Drag::select && alive (editP))
@@ -1378,20 +1423,20 @@ void TrackList::mouseDrag (const juce::MouseEvent& e)
         const double t = juce::jlimit (0.0, secs, takeSecAt (*editP, e.position.x));
         selA = juce::jmin (dragT0, t);
         selB = juce::jmax (dragT0, t);
-        repaint();
+        redraw();
         return;
     }
     if (drag == Drag::move)
     {
         const double fine = e.mods.isCommandDown() ? 0.25 : 1.0;
         previewShift = juce::jlimit (-0.5, 0.5, (double) e.getDistanceFromDragStartX() * secondsPerPixel() * fine);
-        repaint();
+        redraw();
         return;
     }
     if (dragAnchor < 0.0) return;
     viewStart = dragAnchor - (double) e.getDistanceFromDragStartX() / wavesArea().getWidth() * viewLen;
     clampView();
-    repaint();
+    redraw();
 }
 
 void TrackList::mouseUp (const juce::MouseEvent&)
@@ -1408,7 +1453,7 @@ void TrackList::mouseUp (const juce::MouseEvent&)
     }
     drag = Drag::none;
     previewShift = 0.0;
-    repaint();
+    redraw();
 }
 
 void TrackList::mouseMove (const juce::MouseEvent& e)
@@ -1433,14 +1478,14 @@ void TrackList::mouseMove (const juce::MouseEvent& e)
 
 bool TrackList::keyPressed (const juce::KeyPress& k)
 {
-    if (k == juce::KeyPress::escapeKey && selA >= 0.0) { selA = selB = -1.0; repaint(); return true; }
+    if (k == juce::KeyPress::escapeKey && selA >= 0.0) { selA = selB = -1.0; redraw(); return true; }
     if (selA >= 0.0 && alive (editP) && editable (*editP) && (k == juce::KeyPress::leftKey || k == juce::KeyPress::rightKey))
     {
         // Arrow keys nudge the selected piece 1 ms (Shift: 10 ms).
         const double step = (k.getModifiers().isShiftDown() ? 0.010 : 0.001) * (k == juce::KeyPress::leftKey ? -1.0 : 1.0);
         editP->addMove (selA, selB, step);
         lastEdited = editP;
-        repaint();
+        redraw();
         return true;
     }
     return false;
@@ -1458,20 +1503,34 @@ void TrackList::mouseDoubleClick (const juce::MouseEvent& e)
             if (std::abs (xAtTakeSec (p, m.outSec) - e.position.x) <= 5.0f)
             {
                 if (m.pinned) { p.removeWarpPin (m.dubSec, 0.02); lastEdited = &p; }
-                repaint();
+                redraw();
                 return;
             }
         const double t = takeSecAt (p, e.position.x);
         p.setWarpPin (p.dubSecondsAt (t), t, juce::String::fromUTF8 ("Poner punto warp"));
         lastEdited = &p;
-        repaint();
+        redraw();
         return;
     }
-    if (viewLen > 0.0) { viewLen = 0.0; repaint(); }
+    if (viewLen > 0.0) { viewLen = 0.0; redraw(); }
     else zoomAround (e.position.x, 4.0);
 }
 
 void TrackList::paint (juce::Graphics& g)
+{
+    paintCached (g, *this, layer, layerDirty, [this] (juce::Graphics& cg) { playhead = {}; paintContent (cg); });
+    drawBarCounter (g, proc, { 330.0f, 13.0f, 140.0f, 20.0f });
+    if (playhead.isEmpty() || phLen <= 0.0) return;
+    const double pos = (double) proc.getPlayPosition();
+    if (pos >= phStart && pos <= phStart + phLen)
+    {
+        const float x = playhead.getX() + (float) ((pos - phStart) / phLen) * playhead.getWidth();
+        g.setColour (ice);
+        g.fillRect (x - 0.75f, playhead.getY(), 1.5f, playhead.getHeight());
+    }
+}
+
+void TrackList::paintContent (juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
     g.setGradientFill (juce::ColourGradient (juce::Colour (0xff06142c), 0, b.getY(), juce::Colour (0xff020610), 0, b.getBottom(), false));
@@ -1491,7 +1550,6 @@ void TrackList::paint (juce::Graphics& g)
     g.setColour (cyan);
     g.drawText (juce::String::fromUTF8 ("· ") + juce::String (count), juce::Rectangle<float> (32 + titleW + 8, 12, 60, 22),
                 juce::Justification::centredLeft, false);
-    drawBarCounter (g, proc, { 330.0f, 13.0f, 140.0f, 20.0f });
 
     computeSong();
     clampView();
@@ -1751,16 +1809,9 @@ void TrackList::paint (juce::Graphics& g)
         g.restoreState();
     }
 
-    // Song position across all lanes.
-    {
-        const double pos = (double) proc.getPlayPosition();
-        if (pos >= vStart && pos <= vStart + vLen)
-        {
-            const float x = area.getX() + (float) ((pos - vStart) / vLen) * W;
-            g.setColour (ice);
-            g.fillRect (x - 0.75f, (float) headerH, 1.5f, lanesBottom - (float) headerH);
-        }
-    }
+    // Song position across all lanes: drawn by paint() over the cached picture.
+    phStart = vStart; phLen = vLen;
+    playhead = { area.getX(), (float) headerH, W, lanesBottom - (float) headerH };
 
     if (count > rows)
     {
@@ -1817,6 +1868,7 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
 
     captureButton.onClick = [this]
     {
+        if (proc.isGuideRole()) { proc.restartGuide(); timerCallback(); return; }   // the guide: start it again
         const auto st = proc.getStage();
         if (st == Stage::armed || st == Stage::capturing) proc.stopCapture();
         else proc.startCapture();
@@ -1828,8 +1880,8 @@ VoxSyncEditor::VoxSyncEditor (VoxSyncProcessor& p)
     undoButton.setTooltip (juce::String::fromUTF8 ("Deshacer (Cmd+Z): vuelve atrás el último cambio de perillas, ESCUCHAR, rol o BORRAR."));
     redoButton.setTooltip (juce::String::fromUTF8 ("Rehacer (Cmd+Shift+Z)."));
     // In TODAS LAS PISTAS the buttons undo the last track edited there (each track keeps its own history).
-    undoButton.onClick = [this] { auto& t = undoProc(); t.undoManager.undo(); t.runBackgroundNow(); timerCallback(); repaint(); trackList.repaint(); };
-    redoButton.onClick = [this] { auto& t = undoProc(); t.undoManager.redo(); t.runBackgroundNow(); timerCallback(); repaint(); trackList.repaint(); };
+    undoButton.onClick = [this] { auto& t = undoProc(); t.undoManager.undo(); t.runBackgroundNow(); timerCallback(); repaint(); trackList.redraw(); };
+    redoButton.onClick = [this] { auto& t = undoProc(); t.undoManager.redo(); t.runBackgroundNow(); timerCallback(); repaint(); trackList.redraw(); };
     addAndMakeVisible (undoButton);
     addAndMakeVisible (redoButton);
     addMouseListener (this, true);
@@ -1914,12 +1966,13 @@ juce::String VoxSyncEditor::statusText() const
     if (proc.isGuideRole() && proc.isLocatingFile())
         return proc.getLocateHeardSeconds() > 0.5
                    ? juce::String::fromUTF8 ("BUSCANDO DÓNDE VA LA GUÍA... ") + juce::String ((int) proc.getLocateHeardSeconds()) + " s"
-                   : juce::String::fromUTF8 ("GUÍA CARGADA · DALE PLAY");
+                   : juce::String::fromUTF8 ("GUÍA PUESTA AL INICIO · PLAY LA UBICA");
     if (proc.isGuideRole() && proc.isGuideFileLocated())
         return juce::String::fromUTF8 ("GUÍA UBICADA · LISTA PARA LOS DOBLES");
     if (proc.isGuideRole())
         return juce::String::fromUTF8 ("MODO GUÍA · ") + (proc.getGuideRecordedSeconds() > 0.0
-                   ? timeString (proc.getGuideRecordedSeconds()) + " GRABADOS" : juce::String ("GRABA AL DAR PLAY"));
+                   ? timeString (proc.getGuideRecordedSeconds()) + (proc.isGuideSaved() ? " GUARDADOS" : " GRABADOS")
+                   : juce::String ("GRABA AL DAR PLAY"));
 
     switch (proc.getStage())
     {
@@ -1945,12 +1998,17 @@ void VoxSyncEditor::showTrackList (bool show)
 {
     trackList.setVisible (show);
     tracksButton.setToggleState (show, juce::dontSendNotification);
-    if (show) trackList.update();
+    if (show) { trackList.redraw(); trackList.update(); }
 }
 
 void VoxSyncEditor::timerCallback()
 {
-    screen.update();
+    if (trackList.isVisible()) screenWasHidden = true;   // hidden under TODAS LAS PISTAS: nothing to draw
+    else
+    {
+        if (screenWasHidden) { screenWasHidden = false; screen.redraw(); }
+        screen.update();
+    }
     {
         const int n = (int) VoxSyncProcessor::allCopies().size();
         const auto label = n > 1 ? juce::String::fromUTF8 ("PISTAS · ") + juce::String (n) : juce::String ("PISTAS");
@@ -1967,7 +2025,15 @@ void VoxSyncEditor::timerCallback()
     const bool guideRole = proc.isGuideRole();
     alignButton.setEnabled (! guideRole && (st == Stage::ready || st == Stage::failed));
     clearButton.setEnabled (! guideRole && st != Stage::empty);
-    captureButton.setEnabled (! guideRole);
+    captureButton.setEnabled (true);   // on the GUIA: start the guide again from the next PLAY
+    if (guideRole != tooltipGuideRole)
+    {
+        tooltipGuideRole = guideRole;
+        captureButton.setTooltip (guideRole
+            ? juce::String::fromUTF8 ("Empieza la guía de cero: borra la guía de esta pista y la graba otra vez al darle PLAY. "
+                                      "(La guía se graba sola cada vez que suena y se guarda con la canción.)")
+            : juce::String::fromUTF8 ("Prepara la grabación: al darle PLAY el plugin graba la guía y tu voz. Al darle STOP las alinea."));
+    }
     loadButton.setEnabled (true);
     undoButton.setEnabled (undoProc().undoManager.canUndo());
     redoButton.setEnabled (undoProc().undoManager.canRedo());
