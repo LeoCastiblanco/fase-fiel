@@ -32,6 +32,8 @@ struct StageSettings
     float tailShare = 0.0f;       // 0..1, part of each dip that comes back slowly (the "tail")
     float tailAttack = 0.005f;    // seconds: how fast the tail grabs a dip
     float tailRelease = 0.4f;     // seconds: how slowly the tail lets go
+    int leanSamples = 0;          // long, gentle "lean-in" before each peak (0 = off)
+    float leanShare = 0.0f;       // 0..1, how much of the dip the lean-in reaches on its own
 };
 
 class LimiterStage
@@ -54,6 +56,10 @@ public:
             audio[c].prepare (latency());
             audio[c].setDelay (latency());
             gainDelay[c].prepare (maxSpan + 1);
+            leanMin[c].prepare (maxAttack + 2);
+            leanBox1[c].prepare (maxAttack);
+            leanBox2[c].prepare (maxAttack);
+            leanDelay[c].prepare (maxSpan + 1);
         }
         apply (settings);
         reset();
@@ -65,6 +71,7 @@ public:
         {
             det[c].reset(); minW[c].reset(); box1[c].reset (0.0f); box2[c].reset (0.0f);
             audio[c].reset(); gainDelay[c].reset();
+            leanMin[c].reset(); leanBox1[c].reset (0.0f); leanBox2[c].reset (0.0f); leanDelay[c].reset();
             rel[c] = 0.0f; sustained[c] = 0.0f; curve[c] = 0.0f; tail[c] = 0.0f; hold[c] = 0;
         }
         grNow = 0.0f;
@@ -89,6 +96,18 @@ public:
             box2[c].setLength (a2);
             minW[c].setWindow (span + 2);
             gainDelay[c].setDelay (maxSpan - span); // keeps the total delay constant
+        }
+        // Lean-in path: same idea with a longer window, so the gain starts going down a few ms
+        // before a peak (like a hand on a fader) and the fast path only does the last bit.
+        const int la = std::clamp (s.leanSamples, 2, maxAttack);
+        const int l1 = (la + 1) / 2, l2 = la - l1 + 1;
+        leanSpan = (l1 - 1) + (l2 - 1);
+        for (int c = 0; c < 2; ++c)
+        {
+            leanBox1[c].setLength (l1);
+            leanBox2[c].setLength (l2);
+            leanMin[c].setWindow (leanSpan + 2);
+            leanDelay[c].setDelay (maxSpan - leanSpan);
         }
     }
 
@@ -156,6 +175,9 @@ public:
             if (rel[c] <= curve[c]) curve[c] = rel[c];
             else curve[c] += curveK * (rel[c] - curve[c]);
             gDb[c] = gainDelay[c].process (box2[c].process (box1[c].process (curve[c])));
+            // Lean-in: only ever adds reduction (min), so the ceiling guarantee stays with the fast path.
+            const float lean = leanDelay[c].process (leanBox2[c].process (leanBox1[c].process (leanMin[c].process (rc))));
+            if (settings.leanSamples > 0) gDb[c] = std::min (gDb[c], settings.leanShare * lean);
         }
         l = audio[0].process (l) * dbToGain (gDb[0]);
         r = audio[1].process (r) * dbToGain (gDb[1]);
@@ -170,11 +192,14 @@ public:
 private:
     double sr = 48000.0;
     StageSettings settings;
-    int maxAttack = 2, maxSpan = 1, span = 1;
+    int maxAttack = 2, maxSpan = 1, span = 1, leanSpan = 1;
     TruePeakDetector det[2];
     SlidingMin minW[2];
     Boxcar box1[2], box2[2];
     DelayLine audio[2], gainDelay[2];
+    SlidingMin leanMin[2];
+    Boxcar leanBox1[2], leanBox2[2];
+    DelayLine leanDelay[2];
     float rel[2] {}, sustained[2] {}, curve[2] {}, tail[2] {};
     float curveK = 1.0f, tailAK = 1.0f, tailRK = 0.0f;
     int hold[2] {};

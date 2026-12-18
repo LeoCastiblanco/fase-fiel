@@ -49,6 +49,7 @@ struct ModeShape
     float spread;           // 0..1: share of the recent reduction kept between hits (light, steady
                             // compression) so the peaks don't carry all the work
     float bassHold;         // bass cycles the gain is held after a dip (with GRAVES at 100 %)
+    float tailShare;        // 0..1: share of each dip that comes back slowly (with RELEASE)
 };
 const ModeShape& shapeOf (Mode m) noexcept;
 

@@ -4,14 +4,15 @@ namespace lwall
 {
 const ModeShape& shapeOf (Mode m) noexcept
 {
-    //                                  attack  S-curve fast   relx  adapt knee   minAtt minFast spread  bassHold
-    // Every mode honours the RELEASE and LOOKAHEAD knobs and moves the gain down and back up at
-    // about the same speed (no fast-drop / slow-recover "saw"), like the reference LEO compared
-    // against (2026-12-17). The modes differ only in the attack curve, release scale and clip knee.
-    static const ModeShape shapes[] = { { 1.00f, true,  0.50f, 1.0f, 0.50f, 0.55f, 0.5f,  1.0f, 0.00f, 0.4f },   // Limpio
-                                        { 0.40f, true,  0.50f, 0.9f, 0.50f, 0.70f, 0.5f,  1.0f, 0.00f, 0.4f },   // Golpe
-                                        { 0.70f, true,  0.50f, 0.8f, 0.50f, 0.80f, 0.5f,  1.0f, 0.00f, 0.4f },   // Fuerte
-                                        { 1.00f, true,  0.60f, 1.3f, 0.50f, 0.40f, 0.5f,  1.0f, 0.00f, 0.4f } }; // Suave
+    // Fitted on LEO's mix against Pro-L 2 (2026-12-18): every dip is caught fast and most of it
+    // comes back within a few ms; only a share of it (tailShare) comes back slowly, at the speed of
+    // the RELEASE knob. Neither a slow full recovery (= "sidechain" pumping) nor a fast full one
+    // (= "saw"). The modes differ in attack, tail share and tail speed.
+    //                                  attack  S-curve fast   relx  adapt knee   minAtt minFast spread  bassHold tail
+    static const ModeShape shapes[] = { { 1.00f, true,  0.25f, 1.0f, 1.00f, 0.55f, 0.3f,  1.5f, 0.00f, 0.4f,    0.30f },   // Limpio
+                                        { 0.50f, true,  0.25f, 0.8f, 1.00f, 0.70f, 0.3f,  1.5f, 0.00f, 0.4f,    0.22f },   // Golpe
+                                        { 0.70f, true,  0.25f, 0.9f, 1.00f, 0.80f, 0.3f,  1.5f, 0.00f, 0.4f,    0.30f },   // Fuerte
+                                        { 1.00f, true,  0.25f, 1.2f, 1.00f, 0.40f, 0.3f,  1.5f, 0.00f, 0.4f,    0.35f } }; // Suave
     return shapes[juce::jlimit (0, 3, (int) m)];
 }
 
@@ -108,28 +109,30 @@ void WallEngine::configure (bool force)
     s.ceilingDb = cur.ceilingDb;
     const float lookMs = juce::jlimit (0.2f, lowLatNow ? lowLatMaxLookMs : mainMaxLookMs, cur.lookaheadMs);
     const float maxAttMs = lowLatNow ? lowLatMaxLookMs : mainMaxLookMs;
-    const float attMs = juce::jmin (maxAttMs, juce::jmax (lookMs * sh.attackFraction, sh.minAttackMs));
+    // Attack in two parts, like the reference: LOOKAHEAD sets how early the gain starts leaning
+    // in (a gentle ramp that reaches ~60 % of the dip), and a very short final catch (0.3 ms at
+    // the default 5 ms) does the rest exactly on the peak.
+    const float attMs = juce::jmin (maxAttMs, juce::jmax (lookMs * 0.06f * sh.attackFraction, sh.minAttackMs));
+    s.leanSamples = juce::jmax (2, (int) std::lround (lookMs * 0.001 * sr));
+    s.leanShare = 0.6f;
     s.attackSamples = juce::jmax (2, (int) std::lround (attMs * 0.001 * sr));
     s.twoBoxcars = sh.twoBoxcars;
-    s.releaseSlow = juce::jmax (0.002f, cur.releaseMs * 0.001f * sh.releaseScale);
-    s.releaseFast = juce::jmin (s.releaseSlow, juce::jmax (sh.minFastMs * 0.001f, s.releaseSlow * sh.fastRatio));
-    s.spread = sh.spread;
-    // Musical release (LEO 2026-12-18, measured on his mix against Pro-L 2): the gain comes back in
-    // two speeds. The RELEASE knob sets the quick part; a fifth of every dip stays as a slow tail
-    // (~0.4 s or more), so between hits the gain floats a little under 0 dB and glides instead of
-    // snapping all the way back and being grabbed again (the "saw"). The start of each recovery is
-    // rounded so there is no sharp corner at the bottom of a dip.
-    s.tailShare = 0.2f;
-    s.tailAttack = 0.005f;
-    s.tailRelease = juce::jlimit (0.4f, 2.0f, s.releaseSlow * 3.0f);
-    s.releaseCurve = juce::jmin (0.05f, s.releaseSlow + 0.002f);
-    s.bassHold = sh.bassHold;
+    // Quick part of the recovery: fixed and short (a few ms), so no dip lingers.
+    s.releaseSlow = 0.006f;
+    s.releaseFast = sh.minFastMs * 0.001f;
     s.adaptivity = sh.adaptivity;
+    s.spread = sh.spread;
+    s.bassHold = sh.bassHold;
+    // Slow part: a share of each dip glides back at the RELEASE knob's speed (150 ms -> ~0.35 s).
+    s.tailShare = sh.tailShare;
+    s.tailAttack = 0.005f;
+    s.tailRelease = juce::jlimit (0.06f, 2.5f, cur.releaseMs * 0.001f * 2.3f * sh.releaseScale);
+    s.releaseCurve = 0.0004f; // rounds the corner at the bottom of each dip
     s.link = cur.link;
     s.lowProtect = cur.lowProtect;
     s.lowFreq = cur.lowFreq;
     main->apply (s);
-    main->setSustainTime (juce::jlimit (0.2f, 3.0f, s.releaseSlow * 4.0f));
+    main->setSustainTime (0.038f);
 
     StageSettings g;
     // A hair under the ceiling: covers what even the 64-tap detector can't see on very bright,
