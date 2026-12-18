@@ -28,6 +28,10 @@ struct StageSettings
     float lowFreq = 100.0f;       // Hz, the bass the protection cares about
     float spread = 0.0f;          // 0..1, share of the sustained reduction kept between peaks
     float bassHold = 1.2f;        // lowest-bass cycles the gain is held after a dip (scaled by GRAVES)
+    float releaseCurve = 0.0f;    // seconds: rounds the start of every recovery (0 = off)
+    float tailShare = 0.0f;       // 0..1, part of each dip that comes back slowly (the "tail")
+    float tailAttack = 0.005f;    // seconds: how fast the tail grabs a dip
+    float tailRelease = 0.4f;     // seconds: how slowly the tail lets go
 };
 
 class LimiterStage
@@ -61,7 +65,7 @@ public:
         {
             det[c].reset(); minW[c].reset(); box1[c].reset (0.0f); box2[c].reset (0.0f);
             audio[c].reset(); gainDelay[c].reset();
-            rel[c] = 0.0f; sustained[c] = 0.0f; hold[c] = 0;
+            rel[c] = 0.0f; sustained[c] = 0.0f; curve[c] = 0.0f; tail[c] = 0.0f; hold[c] = 0;
         }
         grNow = 0.0f;
     }
@@ -72,6 +76,9 @@ public:
     void apply (const StageSettings& s) noexcept
     {
         settings = s;
+        tailAK = 1.0f - poleFor (std::max (0.0005f, s.tailAttack), sr);
+        tailRK = 1.0f - poleFor (std::max (0.001f, s.tailRelease), sr);
+        curveK = s.releaseCurve > 0.0f ? 1.0f - poleFor (s.releaseCurve, sr) : 1.0f;
         const int a = std::clamp (s.attackSamples, 2, maxAttack);
         int a1 = a, a2 = 1;
         if (s.twoBoxcars) { a1 = (a + 1) / 2; a2 = a - a1 + 1; }
@@ -130,11 +137,25 @@ public:
                 // Spread: between peaks keep a share of the recent reduction (it fades with the
                 // sustain time), so the next peak needs a shallower, quicker dip. Only ever lowers
                 // the gain, so the ceiling guarantee is untouched.
-                const float target = std::min (m, settings.spread * sustained[c]);
+                const float target = std::min ({ m, settings.spread * sustained[c], tail[c] });
                 rel[c] += k * (target - rel[c]);
             }
             sustained[c] += susK * (rel[c] - sustained[c]);
-            gDb[c] = gainDelay[c].process (box2[c].process (box1[c].process (rel[c])));
+            // Two-speed recovery (the musical part): most of each dip comes back quickly, but a
+            // share of it (the tail) is grabbed quickly and let go slowly. Between hits the gain
+            // then floats a little under 0 dB and glides, instead of bouncing all the way up and
+            // being yanked down again at every kick and snare (the "saw").
+            {
+                const float tt = settings.tailShare * rel[c];
+                tail[c] += (tt < tail[c] ? tailAK : tailRK) * (tt - tail[c]);
+            }
+            // Rounded recovery: the gain goes down with `rel` at once, but starts coming back up
+            // gently (zero slope at the bottom of each dip, like a ball rolling out of a bowl)
+            // instead of jumping back from a sharp corner. Only ever lower than `rel`, so the
+            // ceiling guarantee is untouched.
+            if (rel[c] <= curve[c]) curve[c] = rel[c];
+            else curve[c] += curveK * (rel[c] - curve[c]);
+            gDb[c] = gainDelay[c].process (box2[c].process (box1[c].process (curve[c])));
         }
         l = audio[0].process (l) * dbToGain (gDb[0]);
         r = audio[1].process (r) * dbToGain (gDb[1]);
@@ -154,7 +175,8 @@ private:
     SlidingMin minW[2];
     Boxcar box1[2], box2[2];
     DelayLine audio[2], gainDelay[2];
-    float rel[2] {}, sustained[2] {};
+    float rel[2] {}, sustained[2] {}, curve[2] {}, tail[2] {};
+    float curveK = 1.0f, tailAK = 1.0f, tailRK = 0.0f;
     int hold[2] {};
     float susK = 0.0001f;
     float grNow = 0.0f;

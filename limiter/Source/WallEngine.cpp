@@ -114,6 +114,15 @@ void WallEngine::configure (bool force)
     s.releaseSlow = juce::jmax (0.002f, cur.releaseMs * 0.001f * sh.releaseScale);
     s.releaseFast = juce::jmin (s.releaseSlow, juce::jmax (sh.minFastMs * 0.001f, s.releaseSlow * sh.fastRatio));
     s.spread = sh.spread;
+    // Musical release (LEO 2026-12-18, measured on his mix against Pro-L 2): the gain comes back in
+    // two speeds. The RELEASE knob sets the quick part; a fifth of every dip stays as a slow tail
+    // (~0.4 s or more), so between hits the gain floats a little under 0 dB and glides instead of
+    // snapping all the way back and being grabbed again (the "saw"). The start of each recovery is
+    // rounded so there is no sharp corner at the bottom of a dip.
+    s.tailShare = 0.2f;
+    s.tailAttack = 0.005f;
+    s.tailRelease = juce::jlimit (0.4f, 2.0f, s.releaseSlow * 3.0f);
+    s.releaseCurve = juce::jmin (0.05f, s.releaseSlow + 0.002f);
     s.bassHold = sh.bassHold;
     s.adaptivity = sh.adaptivity;
     s.link = cur.link;
