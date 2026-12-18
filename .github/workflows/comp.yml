@@ -1,0 +1,107 @@
+name: Build LACH Comp
+
+on:
+  push:
+    branches: [ main, 'claude/**' ]
+    paths: [ 'comp/**', '.github/workflows/comp.yml' ]
+  pull_request:
+    paths: [ 'comp/**', '.github/workflows/comp.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # lets the build publish the download
+
+defaults:
+  run:
+    working-directory: comp
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-15
+            cmake_extra: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          - name: Windows
+            os: windows-latest
+            cmake_extra: ""
+          - name: Linux
+            os: ubuntu-24.04
+            cmake_extra: ""
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_extra }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Run tests
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a ./build/LACHCompTests_artefacts/Release/LACHCompTests interfaz.png
+          elif [ -f build/LACHCompTests_artefacts/Release/LACHCompTests.exe ]; then
+            build/LACHCompTests_artefacts/Release/LACHCompTests.exe
+          else
+            build/LACHCompTests_artefacts/Release/LACHCompTests
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p LACHComp
+          cp -R "build/LACHComp_artefacts/Release/VST3/LACH Comp.vst3" LACHComp/
+          if [ -d "build/LACHComp_artefacts/Release/AU/LACH Comp.component" ]; then
+            cp -R "build/LACHComp_artefacts/Release/AU/LACH Comp.component" LACHComp/
+          fi
+          cp README.md LACHComp/LEEME.md
+          case "${{ runner.os }}" in
+            macOS)
+              # Sign (ad-hoc) after everything is inside the bundle, so macOS and Ableton accept it.
+              for b in LACHComp/*.vst3 LACHComp/*.component; do
+                [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict -v "$b"
+              done
+              ditto -c -k --keepParent LACHComp "LACHComp-macOS.zip" ;;
+            Windows) powershell -Command "Compress-Archive -Path LACHComp -DestinationPath LACHComp-Windows.zip" ;;
+            *)       zip -qr "LACHComp-Linux.zip" LACHComp ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LACHComp-${{ matrix.name }}
+          path: comp/LACHComp-${{ matrix.name }}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: interfaz
+          path: comp/interfaz*.png
+
+      # Every push refreshes one Release, so the newest build is always at
+      # https://github.com/LeoCastiblanco/fase-fiel/releases/download/comp-descarga/LACHComp-macOS.zip
+      - name: Publish release download
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: comp-descarga
+          target_commitish: ${{ github.sha }}
+          name: LACH Comp (ultima version)
+          body: |
+            Descarga el zip de tu sistema (Mac: LACHComp-macOS.zip), abrelo y sigue LEEME.md.
+          make_latest: false
+          files: comp/LACHComp-${{ matrix.name }}.zip

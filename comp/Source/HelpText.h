@@ -1,0 +1,90 @@
+// Texts of LACH Comp: the bar at the bottom (what the control under the mouse does, and what
+// you hear with its audífonos) and the help panel (click the plugin's name). Keep in step with the UI.
+#pragma once
+#include "LachHelp.h"
+
+namespace lcomp
+{
+struct Teach { const char* key; const char* name; const char* what; const char* listen; };
+
+/** One entry per control. "listen" is what its audífonos let you hear (empty: it has none). */
+inline const std::vector<Teach>& teachTexts()
+{
+    static const std::vector<Teach> t {
+        { "thr", "THRESHOLD",
+          "El nivel desde donde el compresor empieza a trabajar. Todo lo que pase esta raya se baja; lo que quede debajo no se toca. Más abajo = comprime más partes del sonido.",
+          "Escuchas SOLO los momentos que pasan el threshold: lo que el compresor va a tocar. El resto queda en silencio." },
+        { "ratio", "RATIO",
+          "Cuánto baja lo que pasa el threshold. 2:1 = por cada 2 dB que se pasa, solo sale 1. 4:1 = de 4 sale 1. 10:1 o más = casi un limitador.",
+          "Escuchas lo que tu ratio todavía DEJA PASAR por encima del threshold. Con más ratio esto se oye menos: el compresor es más estricto." },
+        { "attack", "ATTACK",
+          "Cuánto tarda el compresor en empezar a bajar el volumen cuando la señal pasa el threshold. Lento = deja pasar el golpe (más punch). Rápido = controla los picos.",
+          "Escuchas SOLO el golpe inicial que tu attack deja pasar sin comprimir. Si no oyes nada, el attack se está comiendo los transientes." },
+        { "release", "RELEASE",
+          "Cuánto tarda en soltar (volver a la normalidad) cuando la señal baja del threshold. Corto = suena más fuerte y vivo, puede bombear. Largo = más parejo y suave. AUTO: se adapta solo a la música.",
+          "Escuchas lo que tu release MANTIENE abajo después de cada golpe, comparado con soltar de inmediato. Si oyes mucho, la cola se está aplastando." },
+        { "knee", "KNEE",
+          "Qué tan suave entra la compresión alrededor del threshold. 0 dB = entra de golpe (duro, se nota). Más dB = entra poco a poco (natural, transparente).",
+          "Escuchas la diferencia entre tu knee y un knee duro: la compresión suavecita que pasa justo alrededor del threshold." },
+        { "look", "LOOKAHEAD",
+          "El compresor mira un poquito hacia adelante para bajar el volumen ANTES de que llegue el golpe. Atrapa los picos más rápidos sin distorsionar. Agrega ese mismo retraso al plugin.",
+          "Escuchas lo que el lookahead atrapa de más: los picos que sin él se escaparían en el primer instante." },
+        { "mix", "MIX",
+          "Compresión en paralelo. 100 % = solo comprimido. Menos = mezcla la señal original con la comprimida: mantienes el golpe natural y sumas el cuerpo de la compresión.",
+          "Escuchas SOLO la parte original (sin comprimir) que MIX le devuelve a la mezcla." },
+        { "out", "OUTPUT",
+          "El volumen de salida. Al comprimir el sonido baja; aquí lo recuperas (makeup gain). AUTO: lo compensa solo según threshold y ratio.",
+          "Escucha IGUALADA: el plugin suena al mismo volumen que entra. Así comparas de verdad, porque lo más fuerte siempre parece mejor." },
+        { "schpf", "SC FILTRO",
+          "Filtro de graves del detector (sidechain). Hace que el compresor no reaccione tanto al bombo o al bajo, así no bombea todo con cada golpe grave. OFF = apagado.",
+          "Escuchas lo que OYE el detector del compresor: la señal que decide cuándo comprimir, ya con el filtro." },
+        { "todo", "Δ TODO",
+          "Escuchas todo lo que el compresor le QUITA al sonido. Sirve para saber si te estás pasando.",
+          "Escuchas todo lo que el compresor le QUITA al sonido. Si oyes la música completa y clara, estás comprimiendo demasiado." },
+        { "style", "ESTILO",
+          "LIMPIO: moderno y transparente. ÓPTICO: suave y musical, el release se alarga cuando comprime mucho (voces, bajo). VINTAGE: detecta después de comprimir y satura un poco, más color y pegue. PUMP: suelta de forma que bombea (efecto, EDM).",
+          "" },
+        { "detect", "DETECCIÓN",
+          "PICO: reacciona a cada pico (bueno para controlar golpes). RMS: reacciona al volumen promedio, como el oído (más suave y natural, bueno para nivelar).",
+          "" },
+        { "scext", "SIDECHAIN",
+          "INTERNO: el compresor escucha la misma pista. EXTERNO: escucha otra pista que mandas al sidechain del plugin (por ejemplo el bombo para que el bajo le abra espacio).",
+          "" },
+        { "undo", "DESHACER / REHACER", "Deshacen o rehacen el último cambio. Con el teclado: Cmd+Z deshace, Cmd+Shift+Z rehace.", "" },
+        { "meter", "NIVEL DE SALIDA", "Lo que sale del plugin. Verde: bien. Amarillo: cerca del tope. Rojo: se pasa de 0 dB. La luz CLIP queda prendida si se pasó; haz clic para apagarla.", "" },
+        { "display", "LO QUE HACE EL COMPRESOR",
+          "Los últimos 8 segundos. Gris: lo que entra. Azul: lo que sale. Rojo desde arriba: cuántos dB está bajando el compresor. Línea naranja: el threshold.", "" },
+        { "curve", "CURVA",
+          "Cómo responde el compresor: abajo a la izquierda lo suave, arriba a la derecha lo fuerte. Debajo del threshold la línea sigue recta; arriba se dobla según la ratio. La bolita naranja es tu sonido ahora mismo.", "" },
+        { "help", "AYUDA", "Abre la explicación completa de todo el plugin.", "" },
+    };
+    return t;
+}
+
+inline const Teach* findTeach (const juce::String& key)
+{
+    for (auto& t : teachTexts()) if (key == t.key) return &t;
+    return nullptr;
+}
+} // namespace lcomp
+
+inline lach::HelpContent compHelp()
+{
+    using lach::u8;
+    lach::HelpContent h { "LACH COMP",
+        u8 ("Un compresor completo hecho para APRENDER a comprimir. Pasa el mouse por encima de cualquier control y abajo te dice qué hace. "
+            "Toca los audífonos de una perilla y escuchas SOLO lo que esa perilla le está haciendo al sonido."), {} };
+    lach::HelpSection knobs { u8 ("PERILLAS Y SUS AUDÍFONOS"), {} };
+    lach::HelpSection rest { u8 ("MENÚS, PANTALLAS Y BOTONES"), {} };
+    for (auto& t : lcomp::teachTexts())
+    {
+        juce::String text = u8 (t.what);
+        if (juce::String (t.listen).isNotEmpty() && juce::String (t.key) != "todo") text << u8 ("  Audífonos: ") << u8 (t.listen);
+        (juce::String (t.listen).isNotEmpty() ? knobs : rest).items.push_back ({ u8 (t.name), text });
+    }
+    knobs.items.push_back ({ u8 ("Doble clic"), u8 ("En cualquier perilla vuelve al valor de fábrica.") });
+    rest.items.push_back ({ u8 ("Audífonos"), u8 ("Solo uno a la vez. Toca otra vez el mismo para volver al sonido normal. Apágalos antes de exportar.") });
+    rest.items.push_back ({ u8 ("Tamaño"), u8 ("Arrastra la esquina de abajo a la derecha para agrandar o achicar el plugin.") });
+    h.sections = { knobs, rest };
+    return h;
+}
