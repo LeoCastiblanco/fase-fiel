@@ -96,6 +96,17 @@ const char* listenKey (int v)
     return (v > 0 && v < lcomp::numListen) ? keys[v] : "";
 }
 
+void padlock (juce::Graphics& g, juce::Point<float> c, float h, juce::Colour col)
+{
+    const float w = h * 0.8f;
+    auto body = juce::Rectangle<float> (c.x - w * 0.5f, c.y - h * 0.05f, w, h * 0.55f);
+    g.setColour (col);
+    g.fillRoundedRectangle (body, 1.5f);
+    juce::Path shackle;
+    shackle.addCentredArc (c.x, body.getY(), w * 0.32f, h * 0.38f, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+    g.strokePath (shackle, juce::PathStrokeType (1.4f));
+}
+
 juce::String niceValue (juce::String s) { return s.replaceCharacter ('.', ',').replace ("-", u8 ("\xe2\x88\x92")); }
 } // namespace
 
@@ -233,6 +244,20 @@ TeachKnob::TeachKnob (CompProcessor& p, const juce::String& id, const juce::Stri
     }
 }
 
+void TeachKnob::setLocked (bool shouldLock, const juce::String& fixedValue)
+{
+    locked = shouldLock;
+    fixedText = fixedValue;
+    for (juce::Component* c : { (juce::Component*) &slider, (juce::Component*) &listen, (juce::Component*) &autoButton })
+    {
+        c->setInterceptsMouseClicks (! locked, ! locked);
+        c->setAlpha (locked ? 0.28f : 1.0f);
+    }
+    if (autoAttachment != nullptr) autoButton.setVisible (! locked); // the padlock takes its place
+    setMouseCursor (locked ? juce::MouseCursor::NormalCursor : juce::MouseCursor::ParentCursor);
+    repaint();
+}
+
 void TeachKnob::resized()
 {
     const int w = getWidth();
@@ -245,8 +270,9 @@ void TeachKnob::paint (juce::Graphics& g)
 {
     const float w = (float) getWidth();
     g.setFont (font (11.0f, 0.3f));
-    g.setColour (dim);
+    g.setColour (locked ? dimmer : dim);
     g.drawText (title, juce::Rectangle<float> (0.0f, 0.0f, w, 14.0f), juce::Justification::centred, false);
+    if (locked) padlock (g, { w - 10.0f, 30.0f }, 12.0f, orange.withAlpha (0.85f));
     auto box = juce::Rectangle<float> ((w - 64.0f) * 0.5f, 106.0f, 64.0f, 20.0f);
     g.setColour (boxFill);
     g.fillRect (box);
@@ -254,8 +280,9 @@ void TeachKnob::paint (juce::Graphics& g)
     g.drawRect (box, 1.0f);
     juce::String v = slider.getTextFromValue (slider.getValue());
     if (autoButton.isVisible() && autoButton.getToggleState() && title == "RELEASE") v = "AUTO";
+    if (locked) v = fixedText;
     g.setFont (font (12.0f));
-    g.setColour (text);
+    g.setColour (locked ? orange.withAlpha (0.85f) : text);
     g.drawText (niceValue (v), box, juce::Justification::centred, false);
 }
 
@@ -275,7 +302,7 @@ void PillChoice::parameterChanged (const juce::String&, float)
 
 void PillChoice::paint (juce::Graphics& g)
 {
-    const int sel = (int) proc.apvts.getRawParameterValue (id)->load();
+    const int sel = locked ? fixed : (int) proc.apvts.getRawParameterValue (id)->load();
     auto r = getLocalBounds().toFloat();
     const float w = r.getWidth() / (float) labels.size();
     for (int i = 0; i < labels.size(); ++i)
@@ -293,8 +320,18 @@ void PillChoice::paint (juce::Graphics& g)
     }
 }
 
+void PillChoice::setLocked (bool shouldLock, int fixedIndex)
+{
+    locked = shouldLock;
+    fixed = fixedIndex;
+    setAlpha (locked ? 0.35f : 1.0f);
+    setMouseCursor (locked ? juce::MouseCursor::NormalCursor : juce::MouseCursor::PointingHandCursor);
+    repaint();
+}
+
 void PillChoice::mouseUp (const juce::MouseEvent& e)
 {
+    if (locked) return;
     const int i = juce::jlimit (0, labels.size() - 1, (int) (e.position.x / ((float) getWidth() / (float) labels.size())));
     if (auto* prm = proc.apvts.getParameter (id))
     {
@@ -476,7 +513,7 @@ void CurveView::paint (juce::Graphics& g)
         g.fillPath (dashed);
     }
     auto p = proc.readParams();
-    float knee = p.kneeDb + (p.style == lcomp::Optico ? 6.0f : 0.0f);
+    const float knee = p.kneeDb;
     juce::Path curve;
     for (int i = 0; i <= 120; ++i)
     {
@@ -720,7 +757,16 @@ void CompPanel::paint (juce::Graphics& g)
     g.strokePath (bp, juce::PathStrokeType (1.0f));
     auto inner = bar.reduced (18.0f, 6.0f);
     juce::String name, line1, line2;
-    if (auto* t = lcomp::findTeach (key))
+    const int curStyle = (int) proc.apvts.getRawParameterValue ("style")->load();
+    const auto* lockWhy = lcomp::isLocked (curStyle, key.toRawUTF8()) ? lcomp::lockReason (key) : nullptr;
+    if (lockWhy != nullptr)
+    {
+        auto* t = lcomp::findTeach (key);
+        name = u8 (t != nullptr ? t->name : "") + u8 ("\nFIJO EN \xc3\x93PTICO");
+        line1 = u8 (lockWhy);
+        line2 = u8 ("En \xc3\x93PTICO solo mandas THRESHOLD (cu\xc3\xa1nto comprime), OUTPUT y MIX. Tu ajuste se guarda y vuelve al cambiar a LIMPIO, VINTAGE o PUMP.");
+    }
+    else if (auto* t = lcomp::findTeach (key))
     {
         name = u8 (t->name);
         line1 = listening ? u8 (t->listen) : u8 (t->what);
@@ -785,8 +831,34 @@ void CompPanel::refreshNow()
     if (meter.update()) meter.repaint();
     undoButton.setEnabled (proc.undoManager.canUndo());
     redoButton.setEnabled (proc.undoManager.canRedo());
-    const int lis = (int) proc.apvts.getRawParameterValue ("listen")->load();
+    const int st = (int) proc.apvts.getRawParameterValue ("style")->load();
+    if (st != lastStyle) { lastStyle = st; applyStyleLocks (st); }
+    int lis = (int) proc.apvts.getRawParameterValue ("listen")->load();
+    if (lcomp::isListenLocked (st, lis))
+        if (auto* prm = proc.apvts.getParameter ("listen"))
+        {
+            // Its audífonos make no sense in ÓPTICO: back to the normal sound (joins the style change in undo).
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (prm->convertTo0to1 (0.0f));
+            prm->endChangeGesture();
+            lis = 0;
+        }
     if (lis != lastListen) { lastListen = lis; repaint (barArea); }
+}
+
+void CompPanel::applyStyleLocks (int st)
+{
+    const bool o = st == lcomp::Optico;
+    using namespace lcomp::optico;
+    ratio.setLocked (o, juce::String ((int) lcomp::optico::ratio) + ":1");
+    attack.setLocked (o, juce::String ((int) attackMs) + " ms");
+    release.setLocked (o, u8 ("C\xc3\x89LULA"));
+    knee.setLocked (o, juce::String ((int) kneeDb) + " dB");
+    look.setLocked (o, "0 ms");
+    schpf.setLocked (o, "OFF");
+    detect.setLocked (o, 1);
+    scSource.setLocked (o, 0);
+    repaint (barArea);
 }
 
 //==============================================================================

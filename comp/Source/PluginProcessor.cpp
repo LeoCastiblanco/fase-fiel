@@ -59,7 +59,7 @@ lcomp::Params CompProcessor::readParams() const
     p.outDb = out.get(); p.autoGain = autoGain.get() > 0.5f; p.style = juce::jlimit (0, 3, (int) style.get());
     p.rms = detect.get() > 0.5f; p.scHpf = scHpf.get(); p.scExternal = scExt.get() > 0.5f;
     p.listen = juce::jlimit (0, (int) lcomp::numListen - 1, (int) listen.get());
-    return p;
+    return lcomp::effectiveParams (p);
 }
 
 bool CompProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const

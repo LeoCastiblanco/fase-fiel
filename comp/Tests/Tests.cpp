@@ -305,6 +305,56 @@ void testCpu()
     check (ms < 3000.0, "30 s de audio estéreo (con audífonos) en " + f2 (ms) + " ms");
 }
 
+void testOpticoLocks()
+{
+    std::cout << u8 ("ÓPTICO (controles bloqueados)") << std::endl;
+    std::vector<float> L, R, a1, a2, b1, b2;
+    drums (4.0, L, R);
+    auto render = [&] (float ratio, float att, float rel, float knee, float look, float hpf, float det, int listen,
+                       std::vector<float>& oL, std::vector<float>& oR)
+    {
+        auto p = fresh();
+        setParam (*p, "style", (float) lcomp::Optico); setParam (*p, "thr", -24.0f);
+        setParam (*p, "ratio", ratio); setParam (*p, "attack", att); setParam (*p, "release", rel); setParam (*p, "knee", knee);
+        setParam (*p, "look", look); setParam (*p, "schpf", hpf); setParam (*p, "detect", det); setParam (*p, "listen", (float) listen);
+        p->prepareToPlay (sr, 512);
+        run (*p, L, R, oL, oR);
+        return p->getLatencySamples();
+    };
+    const int lat1 = render (2.0f, 1.0f, 50.0f, 0.0f, 0.0f, 20.0f, 0.0f, 0, a1, a2);
+    const int lat2 = render (20.0f, 80.0f, 900.0f, 18.0f, 10.0f, 300.0f, 1.0f, lcomp::Ratio, b1, b2);
+    float d = 0; for (size_t i = 0; i < a1.size(); ++i) d = std::max (d, std::abs (a1[i] - b1[i]));
+    check (d < 1.0e-6f, u8 ("mover RATIO/ATTACK/RELEASE/KNEE/LOOKAHEAD/SC/DETECCIÓN (y sus audífonos) no cambia nada (dif ") + juce::String (d, 8) + ")");
+    check (lat1 == 0 && lat2 == 0, u8 ("en ÓPTICO no hay latencia aunque LOOKAHEAD esté subido"));
+    check (peakDb (a1, (size_t) sr) < peakDb (L, (size_t) sr) - 2.0, u8 ("THRESHOLD sí comprime en ÓPTICO (") + f2 (peakDb (a1, (size_t) sr)) + " vs " + f2 (peakDb (L, (size_t) sr)) + ")");
+    std::vector<float> c1, c2;
+    {
+        auto p = fresh();
+        setParam (*p, "style", (float) lcomp::Optico); setParam (*p, "thr", -24.0f); setParam (*p, "mix", 0.0f);
+        run (*p, L, R, c1, c2);
+    }
+    float dm = 0; for (size_t i = (size_t) sr; i < c1.size(); ++i) dm = std::max (dm, std::abs (c1[i] - L[i]));
+    check (dm < 1.0e-4f, u8 ("MIX sí funciona en ÓPTICO (a 0 % sale el original)"));
+    // Back to LIMPIO: the user's own values come back.
+    auto p = fresh();
+    setParam (*p, "style", (float) lcomp::Optico); setParam (*p, "ratio", 20.0f);
+    check (std::abs (p->readParams().ratio - lcomp::optico::ratio) < 1e-4f, u8 ("en ÓPTICO la ratio usada es la de la celda"));
+    setParam (*p, "style", (float) lcomp::Limpio);
+    check (std::abs (p->readParams().ratio - 20.0f) < 1e-3f, u8 ("al volver a LIMPIO vuelve tu ratio (20:1)"));
+    // Interface: locked knobs, hover explains, locked listen goes back to normal.
+    setParam (*p, "listen", (float) lcomp::Attack);
+    setParam (*p, "style", (float) lcomp::Optico);
+    CompEditor ed (*p);
+    auto* panel = dynamic_cast<CompPanel*> (ed.getChildComponent (0));
+    if (panel) panel->refreshNow();
+    check ((int) p->apvts.getRawParameterValue ("listen")->load() == 0, u8 ("audífonos de ATTACK se apagan solos al pasar a ÓPTICO"));
+    bool reasons = true;
+    for (auto* k : { "ratio", "attack", "release", "knee", "look", "schpf", "detect", "scext" })
+        if (! lcomp::isLocked (lcomp::Optico, k) || lcomp::lockReason (k) == nullptr) reasons = false;
+    check (reasons && ! lcomp::isLocked (lcomp::Optico, "thr") && ! lcomp::isLocked (lcomp::Optico, "mix") && ! lcomp::isLocked (lcomp::Optico, "out"),
+           u8 ("cada control bloqueado explica por qué; THRESHOLD, MIX y OUTPUT quedan libres"));
+}
+
 void renderShot (const juce::File& file)
 {
     auto p = fresh();
@@ -333,6 +383,16 @@ void renderShot (const juce::File& file)
     };
     save (file);
     if (panel) { panel->setHoverKey ("release"); save (file.getSiblingFile (file.getFileNameWithoutExtension() + "-hover.png")); }
+    if (panel)
+    {
+        setParam (*p, "style", (float) lcomp::Optico);
+        panel->refreshNow();
+        panel->setHoverKey ("ratio");
+        save (file.getSiblingFile (file.getFileNameWithoutExtension() + "-optico.png"));
+        panel->setHoverKey ({});
+        setParam (*p, "style", (float) lcomp::Limpio);
+        panel->refreshNow();
+    }
     // Every hover text must fit in the bar: check the bar shows something for each key.
     bool allKeys = true;
     for (auto& t : lcomp::teachTexts()) if (lcomp::findTeach (t.key) == nullptr) allKeys = false;
@@ -350,6 +410,7 @@ int main (int argc, char** argv)
     testListen();
     testLookahead();
     testLoadAndEdit();
+    testOpticoLocks();
     testCpu();
     if (argc >= 2 && juce::String (argv[1]).endsWithIgnoreCase (".png"))
         renderShot (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));

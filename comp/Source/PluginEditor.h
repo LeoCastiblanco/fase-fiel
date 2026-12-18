@@ -44,9 +44,15 @@ public:
     void resized() override;
     void paint (juce::Graphics&) override;
 
+    /** ÓPTICO: greyed and deaf to the mouse (hover still explains why); shows the fixed value. */
+    void setLocked (bool shouldLock, const juce::String& fixedValue = {});
+    bool isLocked() const { return locked; }
+
     juce::Slider slider;
 
 private:
+    bool locked = false;
+    juce::String fixedText;
     juce::String title;
     juce::Colour colour;
     ListenButton listen;
@@ -64,10 +70,14 @@ public:
     ~PillChoice() override;
     void paint (juce::Graphics&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    /** Locked: shows fixedIndex as chosen, greyed, and ignores clicks. */
+    void setLocked (bool shouldLock, int fixedIndex = 0);
 
 private:
     void parameterChanged (const juce::String&, float) override;
     CompProcessor& proc;
+    bool locked = false;
+    int fixed = 0;
     juce::String id;
     juce::StringArray labels;
     juce::Colour colour;
@@ -149,7 +159,8 @@ private:
     ListenButton todo;
     TeachKnob thr, ratio, attack, release, knee, look, mix, out, schpf;
     juce::String hoverKey;
-    int lastListen = -1;
+    int lastListen = -1, lastStyle = -1;
+    void applyStyleLocks (int style);
     juce::Rectangle<int> barArea { 28, 662, 1044, 52 };
 };
 

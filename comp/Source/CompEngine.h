@@ -9,6 +9,7 @@
 #include <cmath>
 #include <vector>
 #include <algorithm>
+#include <string_view>
 
 namespace lcomp
 {
@@ -25,6 +26,39 @@ struct Params
     bool autoRelease = false, autoGain = false, rms = false, scExternal = false;
     int style = Limpio, listen = Off;
 };
+
+/** ÓPTICO works like a classic optical leveler (light cell): it only has PEAK REDUCTION
+    (threshold), gain and mix. Everything else is fixed by the cell itself, so those controls are
+    locked and these values are used instead. The user's own values are kept for the other styles. */
+namespace optico
+{
+    constexpr float ratio = 3.0f, attackMs = 10.0f, releaseMs = 300.0f, kneeDb = 12.0f;
+}
+
+/** True when this control does nothing in the chosen style (shown greyed, locked). */
+inline bool isLocked (int style, const char* key)
+{
+    if (style != Optico) return false;
+    for (auto* k : { "ratio", "attack", "release", "autorel", "knee", "look", "schpf", "detect", "scext" })
+        if (std::string_view (key) == k) return true;
+    return false;
+}
+inline bool isListenLocked (int style, int listen)
+{
+    return style == Optico && (listen == Ratio || listen == Attack || listen == Release || listen == Knee || listen == Look || listen == Sc);
+}
+
+/** The values the engine really uses (locks applied). */
+inline Params effectiveParams (Params p)
+{
+    if (p.style == Optico)
+    {
+        p.ratio = optico::ratio; p.attackMs = optico::attackMs; p.releaseMs = optico::releaseMs; p.kneeDb = optico::kneeDb;
+        p.autoRelease = false; p.lookMs = 0.0f; p.rms = true; p.scHpf = 20.0f; p.scExternal = false;
+        if (isListenLocked (p.style, p.listen)) p.listen = Off;
+    }
+    return p;
+}
 
 /** Gain change (dB, <= 0) of the static curve for a detector level x (dB). */
 inline float staticGr (float x, float thr, float ratio, float knee)
@@ -71,7 +105,7 @@ struct Path
             float rel = c.relMs;
             const float held = std::min (1.0f, std::max (0.0f, -sustained / 10.0f));
             if (c.autoRel) rel *= 0.3f + 2.4f * held;       // quick after a lone hit, slow when it stays down
-            if (c.optical) rel *= 0.6f + 1.8f * held;       // like a light cell: slower the longer it worked
+            if (c.optical) rel *= 0.4f + 4.6f * held;       // like a light cell: ~120 ms after a short hit, ~1.5 s after a long squeeze
             const float coef = std::exp (-1.0f / (std::max (0.5f, rel) * 0.001f * c.sr));
             if (c.linearRelease)
             {
@@ -123,7 +157,7 @@ class Engine
 public:
     static constexpr float maxLookMs = 20.0f;
 
-    void setParams (const Params& np) { p = np; }
+    void setParams (const Params& np) { p = effectiveParams (np); }
     const Params& params() const { return p; }
 
     void prepare (double sampleRate, int /*maxBlock*/)
@@ -273,7 +307,7 @@ private:
         c.sr = sr; c.thr = q.thresholdDb; c.ratio = q.ratio; c.knee = q.kneeDb; c.relMs = q.releaseMs;
         c.autoRel = q.autoRelease; c.rms = q.rms;
         float att = q.attackMs;
-        if (q.style == Optico) { c.knee += 6.0f; att = std::max (att, 1.0f) * 1.3f; c.optical = true; }
+        if (q.style == Optico) c.optical = true;
         if (q.style == Vintage) c.feedback = true;
         if (q.style == Pump) c.linearRelease = true;
         c.attCoef = att < 0.02f ? 0.0f : std::exp (-1.0f / (att * 0.001f * sr));

@@ -42,7 +42,7 @@ inline const std::vector<Teach>& teachTexts()
           "Escuchas todo lo que el compresor le QUITA al sonido. Sirve para saber si te estás pasando.",
           "Escuchas todo lo que el compresor le QUITA al sonido. Si oyes la música completa y clara, estás comprimiendo demasiado." },
         { "style", "ESTILO",
-          "LIMPIO: moderno y transparente. ÓPTICO: suave y musical, el release se alarga cuando comprime mucho (voces, bajo). VINTAGE: detecta después de comprimir y satura un poco, más color y pegue. PUMP: suelta de forma que bombea (efecto, EDM).",
+          "LIMPIO: moderno y transparente. ÓPTICO: como los clásicos de celda de luz: solo eliges cuánto comprime (THRESHOLD), OUTPUT y MIX; ratio, attack, release y knee los pone la celda (suave y musical, voces y bajo). VINTAGE: detecta después de comprimir y satura un poco, más color y pegue. PUMP: suelta de forma que bombea (efecto, EDM).",
           "" },
         { "detect", "DETECCIÓN",
           "PICO: reacciona a cada pico (bueno para controlar golpes). RMS: reacciona al volumen promedio, como el oído (más suave y natural, bueno para nivelar).",
@@ -59,6 +59,23 @@ inline const std::vector<Teach>& teachTexts()
         { "help", "AYUDA", "Abre la explicación completa de todo el plugin.", "" },
     };
     return t;
+}
+
+/** Why a control is locked in ÓPTICO (shown in the bar when you hover it). */
+inline const char* lockReason (const juce::String& key)
+{
+    static const std::pair<const char*, const char*> r[] {
+        { "ratio",   "Un compresor óptico real no tiene perilla de ratio: la celda de luz comprime suave, cerca de 3:1, y se pone más firme cuanto más fuerte le llega." },
+        { "attack",  "La celda de luz tarda unos 10 ms en reaccionar y no se puede cambiar. Por eso deja pasar un poquito del golpe y suena natural." },
+        { "release", "El release lo decide la celda: suelta rápido (unos 0,1 s) después de un golpe corto y lento (hasta 1,5 s) cuando estuvo comprimiendo mucho rato. Eso lo hace tan suave." },
+        { "knee",    "La celda entra poco a poco por naturaleza: knee muy suave (12 dB), fijo." },
+        { "look",    "Un óptico reacciona a lo que ya pasó, no mira hacia adelante: sin lookahead y sin latencia." },
+        { "schpf",   "El óptico clásico no tiene filtro en el detector: la celda escucha toda la señal." },
+        { "detect",  "La celda de luz reacciona al volumen promedio, no a cada pico: queda fija en RMS." },
+        { "scext",   "El óptico clásico no tiene entrada de sidechain: siempre se escucha a sí mismo (INTERNO)." },
+    };
+    for (auto& e : r) if (key == e.first) return e.second;
+    return nullptr;
 }
 
 inline const Teach* findTeach (const juce::String& key)
@@ -84,6 +101,7 @@ inline lach::HelpContent compHelp()
     }
     knobs.items.push_back ({ u8 ("Doble clic"), u8 ("En cualquier perilla vuelve al valor de fábrica.") });
     rest.items.push_back ({ u8 ("Audífonos"), u8 ("Solo uno a la vez. Toca otra vez el mismo para volver al sonido normal. Apágalos antes de exportar.") });
+    rest.items.push_back ({ u8 ("Estilo ÓPTICO"), u8 ("Funciona como un compresor óptico clásico (celda de luz): RATIO, ATTACK, RELEASE, KNEE, LOOKAHEAD, SC FILTRO, DETECCIÓN y SIDECHAIN quedan bloqueados (en gris, con candado) porque ese aparato no los tiene. Pasa el mouse por encima de cada uno y te digo por qué. Tus ajustes se guardan y vuelven al cambiar de estilo.") });
     rest.items.push_back ({ u8 ("Tamaño"), u8 ("Arrastra la esquina de abajo a la derecha para agrandar o achicar el plugin.") });
     h.sections = { knobs, rest };
     return h;
